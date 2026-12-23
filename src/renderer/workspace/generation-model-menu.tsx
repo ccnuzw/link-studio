@@ -91,11 +91,21 @@ export function GenerationModelMenu({
           sideOffset={8}
           positionMethod="fixed"
           collisionBoundary={document.documentElement}
+          collisionPadding={8}
           collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
         >
           <Menu.Popup
             className="reference-menu generation-model-menu nodrag nopan nowheel"
             aria-label="选择模型"
+            style={{ maxWidth: "var(--available-width)" }}
+            onFocusCapture={(event) => {
+              if (event.target.getAttribute("role") === "menuitemradio")
+                event.target.scrollIntoView({
+                  block: "nearest",
+                  inline: "nearest",
+                  behavior: "instant",
+                });
+            }}
           >
             <Menu.Group>
               <Menu.GroupLabel className="reference-menu-label">选择模型</Menu.GroupLabel>

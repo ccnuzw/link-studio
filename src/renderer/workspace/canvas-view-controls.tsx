@@ -2,7 +2,14 @@ import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import NumberFlow from "@number-flow/react";
 import { useStore } from "@xyflow/react";
-import { CircleDashed, createLucideIcon, Grip, Map as MapIcon, Search } from "lucide-react";
+import {
+  CircleDashed,
+  createLucideIcon,
+  Download,
+  Grip,
+  Map as MapIcon,
+  Search,
+} from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { fixedMenuSide } from "./canvas-account-pill";
 import { CanvasControlTip as Tip } from "./canvas-control-tip";
@@ -34,6 +41,11 @@ export function CanvasViewControls({
   minimap,
   toggleMap,
   openShortcuts,
+  canExportSelection,
+  canExportCanvas,
+  exporting,
+  exportSelection,
+  exportCanvas,
 }: {
   background: ViewPreferences["background"];
   setBackground: (value: "dots" | "none") => void;
@@ -41,6 +53,11 @@ export function CanvasViewControls({
   minimap: boolean;
   toggleMap: () => void;
   openShortcuts: () => void;
+  canExportSelection: boolean;
+  canExportCanvas: boolean;
+  exporting: boolean;
+  exportSelection: () => void;
+  exportCanvas: () => void;
 }) {
   const zoom = useStore((state) => state.transform[2]);
   return (
@@ -102,6 +119,33 @@ export function CanvasViewControls({
                       choose={() => changeView(action)}
                     />
                   ))}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+          <Menu.Root modal={false}>
+            <Menu.Trigger
+              render={<motion.button type="button" whileTap={tap} />}
+              aria-label="导出媒体"
+              disabled={exporting || (!canExportCanvas && !canExportSelection)}
+            >
+              <Download size={16} />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Positioner
+                className="canvas-frame-positioner"
+                side="top"
+                align="start"
+                sideOffset={12}
+                collisionAvoidance={fixedMenuSide}
+              >
+                <Menu.Popup className="canvas-frame-menu canvas-view-menu canvas-export-menu">
+                  <Menu.Item disabled={exporting || !canExportSelection} onClick={exportSelection}>
+                    导出选中节点素材及历史版本
+                  </Menu.Item>
+                  <Menu.Item disabled={exporting || !canExportCanvas} onClick={exportCanvas}>
+                    导出当前画布全部素材及历史版本
+                  </Menu.Item>
                 </Menu.Popup>
               </Menu.Positioner>
             </Menu.Portal>

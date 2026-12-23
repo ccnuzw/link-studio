@@ -2549,6 +2549,79 @@ export class ProjectIpc {
           assets: result,
         } as ProjectValues[Method];
       }
+      case "exportAssets": {
+        const { projectHandle, assetIds } = request as ProjectRequest<"exportAssets">;
+        const store = this.coordinator.getStore(id, projectHandle);
+        const assets = assetIds.map((assetId) => ({
+          assetId,
+          asset: store.snapshot.assets[assetId],
+        }));
+        const skipped: Extract<ProjectValues["exportAssets"], { cancelled: false }>["skipped"] = [];
+        const ready: { assetId: string; asset: AssetRecord }[] = [];
+        for (const entry of assets) {
+          if (!entry.asset) {
+            skipped.push({ assetId: entry.assetId, reason: "not-found" });
+            continue;
+          }
+          if (
+            entry.asset.availability !== "ready" ||
+            !(await this.assetFiles.available(store, entry.asset))
+          ) {
+            skipped.push({ assetId: entry.assetId, reason: "unavailable" });
+            continue;
+          }
+          ready.push({ assetId: entry.assetId, asset: entry.asset });
+        }
+        const selection = await dialog.showOpenDialog(window, {
+          title: "导出素材",
+          properties: ["openDirectory", "createDirectory"],
+        });
+        if (selection.canceled || selection.filePaths.length !== 1)
+          return { cancelled: true, exported: [], skipped: [] } as ProjectValues[Method];
+        const directory = selection.filePaths[0];
+        if (!directory)
+          return { cancelled: true, exported: [], skipped: [] } as ProjectValues[Method];
+        const exported: { assetId: string; fileName: string }[] = [];
+        const reserved = new Set<string>();
+        const candidateName = async (displayName: string) => {
+          const safe = sanitizeFileName(basename(displayName)).trim() || "asset";
+          const extension = extname(safe);
+          const stem = extension ? safe.slice(0, -extension.length) : safe;
+          for (let index = 1; ; index += 1) {
+            const fileName = index === 1 ? safe : `${stem} (${index})${extension}`;
+            if (reserved.has(fileName)) continue;
+            const exists = await lstat(join(directory, fileName)).then(
+              () => true,
+              (error: NodeJS.ErrnoException) => {
+                if (error.code === "ENOENT") return false;
+                throw error;
+              },
+            );
+            if (!exists) {
+              reserved.add(fileName);
+              return fileName;
+            }
+          }
+        };
+        for (const { assetId, asset } of ready) {
+          let temporary: string | undefined;
+          try {
+            const fileName = await candidateName(asset.displayName);
+            const target = join(directory, fileName);
+            temporary = join(directory, `.link-studio-copy-${randomUUID()}`);
+            await this.assetFiles.materialize(store, asset, temporary);
+            const installed = await installExportTarget(temporary, target, { exists: false });
+            temporary = undefined;
+            await installed.finalize();
+            exported.push({ assetId, fileName });
+          } catch {
+            skipped.push({ assetId, reason: "write-failed" });
+          } finally {
+            if (temporary) await rm(temporary, { force: true }).catch(() => undefined);
+          }
+        }
+        return { cancelled: false, exported, skipped } as ProjectValues[Method];
+      }
       case "saveAssetCopy": {
         const input = request as ProjectRequest<"saveAssetCopy">;
         const saveCopy = async (store: MediaLocation, asset?: AssetRecord) => {

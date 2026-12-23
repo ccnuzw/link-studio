@@ -9,9 +9,11 @@ import {
 } from "@xyflow/react";
 import { Scissors } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useState } from "react";
 
 export const RunningEdgeTargets = createContext<ReadonlySet<string>>(new Set());
+export const SelectedEdgeCount = createContext(0);
+export const CanvasDragging = createContext(false);
 
 function nearestRatio(path: SVGPathElement, point: { x: number; y: number }) {
   const length = path.getTotalLength();
@@ -92,27 +94,32 @@ export function CanvasEdge({
       (state) =>
         !!(state.nodeLookup.get(source)?.selected || state.nodeLookup.get(target)?.selected),
     ) || selected;
-  const onlySelected = useStore(
-    (state) => selected && state.edges.filter((edge) => edge.selected).length === 1,
-  );
+  const selectedEdgeCount = useContext(SelectedEdgeCount);
+  const onlySelected = selected && selectedEdgeCount === 1;
   const running = useContext(RunningEdgeTargets).has(target);
+  const dragging = useContext(CanvasDragging);
   const reduced = useReducedMotion();
   const { screenToFlowPosition } = useReactFlow();
-  const probe = useRef<SVGPathElement>(null);
   const [ratio, setRatio] = useState(0.5);
   const gradient = `edge-sweep-${id}`;
   const color = running ? "var(--edge-running)" : "var(--edge-beam)";
+  if (dragging)
+    return (
+      <path
+        d={path}
+        fill="none"
+        className={`react-flow__edge-path${highlighted ? " edge-highlighted" : ""}`}
+      />
+    );
   return (
     <>
-      <path ref={probe} d={path} fill="none" stroke="none" pointerEvents="none" />
       <g
         onPointerDown={(event) => {
-          if (probe.current)
+          const edgePath =
+            event.currentTarget.querySelector<SVGPathElement>(".react-flow__edge-path");
+          if (edgePath)
             setRatio(
-              nearestRatio(
-                probe.current,
-                screenToFlowPosition({ x: event.clientX, y: event.clientY }),
-              ),
+              nearestRatio(edgePath, screenToFlowPosition({ x: event.clientX, y: event.clientY })),
             );
         }}
       >

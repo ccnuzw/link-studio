@@ -7,6 +7,7 @@ export type Guide = { axis: Axis; value: number; from: number; to: number };
 export type AxisSnap = { delta: number; lock: AxisLock };
 
 const ANCHORS: readonly AnchorIndex[] = [0, 1, 2];
+const GAP_WEIGHT = 0.01;
 export const ALIGN_ENTER_PX = 4;
 export const ALIGN_RELEASE_PX = 8;
 
@@ -24,28 +25,45 @@ export function findAxisSnap(
   release: number,
   lock?: AxisLock,
 ): AxisSnap | null {
-  if (lock && targets.some(({ id }) => id === lock.targetId)) {
-    const delta = lock.value - anchorValue(moving, axis, lock.movingAnchor);
-    if (Math.abs(delta) <= release) return { delta, lock };
-  }
+  const crossAxis = axis === "x" ? "y" : "x";
+  const crossSize = axis === "x" ? "height" : "width";
+  const penalties = new Map(
+    targets.map(({ id, rect }) => [
+      id,
+      Math.max(
+        0,
+        rect[crossAxis] - (moving[crossAxis] + moving[crossSize]),
+        moving[crossAxis] - (rect[crossAxis] + rect[crossSize]),
+      ) * GAP_WEIGHT,
+    ]),
+  );
+
   let best: AxisSnap | null = null;
-  let nearest = enter;
+  let bestCost = Infinity;
   for (const target of targets) {
+    const penalty = penalties.get(target.id) ?? 0;
     for (const movingAnchor of ANCHORS) {
+      const from = anchorValue(moving, axis, movingAnchor);
       for (const targetAnchor of ANCHORS) {
-        const delta =
-          anchorValue(target.rect, axis, targetAnchor) - anchorValue(moving, axis, movingAnchor);
-        if (Math.abs(delta) >= nearest) continue;
-        nearest = Math.abs(delta);
-        best = {
-          delta,
-          lock: {
-            targetId: target.id,
-            movingAnchor,
-            value: anchorValue(target.rect, axis, targetAnchor),
-          },
-        };
+        const value = anchorValue(target.rect, axis, targetAnchor);
+        const delta = value - from;
+        const distance = Math.abs(delta);
+        if (distance >= enter || distance + penalty >= bestCost) continue;
+        bestCost = distance + penalty;
+        best = { delta, lock: { targetId: target.id, movingAnchor, value } };
       }
+    }
+  }
+
+  const lockedPenalty = lock ? penalties.get(lock.targetId) : undefined;
+  if (lock && lockedPenalty !== undefined) {
+    const delta = lock.value - anchorValue(moving, axis, lock.movingAnchor);
+    if (Math.abs(delta) <= release) {
+      const better =
+        best &&
+        best.lock.targetId !== lock.targetId &&
+        bestCost + enter / 2 < Math.abs(delta) + lockedPenalty;
+      return better ? best : { delta, lock };
     }
   }
   return best;

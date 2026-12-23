@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+const previewRetryDelays = [100, 250, 500] as const;
+
 export function LocalVideoPoster({
   assetId,
   projectHandle,
@@ -14,26 +16,53 @@ export function LocalVideoPoster({
   const [image, setImage] = useState<string>();
   useEffect(() => {
     let current = true;
+    let retryTimer: number | undefined;
     setImage(undefined);
     onSettledChange?.(false);
-    const settle = (url?: string) => {
+
+    const stop = () => {
       if (!current) return;
-      setImage(url);
-      if (!url) onSettledChange?.(true);
+      setImage(undefined);
+      onSettledChange?.(true);
     };
-    void window.desktop.projects
-      .getAssetPreview({
-        projectHandle,
-        assetId,
-        variant: "poster",
-        ...(library && { library: true }),
-      })
-      .then(
-        (result) => settle(result.ok ? result.value.url : undefined),
-        () => settle(),
-      );
+    const request = (attempt: number) => {
+      void window.desktop.projects
+        .getAssetPreview({
+          projectHandle,
+          assetId,
+          variant: "poster",
+          ...(library && { library: true }),
+        })
+        .then(
+          (result) => {
+            if (!current) return;
+            if (result.ok) {
+              setImage(result.value.url);
+              return;
+            }
+            const transient = result.error.retryable || result.error.code === "ASSET_READ_FAILED";
+            const delay = previewRetryDelays[attempt];
+            if (!transient || delay === undefined) {
+              stop();
+              return;
+            }
+            retryTimer = window.setTimeout(() => request(attempt + 1), delay);
+          },
+          () => {
+            if (!current) return;
+            const delay = previewRetryDelays[attempt];
+            if (delay === undefined) {
+              stop();
+              return;
+            }
+            retryTimer = window.setTimeout(() => request(attempt + 1), delay);
+          },
+        );
+    };
+    request(0);
     return () => {
       current = false;
+      clearTimeout(retryTimer);
     };
   }, [assetId, projectHandle, onSettledChange, library]);
   if (image)

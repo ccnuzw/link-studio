@@ -1,6 +1,6 @@
-import { useStore } from "@xyflow/react";
 import { useState } from "react";
 import { useLocalPreviewResult } from "./character-card-body";
+import { useLowDetail } from "./use-low-detail";
 
 export function NodeImagePreview({
   handle,
@@ -13,22 +13,11 @@ export function NodeImagePreview({
   selected: boolean;
   alt: string;
 }) {
-  const band = useStore((state) =>
-    !state.panZoom
-      ? "initial"
-      : state.transform[2] < 0.55
-        ? "low"
-        : state.transform[2] >= 0.65
-          ? "high"
-          : "hold",
-  );
-  const [low, setLow] = useState(band === "low");
-  if ((band === "low" || band === "high") && low !== (band === "low")) setLow(band === "low");
+  const low = useLowDetail();
   const thumb = useLocalPreviewResult(handle, id, "thumb");
   const [thumbState, setThumbState] = useState("pending"),
     [fullState, setFullState] = useState("pending");
-  const showFull =
-    selected || (band !== "initial" && !low) || thumb === null || thumbState === "failed";
+  const showFull = selected || !low || thumb === null || thumbState === "failed";
   const full = useLocalPreviewResult(showFull ? handle : undefined, id);
   const broken =
     (full === null || fullState === "failed") && (thumb === null || thumbState === "failed");

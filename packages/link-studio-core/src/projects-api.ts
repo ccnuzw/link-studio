@@ -549,6 +549,13 @@ export const ProjectRequests = {
     { additionalProperties: false },
   ),
   saveAssetCopy: mediaAssetRequest,
+  exportAssets: Type.Object(
+    {
+      ...assetSession,
+      assetIds: Type.Array(Identifier, { minItems: 1, maxItems: 50_000, uniqueItems: true }),
+    },
+    { additionalProperties: false },
+  ),
   inspectAsset: Type.Object(
     {
       ...assetSession,
@@ -706,6 +713,7 @@ export const ProjectChannels = {
   readAudioForWaveform: "link-studio:assets:readAudioForWaveform",
   copyAssetImage: "link-studio:assets:copyImage",
   saveAssetCopy: "link-studio:assets:saveCopy",
+  exportAssets: "link-studio:assets:exportBatch",
   inspectAsset: "link-studio:assets:inspect",
   trimAsset: "link-studio:assets:trim",
   splitAsset: "link-studio:assets:split",
@@ -995,6 +1003,16 @@ export interface ProjectValues {
   readAudioForWaveform: { bytes: Uint8Array };
   copyAssetImage: { copied: true };
   saveAssetCopy: { saved: boolean };
+  exportAssets:
+    | { cancelled: true; exported: []; skipped: [] }
+    | {
+        cancelled: false;
+        exported: { assetId: string; fileName: string }[];
+        skipped: {
+          assetId: string;
+          reason: "not-found" | "unavailable" | "write-failed";
+        }[];
+      };
   inspectAsset: { assetId: string; mimeType: string; revision: number };
   trimAsset: { asset: ProjectAsset; revision: number };
   splitAsset: { assets: ProjectAsset[]; revision: number };

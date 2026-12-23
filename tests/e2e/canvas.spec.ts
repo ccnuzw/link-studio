@@ -416,6 +416,163 @@ test("视图工具条切换底纹、缩放、小地图并与设置同步", async
   }
 });
 
+test("大画布仅挂载视口内节点，适应画布仍可访问全量内容", async () => {
+  const root = await mkdtemp(join(tmpdir(), "link-canvas-virtualization-"));
+  const application = await launchCanvas(root);
+  try {
+    const page = await application.firstWindow();
+    await createCanvasProject(page, "大画布裁切");
+    const nodes = Array.from({ length: 1000 }, (_, index) => ({
+      id: `node-${index}`,
+      type: "creative",
+      position: { x: (index % 20) * 420, y: Math.floor(index / 20) * 300 },
+      data: {
+        kind: index === 0 ? "script" : "image",
+        label: `节点 ${index}`,
+        text: "大画布测试内容",
+      },
+    }));
+    const edges = Array.from({ length: 800 }, (_, index) => ({
+      id: `edge-${index}`,
+      source: "node-0",
+      target: `node-${index + 1}`,
+    }));
+    await seedCanvasFixture(page, root, {
+      name: "large.canvas.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          format: "link-studio.canvas",
+          version: 1,
+          title: "大画布裁切",
+          exportedAt: "2026-12-22",
+          nodes,
+          edges,
+          viewport: { x: 0, y: 0, zoom: 0.9 },
+        }),
+      ),
+    });
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    const mounted = await page.locator(".react-flow__node").count();
+    expect(mounted).toBeGreaterThan(0);
+    expect(mounted).toBeLessThan(nodes.length);
+    const mountedEdges = await page.locator(".react-flow__edge").count();
+    expect(mountedEdges).toBeGreaterThan(0);
+    const environment = await page.evaluate(() => ({
+      userAgent: navigator.userAgent,
+      viewport: `${window.innerWidth}x${window.innerHeight}`,
+      dpr: window.devicePixelRatio,
+    }));
+    console.info(
+      "U1 fixture",
+      JSON.stringify(environment),
+      "nodes",
+      mounted,
+      "/1000",
+      "edges",
+      mountedEdges,
+      "/800",
+    );
+    const source = page
+      .locator(".react-flow__node")
+      .filter({ has: page.getByText("节点 0", { exact: true }) });
+    await expect(source).toHaveCount(1);
+    const before = await requireTestValue(await source.boundingBox());
+    await page.evaluate(() => {
+      type MetricsWindow = Window & { __u1FrameIntervals?: number[] };
+      const metrics: number[] = [];
+      (window as MetricsWindow).__u1FrameIntervals = metrics;
+      let previous = performance.now();
+      const deadline = previous + 900;
+      const sample = (now: number) => {
+        metrics.push(now - previous);
+        previous = now;
+        if (now < deadline) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(before.x + before.width / 2 + 32, before.y + before.height / 2 + 18, {
+      steps: 12,
+    });
+    await expect(page.locator(".react-flow__edge-interaction")).toHaveCount(0);
+    await page.mouse.up();
+    await page.waitForTimeout(950);
+    const frameIntervals = await page.evaluate(
+      () => (window as Window & { __u1FrameIntervals?: number[] }).__u1FrameIntervals ?? [],
+    );
+    const sortedIntervals = [...frameIntervals].sort((left, right) => left - right);
+    const p95 = sortedIntervals[Math.floor(sortedIntervals.length * 0.95)] ?? 0;
+    console.info(
+      "U1 1000-node/800-edge RAF interval p95 ms",
+      p95,
+      "samples",
+      sortedIntervals.length,
+    );
+    expect(sortedIntervals.length).toBeGreaterThan(20);
+    await expect
+      .poll(async () => (await requireTestValue(await source.boundingBox())).x)
+      .toBeGreaterThan(before.x + 20);
+    await page.getByRole("button", { name: "缩放" }).click();
+    await page.getByRole("menuitem", { name: "适应画布" }).click();
+    await expect.poll(() => page.locator(".react-flow__node").count()).toBeGreaterThan(mounted);
+    await expect.poll(() => page.locator(".react-flow__edge").count()).toBeGreaterThan(0);
+  } finally {
+    await application.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("选中节点和整张画布可批量导出媒体及历史版本", async () => {
+  const root = await mkdtemp(join(tmpdir(), "link-canvas-export-batch-"));
+  const output = join(root, "exports");
+  const paths = [32, 64].map((size) => join(process.cwd(), `resources/icons/icon-${size}.png`));
+  const application = await launchCanvas(root, paths.join("\n"));
+  try {
+    const page = await application.firstWindow();
+    await mkdir(output);
+    await createCanvasProject(page, "批量导出回放");
+    await projectAction(page, "项目文件");
+    await page.getByRole("button", { name: "导入素材", exact: true }).click();
+    await expect(page.getByRole("button", { name: "将icon-64.png加入画布" })).toBeVisible();
+    await page.getByRole("button", { name: "将icon-64.png加入画布" }).click();
+    await expect(page.getByRole("button", { name: "将icon-32.png加入画布" })).toBeVisible();
+    await page.getByRole("button", { name: "将icon-32.png加入画布" }).click();
+    await page.getByRole("button", { name: "关闭项目文件" }).click();
+    await expect(page.locator('article[data-card-kind="image"]')).toHaveCount(2);
+    await page.getByRole("button", { name: "缩放" }).click();
+    await page.getByRole("menuitem", { name: "适应画布" }).click();
+    await application.evaluate(({ dialog }, directory) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    }, output);
+    const exportMenu = page.getByRole("button", { name: "导出媒体" });
+    const selectedNode = page
+      .locator(".react-flow__node")
+      .filter({ has: page.locator('img[alt="icon-64.png"]') });
+    await expect(selectedNode).toBeInViewport();
+    await selectedNode.focus();
+    await selectedNode.press("Enter");
+    await expect(selectedNode).toHaveClass(/selected/);
+    await exportMenu.click();
+    await page.getByRole("menuitem", { name: "导出选中节点素材及历史版本" }).click();
+    await expect.poll(async () => (await readdir(output)).length).toBe(1);
+    expect(await readdir(output)).toEqual(["icon-64.png"]);
+    await exportMenu.click();
+    await page.getByRole("menuitem", { name: "导出当前画布全部素材及历史版本" }).click();
+    await expect.poll(async () => (await readdir(output)).length).toBe(3);
+    expect((await readdir(output)).sort()).toEqual([
+      "icon-32.png",
+      "icon-64 (2).png",
+      "icon-64.png",
+    ]);
+    await expect(page.getByRole("status").filter({ hasText: "已导出 2 个素材" })).toBeVisible();
+  } finally {
+    await application.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("画布通用设置和更多菜单共用主题，旧偏好迁移、重启和恢复默认", async () => {
   const root = await mkdtemp(join(tmpdir(), "link-view-theme-"));
   let application: ElectronApplication | undefined;

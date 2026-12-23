@@ -101,6 +101,9 @@
 .canvas-frame-menu.canvas-view-menu.canvas-zoom-menu {
   width: 192px;
 }
+.canvas-frame-menu.canvas-view-menu.canvas-export-menu {
+  width: 260px;
+}
 :is(.canvas-zoom-menu, .canvas-control-tip)[data-side="top"] {
   --popup-from-y: 8px;
 }

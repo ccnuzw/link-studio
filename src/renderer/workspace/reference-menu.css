@@ -125,6 +125,7 @@
 .reference-menu.generation-model-menu {
   width: 288px;
   max-height: min(320px, var(--available-height));
+  max-width: var(--available-width);
   font-family: "Geist Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: auto;

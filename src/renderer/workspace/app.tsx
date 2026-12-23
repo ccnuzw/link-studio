@@ -141,7 +141,13 @@ import {
 import { animateArrangement } from "./arrange-animation";
 import { ArrangeMenu } from "./arrange-menu";
 import { CanvasAssistant } from "./canvas-assistant";
-import { CanvasEdge, type CanvasFlowEdge, RunningEdgeTargets } from "./canvas-edge";
+import {
+  CanvasDragging,
+  CanvasEdge,
+  type CanvasFlowEdge,
+  RunningEdgeTargets,
+  SelectedEdgeCount,
+} from "./canvas-edge";
 import { CanvasEditToolbar } from "./canvas-edit-toolbar";
 import { canvasModifier } from "./canvas-keys";
 import { CanvasMiniMap } from "./canvas-minimap";
@@ -184,6 +190,7 @@ import { ImageDoodleOverlay } from "./image-doodle-overlay";
 import { ImageOutpaintDialog, type OutpaintDraft } from "./image-outpaint-dialog";
 import { appendShotImage, importShotImage } from "./import-shot-image";
 import { canLinkKinds, type LinkKind, linkBodyAt, linkKind } from "./link-rules";
+import { LocalVideoPoster } from "./local-video-poster";
 import { mediaGenerationDraft } from "./media-generation-draft";
 import { mediaNodeJob } from "./media-node-job";
 import {
@@ -223,6 +230,7 @@ import { StoryboardDialog } from "./storyboard-dialog";
 import { useCanvasHistory } from "./use-canvas-history";
 import { useCanvasSave } from "./use-canvas-save";
 import { useDoodleUploads } from "./use-doodle-uploads";
+import { useLowDetail } from "./use-low-detail";
 import { useTemporaryHand } from "./use-temporary-hand";
 import { VideoFrameDialog } from "./video-frame-dialog";
 import { VideoFrameOverlay } from "./video-frame-overlay";
@@ -448,12 +456,13 @@ function NodeAsset({
 }) {
   const media = useContext(NodeMedia);
   const actions = useContext(VisualMediaActions);
+  const lowDetail = useLowDetail();
   const asset = media?.assets.find((item) => item.assetId === assetId);
   const handle = media?.projectHandle;
   const ready = asset?.availability === "ready";
   const [preview, setPreview] = useState<{ assetId: string; url: string }>();
   useEffect(() => {
-    if (!handle || !assetId || !ready || kind === "image") return;
+    if (!handle || !assetId || !ready || kind === "image" || lowDetail) return;
     let current = true;
     void window.desktop.projects
       .getAssetPreview({ projectHandle: handle, assetId })
@@ -463,7 +472,7 @@ function NodeAsset({
     return () => {
       current = false;
     };
-  }, [handle, assetId, ready, kind]);
+  }, [handle, assetId, ready, kind, lowDetail]);
   const url = ready && preview?.assetId === assetId ? preview?.url : undefined;
   const Icon = NODE_ICONS[kind];
   return (
@@ -476,7 +485,9 @@ function NodeAsset({
           selected={selected}
           alt={asset?.displayName ?? ""}
         />
-      ) : kind === "video" && url && actions && asset && handle ? (
+      ) : kind === "video" && ready && handle && assetId && lowDetail ? (
+        <LocalVideoPoster assetId={assetId} projectHandle={handle} />
+      ) : kind === "video" && !lowDetail && url && actions && asset && handle ? (
         <NodeVideoPlayer
           key={url}
           src={url}
@@ -486,7 +497,7 @@ function NodeAsset({
           durationMs={Number(asset.metadata.durationMs)}
           onFailure={actions.reportError}
         />
-      ) : kind === "audio" && url && asset && handle ? (
+      ) : kind === "audio" && !lowDetail && url && asset && handle ? (
         <NodeAudioPlayer
           key={url}
           src={url}
@@ -879,6 +890,37 @@ function flowNodes(canvas: ProjectCanvasView): FlowNode[] {
   );
 }
 
+function sameGuides(left: readonly Guide[], right: readonly Guide[]) {
+  return (
+    left.length === right.length &&
+    left.every((guide, index) => {
+      const other = right[index];
+      return (
+        guide.axis === other?.axis &&
+        guide.value === other.value &&
+        guide.from === other.from &&
+        guide.to === other.to
+      );
+    })
+  );
+}
+
+function mediaAssetIds(nodes: readonly FlowNode[]) {
+  const ids = new Set<string>();
+  for (const node of nodes) {
+    if (node.type !== "creative") continue;
+    if (node.data.assetId) ids.add(node.data.assetId);
+    for (const output of node.data.outputs ?? []) if (output.assetId) ids.add(output.assetId);
+    for (const assetId of node.data.manualReferenceIds ?? []) ids.add(assetId);
+    for (const assetId of node.data.character?.extraAssetIds ?? []) ids.add(assetId);
+    if (node.data.character?.voice?.assetId) ids.add(node.data.character.voice.assetId);
+    for (const shot of node.data.storyboard ?? [])
+      if (shot.imageAssetId) ids.add(shot.imageAssetId);
+    if (node.data.directorThumbnailId) ids.add(node.data.directorThumbnailId);
+  }
+  return [...ids];
+}
+
 function selectedIds(items: readonly { id: string; selected?: boolean }[]) {
   return new Set(items.filter((item) => item.selected).map((item) => item.id));
 }
@@ -995,6 +1037,10 @@ export function App() {
   const liveNodes = useRef(nodes);
   liveNodes.current = nodes;
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>([]);
+  const selectedEdgeCount = useMemo(
+    () => edges.reduce((count, edge) => count + Number(!!edge.selected), 0),
+    [edges],
+  );
   const [pointerDragging, setDragging] = useState(false);
   const [arrangement, setArrangement] = useState<ReadonlyMap<string, Point>>();
   const cancelArrangement = useRef<() => void>(undefined);
@@ -1010,6 +1056,9 @@ export function App() {
     [arrangement, nodes],
   );
   const [alignmentGuidesState, setAlignmentGuidesState] = useState<Guide[]>([]);
+  const alignmentGuidesRef = useRef<Guide[]>([]);
+  const dropGroups = useRef<FlowNode[]>([]);
+  const highlightedDropGroups = useRef<Set<string>>(new Set());
   const alignmentSession = useRef<{
     nodeId: string;
     start: Point;
@@ -1081,6 +1130,7 @@ export function App() {
   const [dramaTabs, setDramaTabs] = useState<string[]>([]);
   const [activeRecentId, setActiveRecentId] = useState<string>();
   const flushDrama = useRef<(() => Promise<boolean>) | null>(null);
+  const [exportingAssets, setExportingAssets] = useState(false);
   const [projectError, setProjectError] = useState("");
   const [projectBusy, setProjectBusy] = useState(false);
   const [readonlyView, setReadonlyView] = useState<ReadonlyView>();
@@ -1157,6 +1207,11 @@ export function App() {
     const timer = setTimeout(() => setSplitNotice(undefined), 4000);
     return () => clearTimeout(timer);
   }, [splitNotice]);
+  const selectedAssetIds = useMemo(
+    () => mediaAssetIds(nodes.filter((node) => node.selected)),
+    [nodes],
+  );
+  const canvasAssetIds = useMemo(() => mediaAssetIds(nodes), [nodes]);
   const busyGenerationTargets = useMemo(
     () => new Set(jobs.filter((job) => !jobIsTerminal(job.status)).map((job) => job.nodeId)),
     [jobs],
@@ -1596,7 +1651,7 @@ export function App() {
   const closeCanvas = useRef<() => Promise<boolean>>(async () => true);
   closeCanvas.current = async () => {
     if (!projectSession) return true;
-    if (importing || uploadingNodes || writing || dragging) {
+    if (importing || uploadingNodes || writing || dragging || exportingAssets) {
       setProjectError("请完成当前操作后关闭窗口");
       return false;
     }
@@ -1615,12 +1670,23 @@ export function App() {
             dirty ||
             saving ||
             importing ||
+            exportingAssets ||
             uploadingNodes ||
             writing ||
             dragging),
       ),
     );
-  }, [projectSession, dramaHandle, dirty, saving, importing, uploadingNodes, writing, dragging]);
+  }, [
+    projectSession,
+    dramaHandle,
+    dirty,
+    saving,
+    importing,
+    exportingAssets,
+    uploadingNodes,
+    writing,
+    dragging,
+  ]);
   const restoreCanvas = (next: ProjectCanvasView) => {
     setNodes(flowNodes(next));
     setEdges(flowEdges(next));
@@ -1677,16 +1743,34 @@ export function App() {
     };
   };
   const onNodeDragStart = (_event: unknown, node: FlowNode, dragged: FlowNode[]) => {
+    setDragging(true);
+    dropGroups.current = nodes.filter((candidate) => candidate.type === "group");
     if (node.type === "group") setDraggedGroupId(node.id);
     if (dragged.length !== 1) return;
     const rect = absoluteNodeRect(node);
     if (!rect) return;
     const targets: SnapTarget[] = [];
     const rects = new Map<string, Rect>();
+    const pane = canvasArea.current?.querySelector<HTMLElement>(".react-flow__pane");
+    const paneBounds = pane?.getBoundingClientRect();
+    const transform = flowInstance.current?.getViewport();
     for (const candidate of nodes) {
       if (candidate.id === node.id) continue;
       const candidateRect = absoluteNodeRect(candidate);
       if (!candidateRect) continue;
+      if (paneBounds && transform) {
+        const left = paneBounds.left + transform.x + candidateRect.x * transform.zoom;
+        const top = paneBounds.top + transform.y + candidateRect.y * transform.zoom;
+        const right = left + candidateRect.width * transform.zoom;
+        const bottom = top + candidateRect.height * transform.zoom;
+        if (
+          right < paneBounds.left ||
+          left > paneBounds.right ||
+          bottom < paneBounds.top ||
+          top > paneBounds.bottom
+        )
+          continue;
+      }
       targets.push({ id: candidate.id, rect: candidateRect });
       rects.set(candidate.id, candidateRect);
     }
@@ -1751,17 +1835,19 @@ export function App() {
       x: moving.x + session.lastDelta.x,
       y: moving.y + session.lastDelta.y,
     };
-    setAlignmentGuidesState(
-      (
-        [
-          ["x", x],
-          ["y", y],
-        ] as const
-      ).flatMap(([axis, snap]) => {
-        const target = snap ? session.rects.get(snap.lock.targetId) : undefined;
-        return target ? alignmentGuides(snapped, target, axis) : [];
-      }),
-    );
+    const guides = (
+      [
+        ["x", x],
+        ["y", y],
+      ] as const
+    ).flatMap(([axis, snap]) => {
+      const target = snap ? session.rects.get(snap.lock.targetId) : undefined;
+      return target ? alignmentGuides(snapped, target, axis) : [];
+    });
+    if (!sameGuides(alignmentGuidesRef.current, guides)) {
+      alignmentGuidesRef.current = guides;
+      setAlignmentGuidesState(guides);
+    }
     return changes.map((item) =>
       item === change
         ? {
@@ -1777,12 +1863,23 @@ export function App() {
   const highlightGroupTargets = (targets: Set<string>) => {
     const surface = canvasArea.current;
     if (!surface) return;
-    for (const group of surface.querySelectorAll<HTMLElement>(".react-flow__node-group")) {
-      group.toggleAttribute("data-drop-target", targets.has(group.dataset.id ?? ""));
+    const previous = highlightedDropGroups.current;
+    for (const id of previous) {
+      if (targets.has(id)) continue;
+      surface
+        .querySelector<HTMLElement>(`.react-flow__node-group[data-id="${CSS.escape(id)}"]`)
+        ?.removeAttribute("data-drop-target");
     }
+    for (const id of targets) {
+      if (previous.has(id)) continue;
+      surface
+        .querySelector<HTMLElement>(`.react-flow__node-group[data-id="${CSS.escape(id)}"]`)
+        ?.setAttribute("data-drop-target", "");
+    }
+    highlightedDropGroups.current = targets;
   };
   const onNodeDrag = (_event: unknown, _node: FlowNode, dragged: FlowNode[]) => {
-    const targets = groupDropTargets(nodes, dragged.map(withMeasuredSize));
+    const targets = groupDropTargets(dropGroups.current, dragged.map(withMeasuredSize));
     highlightGroupTargets(
       new Set(
         Array.from(targets.values()).flatMap((target) =>
@@ -1798,10 +1895,15 @@ export function App() {
     };
   }
   const onNodeDragStop = (_event: unknown, _node: FlowNode, dragged: FlowNode[]) => {
+    setDragging(false);
     setDraggedGroupId(undefined);
     highlightGroupTargets(new Set());
+    dropGroups.current = [];
     alignmentSession.current = null;
-    setAlignmentGuidesState([]);
+    if (alignmentGuidesRef.current.length) {
+      alignmentGuidesRef.current = [];
+      setAlignmentGuidesState([]);
+    }
     const moved = new Set(dragged.map((node) => node.id));
     setNodes((current) => {
       const placements = groupDropTargets(
@@ -3405,15 +3507,35 @@ export function App() {
     ]);
   };
   const duplicateNodes = () => insertClones(fragment);
-  const downloadSelection = async () => {
-    const files = editableSelection.flatMap(({ data }) => (data.assetId ? [data.assetId] : []));
-    if (!files.length) return setProjectError("选中的节点里还没有可下载的素材");
-    for (const assetId of files) {
-      const result = await window.desktop.projects.saveAssetCopy({
+  const exportAssets = async (assetIds: string[]) => {
+    if (!projectSession || !assetIds.length || exportingAssets) return;
+    if (assetIds.length > 50_000) {
+      setProjectError("画布素材数量超过批量导出上限 50,000，请减少历史版本后再导出");
+      return;
+    }
+    setExportingAssets(true);
+    try {
+      const result = await window.desktop.projects.exportAssets({
         projectHandle: projectSession.projectHandle,
-        assetId,
+        assetIds,
       });
-      if (!result.ok) setProjectError(assetErrors[result.error.code] ?? "无法保存原文件");
+      if (!result.ok) {
+        setProjectError(assetErrors[result.error.code] ?? "批量导出素材失败");
+        return;
+      }
+      if (result.value.cancelled) return;
+      const exported = result.value.exported.length;
+      const skipped = result.value.skipped.length;
+      setStripNotice({
+        handle: projectSession.projectHandle,
+        message: skipped
+          ? `已导出 ${exported} 个素材，${skipped} 个无法导出`
+          : `已导出 ${exported} 个素材`,
+      });
+    } catch {
+      setProjectError("批量导出素材失败，请重试");
+    } finally {
+      setExportingAssets(false);
     }
   };
   const runArrangement = (
@@ -5726,713 +5848,749 @@ export function App() {
                           }}
                         >
                           <OpenTextEditor.Provider value={setTextNodeId}>
-                            <RunningEdgeTargets.Provider value={runningEdgeTargets}>
-                              <ReactFlow<FlowNode, CanvasFlowEdge>
-                                key={`${projectSession.projectHandle}:${canvasMount}`}
-                                nodes={
-                                  pendingGrid
-                                    ? [...displayedNodes, ...pendingGrid.nodes]
-                                    : pendingFrame
-                                      ? [...displayedNodes, pendingFrame.node]
-                                      : displayedNodes
-                                }
-                                edges={
-                                  pendingGrid
-                                    ? [...edges, ...pendingGrid.edges]
-                                    : pendingFrame
-                                      ? [...edges, pendingFrame.edge]
-                                      : edges
-                                }
-                                nodeTypes={nodeTypes}
-                                edgeTypes={edgeTypes}
-                                onInit={(instance) => {
-                                  flowInstance.current = instance;
-                                }}
-                                onNodesChange={onNodesChange}
-                                onNodeDragStart={onNodeDragStart}
-                                onNodeDrag={onNodeDrag}
-                                onNodeDragStop={onNodeDragStop}
-                                onEdgesChange={onCanvasEdgesChange}
-                                onConnect={onConnect}
-                                onConnectEnd={(event, state) => {
-                                  if (
-                                    hand ||
-                                    writing ||
-                                    state.toNode ||
-                                    !state.fromHandle ||
-                                    !state.from
-                                  )
-                                    return;
-                                  const { nodeId, type } = state.fromHandle;
-                                  const node = nodes.find((item) => item.id === nodeId);
-                                  if (node?.type !== "creative") return;
-                                  const point =
-                                    "changedTouches" in event ? event.changedTouches[0] : event;
-                                  if (!point) return;
-                                  const flow = flowInstance.current;
-                                  if (!flow) return;
-                                  const drop = flow.screenToFlowPosition({
-                                    x: point.clientX,
-                                    y: point.clientY,
-                                  });
-                                  const connectionTo = (other: string) => ({
-                                    source: type === "source" ? nodeId : other,
-                                    target: type === "source" ? other : nodeId,
-                                    sourceHandle: null,
-                                    targetHandle: null,
-                                  });
-                                  const other = linkBodyAt(
-                                    nodes,
-                                    nodeId,
-                                    drop,
-                                    (id) => {
-                                      const internal = flow.getInternalNode(id);
-                                      return (
-                                        internal && {
-                                          ...internal.internals.positionAbsolute,
-                                          ...internal.measured,
-                                        }
-                                      );
-                                    },
-                                    (id) => validManualLink(connectionTo(id)),
-                                  );
-                                  if (other) return onConnect(connectionTo(other));
-                                  openAddMenu(
-                                    { x: point.clientX, y: point.clientY },
-                                    {
-                                      id: nodeId,
-                                      type,
-                                      kind: linkKind(node.data),
-                                      from: flow.flowToScreenPosition(state.from),
-                                      to: { x: point.clientX, y: point.clientY },
-                                    },
-                                  );
-                                }}
-                                onPaneClick={() => {
-                                  if (writing) return;
-                                  setAddMenu(undefined);
-                                  setGenerationNodeId(undefined);
-                                }}
-                                onMouseDown={(event) => {
-                                  if (
-                                    !hand &&
-                                    event.detail >= 2 &&
-                                    isBlankPane(event.target, event.currentTarget)
-                                  )
-                                    event.preventDefault();
-                                }}
-                                onDoubleClick={(event) => {
-                                  if (!hand && isBlankPane(event.target, event.currentTarget))
-                                    openAddMenu({ x: event.clientX, y: event.clientY });
-                                }}
-                                onNodeClick={(event, node) => {
-                                  if (
-                                    writing ||
-                                    hand ||
-                                    (navigator.userAgent.includes("Mac")
-                                      ? event.metaKey
-                                      : event.ctrlKey)
-                                  )
-                                    return;
-                                  setGroupMenuId(
-                                    node.type === "group" && node.selected ? node.id : undefined,
-                                  );
-                                  if (node.type === "creative" && node.data.character) {
-                                    setGenerationNodeId(
-                                      characterShowsGenerator(node.data) ? node.id : undefined,
-                                    );
-                                    return;
-                                  }
-                                  if (
-                                    node.type === "creative" &&
-                                    !node.data.uploaded &&
-                                    isGenerationMedia(node.data.kind)
-                                  )
-                                    revealGeneration(node.id, true);
-                                  else if (generationNodeId !== node.id)
-                                    setGenerationNodeId(undefined);
-                                }}
-                                onNodeDoubleClick={(event, node) => {
-                                  if (hand || writing || node.type !== "creative") return;
-                                  if (
-                                    (event.target as Element).closest(
-                                      "button,input,textarea,a,.nodrag",
-                                    )
-                                  )
-                                    return;
-                                  if (node.data.director) enterDirector(node.id);
-                                  else if (node.data.character) setCharacterNodeId(node.id);
-                                  else if (node.data.storyboard) {
-                                    firstShotFocus.current = undefined;
-                                    setStoryboardNodeId(node.id);
-                                  } else startCanvasPreview(node);
-                                }}
-                                onMoveStart={() => {
-                                  setAddMenu(undefined);
-                                  setPaneMoving(true);
-                                }}
-                                onBeforeDelete={async ({ nodes: doomed }) => {
-                                  if (writing || !persistence.loaded || deleteGroupRequest)
-                                    return false;
-                                  const groups = doomed.filter((node) => node.type === "group");
-                                  if (groups.length) {
-                                    const groupIds = new Set(groups.map((node) => node.id));
-                                    const ids = new Set(doomed.map((node) => node.id));
-                                    if (
-                                      nodes.some(
-                                        (node) =>
-                                          node.parentId &&
-                                          groupIds.has(node.parentId) &&
-                                          !ids.has(node.id),
-                                      ) ||
-                                      edges.some(
-                                        (edge) =>
-                                          edge.data?.readOnly &&
-                                          (ids.has(edge.source) || ids.has(edge.target)),
+                            <SelectedEdgeCount.Provider value={selectedEdgeCount}>
+                              <CanvasDragging.Provider value={dragging}>
+                                <RunningEdgeTargets.Provider value={runningEdgeTargets}>
+                                  <ReactFlow<FlowNode, CanvasFlowEdge>
+                                    key={`${projectSession.projectHandle}:${canvasMount}`}
+                                    nodes={
+                                      pendingGrid
+                                        ? [...displayedNodes, ...pendingGrid.nodes]
+                                        : pendingFrame
+                                          ? [...displayedNodes, pendingFrame.node]
+                                          : displayedNodes
+                                    }
+                                    edges={
+                                      pendingGrid
+                                        ? [...edges, ...pendingGrid.edges]
+                                        : pendingFrame
+                                          ? [...edges, pendingFrame.edge]
+                                          : edges
+                                    }
+                                    nodeTypes={nodeTypes}
+                                    edgeTypes={edgeTypes}
+                                    onInit={(instance) => {
+                                      flowInstance.current = instance;
+                                    }}
+                                    onNodesChange={onNodesChange}
+                                    onNodeDragStart={onNodeDragStart}
+                                    onNodeDrag={onNodeDrag}
+                                    onNodeDragStop={onNodeDragStop}
+                                    onEdgesChange={onCanvasEdgesChange}
+                                    onConnect={onConnect}
+                                    onConnectEnd={(event, state) => {
+                                      if (
+                                        hand ||
+                                        writing ||
+                                        state.toNode ||
+                                        !state.fromHandle ||
+                                        !state.from
                                       )
-                                    )
-                                      return false;
-                                    const confirmed = await new Promise<boolean>((resolve) =>
-                                      setDeleteGroupRequest({
-                                        name:
-                                          groups.length === 1
-                                            ? (groups[0]?.data.label ?? "组")
-                                            : `${groups.length} 个组`,
-                                        members: doomed.length - groups.length,
-                                        resolve,
-                                      }),
-                                    );
-                                    if (!confirmed) return false;
-                                  }
-                                  return true;
-                                }}
-                                isValidConnection={validManualLink}
-                                nodesDraggable={
-                                  !hand && !writing && !arrangement && persistence.loaded
-                                }
-                                nodesConnectable={!hand && !writing && persistence.loaded}
-                                elementsSelectable={!hand && !writing}
-                                selectionOnDrag={!hand && !writing}
-                                selectionMode={SelectionMode.Partial}
-                                panOnDrag={hand ? true : [1]}
-                                panActivationKeyCode={null}
-                                panOnScroll={viewPreferences.wheelMode === "pan"}
-                                zoomOnScroll={viewPreferences.wheelMode === "zoom"}
-                                zoomActivationKeyCode={
-                                  viewPreferences.wheelMode === "zoom" ? null : ["Control", "Meta"]
-                                }
-                                zoomOnDoubleClick={false}
-                                paneClickDistance={3}
-                                defaultViewport={viewport}
-                                onMoveEnd={(_event, next) => {
-                                  setViewport(next);
-                                  setPaneMoving(false);
-                                }}
-                                minZoom={0.14}
-                                maxZoom={2}
-                                colorMode="light"
-                                proOptions={{ hideAttribution: true }}
-                              >
-                                <CanvasBackgroundLayer background={viewPreferences.background} />
-                                <CanvasViewControls
-                                  background={viewPreferences.background}
-                                  setBackground={(background) =>
-                                    changeViewPreferences({ background })
-                                  }
-                                  changeView={changeView}
-                                  minimap={showMap}
-                                  toggleMap={() => setShowMap((current) => !current)}
-                                  openShortcuts={() => setShowGuide(true)}
-                                />
-                                <ViewportPortal>
-                                  {selectedGroup &&
-                                    draggedGroupId !== selectedGroup.id &&
-                                    groupSources.length > 0 && (
-                                      <SelectionFan
-                                        ids={groupSources}
-                                        open={openFan}
-                                        anchor={{
-                                          x:
-                                            selectedGroup.position.x + (selectedGroup.width ?? 200),
-                                          y:
-                                            selectedGroup.position.y +
-                                            (selectedGroup.height ?? 140) / 2,
-                                        }}
+                                        return;
+                                      const { nodeId, type } = state.fromHandle;
+                                      const node = nodes.find((item) => item.id === nodeId);
+                                      if (node?.type !== "creative") return;
+                                      const point =
+                                        "changedTouches" in event ? event.changedTouches[0] : event;
+                                      if (!point) return;
+                                      const flow = flowInstance.current;
+                                      if (!flow) return;
+                                      const drop = flow.screenToFlowPosition({
+                                        x: point.clientX,
+                                        y: point.clientY,
+                                      });
+                                      const connectionTo = (other: string) => ({
+                                        source: type === "source" ? nodeId : other,
+                                        target: type === "source" ? other : nodeId,
+                                        sourceHandle: null,
+                                        targetHandle: null,
+                                      });
+                                      const other = linkBodyAt(
+                                        nodes,
+                                        nodeId,
+                                        drop,
+                                        (id) => {
+                                          const internal = flow.getInternalNode(id);
+                                          return (
+                                            internal && {
+                                              ...internal.internals.positionAbsolute,
+                                              ...internal.measured,
+                                            }
+                                          );
+                                        },
+                                        (id) => validManualLink(connectionTo(id)),
+                                      );
+                                      if (other) return onConnect(connectionTo(other));
+                                      openAddMenu(
+                                        { x: point.clientX, y: point.clientY },
+                                        {
+                                          id: nodeId,
+                                          type,
+                                          kind: linkKind(node.data),
+                                          from: flow.flowToScreenPosition(state.from),
+                                          to: { x: point.clientX, y: point.clientY },
+                                        },
+                                      );
+                                    }}
+                                    onPaneClick={() => {
+                                      if (writing) return;
+                                      setAddMenu(undefined);
+                                      setGenerationNodeId(undefined);
+                                    }}
+                                    onMouseDown={(event) => {
+                                      if (
+                                        !hand &&
+                                        event.detail >= 2 &&
+                                        isBlankPane(event.target, event.currentTarget)
+                                      )
+                                        event.preventDefault();
+                                    }}
+                                    onDoubleClick={(event) => {
+                                      if (!hand && isBlankPane(event.target, event.currentTarget))
+                                        openAddMenu({ x: event.clientX, y: event.clientY });
+                                    }}
+                                    onNodeClick={(event, node) => {
+                                      if (
+                                        writing ||
+                                        hand ||
+                                        (navigator.userAgent.includes("Mac")
+                                          ? event.metaKey
+                                          : event.ctrlKey)
+                                      )
+                                        return;
+                                      setGroupMenuId(
+                                        node.type === "group" && node.selected
+                                          ? node.id
+                                          : undefined,
+                                      );
+                                      if (node.type === "creative" && node.data.character) {
+                                        setGenerationNodeId(
+                                          characterShowsGenerator(node.data) ? node.id : undefined,
+                                        );
+                                        return;
+                                      }
+                                      if (
+                                        node.type === "creative" &&
+                                        !node.data.uploaded &&
+                                        isGenerationMedia(node.data.kind)
+                                      )
+                                        revealGeneration(node.id, true);
+                                      else if (generationNodeId !== node.id)
+                                        setGenerationNodeId(undefined);
+                                    }}
+                                    onNodeDoubleClick={(event, node) => {
+                                      if (hand || writing || node.type !== "creative") return;
+                                      if (
+                                        (event.target as Element).closest(
+                                          "button,input,textarea,a,.nodrag",
+                                        )
+                                      )
+                                        return;
+                                      if (node.data.director) enterDirector(node.id);
+                                      else if (node.data.character) setCharacterNodeId(node.id);
+                                      else if (node.data.storyboard) {
+                                        firstShotFocus.current = undefined;
+                                        setStoryboardNodeId(node.id);
+                                      } else startCanvasPreview(node);
+                                    }}
+                                    onMoveStart={() => {
+                                      setAddMenu(undefined);
+                                      setPaneMoving(true);
+                                    }}
+                                    onBeforeDelete={async ({ nodes: doomed }) => {
+                                      if (writing || !persistence.loaded || deleteGroupRequest)
+                                        return false;
+                                      const groups = doomed.filter((node) => node.type === "group");
+                                      if (groups.length) {
+                                        const groupIds = new Set(groups.map((node) => node.id));
+                                        const ids = new Set(doomed.map((node) => node.id));
+                                        if (
+                                          nodes.some(
+                                            (node) =>
+                                              node.parentId &&
+                                              groupIds.has(node.parentId) &&
+                                              !ids.has(node.id),
+                                          ) ||
+                                          edges.some(
+                                            (edge) =>
+                                              edge.data?.readOnly &&
+                                              (ids.has(edge.source) || ids.has(edge.target)),
+                                          )
+                                        )
+                                          return false;
+                                        const confirmed = await new Promise<boolean>((resolve) =>
+                                          setDeleteGroupRequest({
+                                            name:
+                                              groups.length === 1
+                                                ? (groups[0]?.data.label ?? "组")
+                                                : `${groups.length} 个组`,
+                                            members: doomed.length - groups.length,
+                                            resolve,
+                                          }),
+                                        );
+                                        if (!confirmed) return false;
+                                      }
+                                      return true;
+                                    }}
+                                    isValidConnection={validManualLink}
+                                    nodesDraggable={
+                                      !hand && !writing && !arrangement && persistence.loaded
+                                    }
+                                    nodesConnectable={!hand && !writing && persistence.loaded}
+                                    elementsSelectable={!hand && !writing}
+                                    selectionOnDrag={!hand && !writing}
+                                    selectionMode={SelectionMode.Partial}
+                                    panOnDrag={hand ? true : [1]}
+                                    panActivationKeyCode={null}
+                                    panOnScroll={viewPreferences.wheelMode === "pan"}
+                                    zoomOnScroll={viewPreferences.wheelMode === "zoom"}
+                                    zoomActivationKeyCode={
+                                      viewPreferences.wheelMode === "zoom"
+                                        ? null
+                                        : ["Control", "Meta"]
+                                    }
+                                    zoomOnDoubleClick={false}
+                                    paneClickDistance={3}
+                                    defaultViewport={viewport}
+                                    onMoveEnd={(_event, next) => {
+                                      setViewport(next);
+                                      setPaneMoving(false);
+                                    }}
+                                    onlyRenderVisibleElements={nodes.length >= 200}
+                                    minZoom={0.14}
+                                    maxZoom={2}
+                                    colorMode="light"
+                                    proOptions={{ hideAttribution: true }}
+                                  >
+                                    <CanvasBackgroundLayer
+                                      background={viewPreferences.background}
+                                    />
+                                    <CanvasViewControls
+                                      background={viewPreferences.background}
+                                      setBackground={(background) =>
+                                        changeViewPreferences({ background })
+                                      }
+                                      changeView={changeView}
+                                      minimap={showMap}
+                                      toggleMap={() => setShowMap((current) => !current)}
+                                      openShortcuts={() => setShowGuide(true)}
+                                      canExportSelection={selectedAssetIds.length > 0}
+                                      canExportCanvas={canvasAssetIds.length > 0}
+                                      exporting={exportingAssets}
+                                      exportSelection={() => void exportAssets(selectedAssetIds)}
+                                      exportCanvas={() => void exportAssets(canvasAssetIds)}
+                                    />
+                                    <ViewportPortal>
+                                      {selectedGroup &&
+                                        draggedGroupId !== selectedGroup.id &&
+                                        groupSources.length > 0 && (
+                                          <SelectionFan
+                                            ids={groupSources}
+                                            open={openFan}
+                                            anchor={{
+                                              x:
+                                                selectedGroup.position.x +
+                                                (selectedGroup.width ?? 200),
+                                              y:
+                                                selectedGroup.position.y +
+                                                (selectedGroup.height ?? 140) / 2,
+                                            }}
+                                          />
+                                        )}
+                                      {alignmentGuidesState.map((guide) => (
+                                        <span
+                                          key={`${guide.axis}-${guide.value}-${guide.from}-${guide.to}`}
+                                          className={`canvas-align-guide canvas-align-guide-${guide.axis}`}
+                                          style={
+                                            guide.axis === "x"
+                                              ? {
+                                                  left: guide.value,
+                                                  top: guide.from,
+                                                  height: guide.to - guide.from,
+                                                }
+                                              : {
+                                                  left: guide.from,
+                                                  top: guide.value,
+                                                  width: guide.to - guide.from,
+                                                }
+                                          }
+                                        />
+                                      ))}
+                                    </ViewportPortal>
+                                    {showMap && <CanvasMiniMap />}
+                                    {outpaintTarget && (
+                                      <ImageOutpaintDialog
+                                        key={`${outpaintTarget.nodeId}:${outpaintTarget.asset.assetId}`}
+                                        nodeId={outpaintTarget.nodeId}
+                                        assetName={outpaintTarget.asset.displayName}
+                                        url={outpaintTarget.url}
+                                        settings={generationProviders}
+                                        busy={outpaintBusy}
+                                        error={outpaintError}
+                                        submit={(draft) => void submitOutpaint(draft)}
+                                        close={() => setOutpaintTarget(undefined)}
                                       />
                                     )}
-                                  {alignmentGuidesState.map((guide) => (
-                                    <span
-                                      key={`${guide.axis}-${guide.value}-${guide.from}-${guide.to}`}
-                                      className={`canvas-align-guide canvas-align-guide-${guide.axis}`}
-                                      style={
-                                        guide.axis === "x"
-                                          ? {
-                                              left: guide.value,
-                                              top: guide.from,
-                                              height: guide.to - guide.from,
-                                            }
-                                          : {
-                                              left: guide.from,
-                                              top: guide.value,
-                                              width: guide.to - guide.from,
-                                            }
-                                      }
-                                    />
-                                  ))}
-                                </ViewportPortal>
-                                {showMap && <CanvasMiniMap />}
-                                {outpaintTarget && (
-                                  <ImageOutpaintDialog
-                                    key={`${outpaintTarget.nodeId}:${outpaintTarget.asset.assetId}`}
-                                    nodeId={outpaintTarget.nodeId}
-                                    assetName={outpaintTarget.asset.displayName}
-                                    url={outpaintTarget.url}
-                                    settings={generationProviders}
-                                    busy={outpaintBusy}
-                                    error={outpaintError}
-                                    submit={(draft) => void submitOutpaint(draft)}
-                                    close={() => setOutpaintTarget(undefined)}
-                                  />
-                                )}
-                                {doodling && doodleTarget && (
-                                  <ImageDoodleOverlay
-                                    key={doodleTarget.nodeId}
-                                    nodeId={doodleTarget.nodeId}
-                                    url={doodleTarget.url}
-                                    error={doodleError}
-                                    onSave={saveDoodle}
-                                    onClose={() => setDoodleTarget(undefined)}
-                                  />
-                                )}
-                                {framing && frameTarget?.nodeId && (
-                                  <VideoFrameOverlay
-                                    key={frameTarget.nodeId}
-                                    nodeId={frameTarget.nodeId}
-                                    url={frameTarget.url}
-                                    busy={busy}
-                                    error={frameError}
-                                    close={() => setFrameTarget(undefined)}
-                                    extract={(times) => void extractVideoFrame(times)}
-                                  />
-                                )}
-                                {splitting && splitTarget && (
-                                  <GridSplitOverlay
-                                    key={`${splitTarget.nodeId}-${splitTarget.rows}-${splitTarget.columns}`}
-                                    nodeId={splitTarget.nodeId}
-                                    rows={splitTarget.rows}
-                                    columns={splitTarget.columns}
-                                    busy={busy}
-                                    error={splitError}
-                                    unavailable={
-                                      splitCapacity < splitTarget.rows * splitTarget.columns
-                                        ? "画布剩余容量不足"
-                                        : imageDisplaySize(splitTarget.asset.metadata).width <
-                                              splitTarget.columns ||
-                                            imageDisplaySize(splitTarget.asset.metadata).height <
-                                              splitTarget.rows
-                                          ? "图片像素不足以切分此宫格"
-                                          : ""
-                                    }
-                                    close={() => setSplitTarget(undefined)}
-                                    cancel={
-                                      mediaOperationId ? () => void cancelMediaTool() : undefined
-                                    }
-                                    cancelling={mediaCancelling}
-                                    submit={(draft) => void splitImage(draft)}
-                                  />
-                                )}
-                                {selectedGroup &&
-                                  canUngroup &&
-                                  !writing &&
-                                  !importing &&
-                                  persistence.loaded &&
-                                  draggedGroupId !== selectedGroup.id &&
-                                  groupMenuId === selectedGroup.id && (
-                                    <GroupToolbar
-                                      id={selectedGroup.id}
-                                      colors={selectedGroup.data}
-                                      memberCount={
-                                        nodes.filter((node) => node.parentId === selectedGroup.id)
-                                          .length
-                                      }
-                                      arrange={arrangeGroup}
-                                      ungroup={ungroup}
-                                      remove={() =>
-                                        void flowInstance.current?.deleteElements({
-                                          nodes: [{ id: selectedGroup.id }],
-                                        })
-                                      }
-                                      setColor={(field, hue) =>
-                                        editNode(selectedGroup.id, (node) => {
-                                          if (node.type !== "group") return node;
-                                          const data = { ...node.data };
-                                          if (hue) data[field] = hue;
-                                          else delete data[field];
-                                          return { ...node, data };
-                                        })
-                                      }
-                                    />
-                                  )}
-                                {inspected?.type === "creative" &&
-                                  inspected.data.uploadProgress === undefined &&
-                                  !inspected.data.uploadFailed &&
-                                  stripKind &&
-                                  !dragging &&
-                                  !doodling &&
-                                  !framing &&
-                                  !splitting &&
-                                  outpaintTarget?.nodeId !== inspected.id &&
-                                  trimTarget?.nodeId !== inspected.id && (
-                                    <NodeActionAnchor
-                                      key={inspected.id}
-                                      id={inspected.id}
-                                      moving={paneMoving}
-                                    >
-                                      <NodeActionStrip
-                                        kind={stripKind}
-                                        properties={{
-                                          open: sidePanel === "properties",
-                                          toggle: () => togglePanel("properties"),
-                                        }}
-                                        generate={
-                                          stripKind === "script" && !inspected.data.uploaded
-                                            ? {
-                                                disabled: generationEntryLocked,
-                                                open: () => revealGeneration(inspected.id),
-                                              }
+                                    {doodling && doodleTarget && (
+                                      <ImageDoodleOverlay
+                                        key={doodleTarget.nodeId}
+                                        nodeId={doodleTarget.nodeId}
+                                        url={doodleTarget.url}
+                                        error={doodleError}
+                                        onSave={saveDoodle}
+                                        onClose={() => setDoodleTarget(undefined)}
+                                      />
+                                    )}
+                                    {framing && frameTarget?.nodeId && (
+                                      <VideoFrameOverlay
+                                        key={frameTarget.nodeId}
+                                        nodeId={frameTarget.nodeId}
+                                        url={frameTarget.url}
+                                        busy={busy}
+                                        error={frameError}
+                                        close={() => setFrameTarget(undefined)}
+                                        extract={(times) => void extractVideoFrame(times)}
+                                      />
+                                    )}
+                                    {splitting && splitTarget && (
+                                      <GridSplitOverlay
+                                        key={`${splitTarget.nodeId}-${splitTarget.rows}-${splitTarget.columns}`}
+                                        nodeId={splitTarget.nodeId}
+                                        rows={splitTarget.rows}
+                                        columns={splitTarget.columns}
+                                        busy={busy}
+                                        error={splitError}
+                                        unavailable={
+                                          splitCapacity < splitTarget.rows * splitTarget.columns
+                                            ? "画布剩余容量不足"
+                                            : imageDisplaySize(splitTarget.asset.metadata).width <
+                                                  splitTarget.columns ||
+                                                imageDisplaySize(splitTarget.asset.metadata)
+                                                  .height < splitTarget.rows
+                                              ? "图片像素不足以切分此宫格"
+                                              : ""
+                                        }
+                                        close={() => setSplitTarget(undefined)}
+                                        cancel={
+                                          mediaOperationId
+                                            ? () => void cancelMediaTool()
                                             : undefined
                                         }
-                                        label={inspected.data.label}
-                                        room={splitCapacity}
-                                        running={busyGenerationTargets.has(inspected.id)}
-                                        history={!!inspected.data.outputs?.length}
-                                        ready={
-                                          stripKind === "script"
-                                            ? !!inspected.data.text.trim()
-                                            : inspectedAsset?.mediaType === stripKind
-                                        }
-                                        action={async (action) => {
-                                          const notice = (message: string) =>
-                                            setStripNotice({
-                                              handle: projectSession.projectHandle,
-                                              message,
-                                            });
-                                          switch (action) {
-                                            case "copy":
-                                              try {
-                                                await copySettingsText(inspected.data.text);
-                                                notice("已复制文本");
-                                              } catch {
-                                                notice("复制失败，请手动选中复制");
-                                              }
-                                              return;
-                                            case "zoom":
-                                              return stripKind === "script"
-                                                ? setTextNodeId(inspected.id)
-                                                : startCanvasPreview(inspected);
-                                            case "storyboard":
-                                              firstShotFocus.current = undefined;
-                                              return setStoryboardNodeId(inspected.id);
-                                            case "download":
-                                              return downloadSelection();
-                                            case "replace":
-                                              if (inspectedAsset)
-                                                setAssetPlacement({
-                                                  target: {
-                                                    nodeId: inspected.id,
-                                                    kind: "image",
-                                                    replaceAssetId: inspectedAsset.assetId,
-                                                  },
-                                                });
-                                              return;
-                                            case "library":
-                                              if (inspectedAsset)
-                                                setLibraryNode({
-                                                  nodeId: inspected.id,
-                                                  assetId: inspectedAsset.assetId,
-                                                  handle: projectSession.projectHandle,
-                                                });
-                                              return;
-                                            case "edit":
-                                              if (inspectedAsset)
-                                                await openDoodle(inspected.id, inspectedAsset);
-                                              return;
-                                            case "outpaint":
-                                              if (inspectedAsset)
-                                                await openOutpaint(inspected.id, inspectedAsset);
-                                              return;
-                                            case "trim":
-                                              if (stripKind === "audio")
-                                                return notice("「音频修剪」敬请期待");
-                                              if (inspectedAsset)
-                                                await openTrim(inspectedAsset, inspected.id);
-                                              return;
-                                            case "split":
-                                              return notice("「人声分离」敬请期待");
-                                          }
-                                        }}
-                                        grid={(rows, columns) => {
-                                          if (inspectedAsset)
-                                            openSplit(inspected.id, inspectedAsset, rows, columns);
-                                        }}
-                                        frame={(choice) => {
-                                          if (!inspectedAsset) return;
-                                          if (choice === "自定义")
-                                            return void openFrame(inspectedAsset, inspected.id);
-                                          const duration = Number(
-                                            inspectedAsset.metadata.durationMs,
-                                          );
-                                          if (choice === "尾帧" && !(duration > 0))
-                                            return setProjectError("读不出视频时长");
-                                          void extractVideoFrame(
-                                            [choice === "首帧" ? 0 : duration - 1],
-                                            { asset: inspectedAsset, nodeId: inspected.id, choice },
-                                          );
-                                        }}
+                                        cancelling={mediaCancelling}
+                                        submit={(draft) => void splitImage(draft)}
                                       />
-                                    </NodeActionAnchor>
-                                  )}
-                                {stripKind &&
-                                  inlineGeneration &&
-                                  generationForm &&
-                                  inspected &&
-                                  !dragging && (
-                                    <NodeToolbar
-                                      nodeId={inspected.id}
-                                      position={Position.Bottom}
-                                      offset={16}
-                                      isVisible
-                                    >
-                                      {generationForm}
-                                    </NodeToolbar>
-                                  )}
-                                {inspected &&
-                                  !stripKind &&
-                                  inspectedKind !== "director" &&
-                                  inspected.type !== "group" &&
-                                  !doodling &&
-                                  !framing &&
-                                  !splitting && (
-                                    <NodeToolbar
-                                      nodeId={inspected.id}
-                                      position={visualNode ? Position.Top : Position.Bottom}
-                                      offset={visualNode ? 5 : 9}
-                                      isVisible={!dragging && (!hand || inlineGeneration)}
-                                      className={`node-tools-anchor${visualNode ? " media-node-tools" : ""}`}
-                                      align={visualNode ? "end" : "center"}
-                                    >
-                                      <div
-                                        className="canvas-surface node-tools"
-                                        role="toolbar"
-                                        aria-label="所选节点操作"
-                                      >
-                                        {inspected.type === "creative" &&
-                                          inspected.data.character && (
-                                            <button
-                                              type="button"
-                                              disabled={busy}
-                                              onClick={() => setCharacterNodeId(inspected.id)}
-                                            >
-                                              <UserRound size={15} /> 编辑角色
-                                            </button>
-                                          )}
-                                        {inspected.type === "creative" &&
-                                          !visualNode &&
-                                          !inspected.data.uploaded &&
-                                          !inspected.data.storyboard &&
-                                          !inspected.data.director && (
-                                            <button
-                                              type="button"
-                                              disabled={generationEntryLocked}
-                                              onClick={() => revealGeneration(inspected.id)}
-                                            >
-                                              <Sparkles size={15} /> 生成内容
-                                            </button>
-                                          )}
-                                        {inspected.type === "creative" &&
-                                          inspected.data.kind !== "script" &&
-                                          inspected.data.character && (
-                                            <button
-                                              type="button"
-                                              aria-label="导入素材到节点"
-                                              disabled={busy}
-                                              onClick={() =>
-                                                void importMedia({
+                                    )}
+                                    {selectedGroup &&
+                                      canUngroup &&
+                                      !writing &&
+                                      !importing &&
+                                      persistence.loaded &&
+                                      draggedGroupId !== selectedGroup.id &&
+                                      groupMenuId === selectedGroup.id && (
+                                        <GroupToolbar
+                                          id={selectedGroup.id}
+                                          colors={selectedGroup.data}
+                                          memberCount={
+                                            nodes.filter(
+                                              (node) => node.parentId === selectedGroup.id,
+                                            ).length
+                                          }
+                                          arrange={arrangeGroup}
+                                          ungroup={ungroup}
+                                          remove={() =>
+                                            void flowInstance.current?.deleteElements({
+                                              nodes: [{ id: selectedGroup.id }],
+                                            })
+                                          }
+                                          setColor={(field, hue) =>
+                                            editNode(selectedGroup.id, (node) => {
+                                              if (node.type !== "group") return node;
+                                              const data = { ...node.data };
+                                              if (hue) data[field] = hue;
+                                              else delete data[field];
+                                              return { ...node, data };
+                                            })
+                                          }
+                                        />
+                                      )}
+                                    {inspected?.type === "creative" &&
+                                      inspected.data.uploadProgress === undefined &&
+                                      !inspected.data.uploadFailed &&
+                                      stripKind &&
+                                      !dragging &&
+                                      !doodling &&
+                                      !framing &&
+                                      !splitting &&
+                                      outpaintTarget?.nodeId !== inspected.id &&
+                                      trimTarget?.nodeId !== inspected.id && (
+                                        <NodeActionAnchor
+                                          key={inspected.id}
+                                          id={inspected.id}
+                                          moving={paneMoving}
+                                        >
+                                          <NodeActionStrip
+                                            kind={stripKind}
+                                            properties={{
+                                              open: sidePanel === "properties",
+                                              toggle: () => togglePanel("properties"),
+                                            }}
+                                            generate={
+                                              stripKind === "script" && !inspected.data.uploaded
+                                                ? {
+                                                    disabled: generationEntryLocked,
+                                                    open: () => revealGeneration(inspected.id),
+                                                  }
+                                                : undefined
+                                            }
+                                            label={inspected.data.label}
+                                            room={splitCapacity}
+                                            running={busyGenerationTargets.has(inspected.id)}
+                                            history={!!inspected.data.outputs?.length}
+                                            ready={
+                                              stripKind === "script"
+                                                ? !!inspected.data.text.trim()
+                                                : inspectedAsset?.mediaType === stripKind
+                                            }
+                                            action={async (action) => {
+                                              const notice = (message: string) =>
+                                                setStripNotice({
+                                                  handle: projectSession.projectHandle,
+                                                  message,
+                                                });
+                                              switch (action) {
+                                                case "copy":
+                                                  try {
+                                                    await copySettingsText(inspected.data.text);
+                                                    notice("已复制文本");
+                                                  } catch {
+                                                    notice("复制失败，请手动选中复制");
+                                                  }
+                                                  return;
+                                                case "zoom":
+                                                  return stripKind === "script"
+                                                    ? setTextNodeId(inspected.id)
+                                                    : startCanvasPreview(inspected);
+                                                case "storyboard":
+                                                  firstShotFocus.current = undefined;
+                                                  return setStoryboardNodeId(inspected.id);
+                                                case "download":
+                                                  return void exportAssets(
+                                                    mediaAssetIds([inspected]),
+                                                  );
+                                                case "replace":
+                                                  if (inspectedAsset)
+                                                    setAssetPlacement({
+                                                      target: {
+                                                        nodeId: inspected.id,
+                                                        kind: "image",
+                                                        replaceAssetId: inspectedAsset.assetId,
+                                                      },
+                                                    });
+                                                  return;
+                                                case "library":
+                                                  if (inspectedAsset)
+                                                    setLibraryNode({
+                                                      nodeId: inspected.id,
+                                                      assetId: inspectedAsset.assetId,
+                                                      handle: projectSession.projectHandle,
+                                                    });
+                                                  return;
+                                                case "edit":
+                                                  if (inspectedAsset)
+                                                    await openDoodle(inspected.id, inspectedAsset);
+                                                  return;
+                                                case "outpaint":
+                                                  if (inspectedAsset)
+                                                    await openOutpaint(
+                                                      inspected.id,
+                                                      inspectedAsset,
+                                                    );
+                                                  return;
+                                                case "trim":
+                                                  if (stripKind === "audio")
+                                                    return notice("「音频修剪」敬请期待");
+                                                  if (inspectedAsset)
+                                                    await openTrim(inspectedAsset, inspected.id);
+                                                  return;
+                                                case "split":
+                                                  return notice("「人声分离」敬请期待");
+                                              }
+                                            }}
+                                            grid={(rows, columns) => {
+                                              if (inspectedAsset)
+                                                openSplit(
+                                                  inspected.id,
+                                                  inspectedAsset,
+                                                  rows,
+                                                  columns,
+                                                );
+                                            }}
+                                            frame={(choice) => {
+                                              if (!inspectedAsset) return;
+                                              if (choice === "自定义")
+                                                return void openFrame(inspectedAsset, inspected.id);
+                                              const duration = Number(
+                                                inspectedAsset.metadata.durationMs,
+                                              );
+                                              if (choice === "尾帧" && !(duration > 0))
+                                                return setProjectError("读不出视频时长");
+                                              void extractVideoFrame(
+                                                [choice === "首帧" ? 0 : duration - 1],
+                                                {
+                                                  asset: inspectedAsset,
                                                   nodeId: inspected.id,
-                                                  kind: inspected.data.kind,
+                                                  choice,
+                                                },
+                                              );
+                                            }}
+                                          />
+                                        </NodeActionAnchor>
+                                      )}
+                                    {stripKind &&
+                                      inlineGeneration &&
+                                      generationForm &&
+                                      inspected &&
+                                      !dragging && (
+                                        <NodeToolbar
+                                          nodeId={inspected.id}
+                                          position={Position.Bottom}
+                                          offset={16}
+                                          isVisible
+                                        >
+                                          {generationForm}
+                                        </NodeToolbar>
+                                      )}
+                                    {inspected &&
+                                      !stripKind &&
+                                      inspectedKind !== "director" &&
+                                      inspected.type !== "group" &&
+                                      !doodling &&
+                                      !framing &&
+                                      !splitting && (
+                                        <NodeToolbar
+                                          nodeId={inspected.id}
+                                          position={visualNode ? Position.Top : Position.Bottom}
+                                          offset={visualNode ? 5 : 9}
+                                          isVisible={!dragging && (!hand || inlineGeneration)}
+                                          className={`node-tools-anchor${visualNode ? " media-node-tools" : ""}`}
+                                          align={visualNode ? "end" : "center"}
+                                        >
+                                          <div
+                                            className="canvas-surface node-tools"
+                                            role="toolbar"
+                                            aria-label="所选节点操作"
+                                          >
+                                            {inspected.type === "creative" &&
+                                              inspected.data.character && (
+                                                <button
+                                                  type="button"
+                                                  disabled={busy}
+                                                  onClick={() => setCharacterNodeId(inspected.id)}
+                                                >
+                                                  <UserRound size={15} /> 编辑角色
+                                                </button>
+                                              )}
+                                            {inspected.type === "creative" &&
+                                              !visualNode &&
+                                              !inspected.data.uploaded &&
+                                              !inspected.data.storyboard &&
+                                              !inspected.data.director && (
+                                                <button
+                                                  type="button"
+                                                  disabled={generationEntryLocked}
+                                                  onClick={() => revealGeneration(inspected.id)}
+                                                >
+                                                  <Sparkles size={15} /> 生成内容
+                                                </button>
+                                              )}
+                                            {inspected.type === "creative" &&
+                                              inspected.data.kind !== "script" &&
+                                              inspected.data.character && (
+                                                <button
+                                                  type="button"
+                                                  aria-label="导入素材到节点"
+                                                  disabled={busy}
+                                                  onClick={() =>
+                                                    void importMedia({
+                                                      nodeId: inspected.id,
+                                                      kind: inspected.data.kind,
+                                                    })
+                                                  }
+                                                >
+                                                  <Upload size={15} /> 导入
+                                                </button>
+                                              )}
+                                            {inspected.type === "creative" &&
+                                              ["video", "audio"].includes(inspected.data.kind) &&
+                                              inspected.data.assetId && (
+                                                <button
+                                                  type="button"
+                                                  disabled={writing}
+                                                  onClick={() =>
+                                                    editNode(inspected.id, (current) =>
+                                                      current.type === "creative"
+                                                        ? {
+                                                            ...current,
+                                                            data: {
+                                                              ...current.data,
+                                                              assetId: undefined,
+                                                            },
+                                                          }
+                                                        : current,
+                                                    )
+                                                  }
+                                                >
+                                                  解除素材引用
+                                                </button>
+                                              )}
+                                            {inspectedAsset &&
+                                            canvasPreviewItem(inspected, inspectedAsset) ? (
+                                              <button
+                                                type="button"
+                                                title="放大"
+                                                aria-label="放大"
+                                                disabled={busy}
+                                                onClick={() => startCanvasPreview(inspected)}
+                                              >
+                                                <Expand size={16} />
+                                              </button>
+                                            ) : (
+                                              inspectedAsset && (
+                                                <button
+                                                  type="button"
+                                                  disabled={busy}
+                                                  onClick={() => void openPreview(inspectedAsset)}
+                                                >
+                                                  预览素材
+                                                </button>
+                                              )
+                                            )}
+                                            <button
+                                              type="button"
+                                              aria-pressed={sidePanel === "properties"}
+                                              aria-label="节点属性"
+                                              title="节点属性"
+                                              onClick={() => togglePanel("properties")}
+                                            >
+                                              <Settings2 size={15} />
+                                            </button>
+                                            {inspected.type !== "unknown" && (
+                                              <button
+                                                type="button"
+                                                aria-label="复制节点"
+                                                title="复制节点或整组（⌘/Ctrl+D）"
+                                                disabled={selectionBusy || !fragment}
+                                                onClick={duplicateNodes}
+                                              >
+                                                <Copy size={15} />
+                                              </button>
+                                            )}
+                                          </div>
+                                          {inlineGeneration && generationForm}
+                                        </NodeToolbar>
+                                      )}
+                                    {visualNode &&
+                                      inlineGeneration &&
+                                      outpaintTarget?.nodeId !== visualNode.id &&
+                                      trimTarget?.nodeId !== visualNode.id &&
+                                      !doodling &&
+                                      !framing &&
+                                      !splitting && (
+                                        <MediaPanelAnchor
+                                          id={visualNode.id}
+                                          hidden={hand || dragging}
+                                          reveal={placedGenerationId !== visualNode.id}
+                                        >
+                                          {renderMediaForm(visualNode)}
+                                        </MediaPanelAnchor>
+                                      )}
+                                    {editableSelection.length >= 2 &&
+                                      editableSelection.length === selected.length && (
+                                        <SelectionOverlay
+                                          openFan={openFan}
+                                          ids={editableSelection.map(({ id }) => id)}
+                                          visible={!pointerDragging}
+                                        >
+                                          <div
+                                            className="canvas-group-toolbar canvas-selection-tools nodrag nopan"
+                                            role="toolbar"
+                                            aria-label="多选节点操作"
+                                          >
+                                            <span className="canvas-selection-count">
+                                              {editableSelection.length} 个节点
+                                            </span>
+                                            <hr
+                                              className="group-tools-divider"
+                                              data-ui-divider
+                                              aria-orientation="vertical"
+                                            />
+                                            <SelectionButton
+                                              label="打组"
+                                              shortcut={`${canvasModifier}G`}
+                                              disabled={selectionBusy || nodes.length >= 1000}
+                                              onClick={groupNodes}
+                                            >
+                                              <LayoutGrid />
+                                              <span>打组</span>
+                                            </SelectionButton>
+                                            <hr
+                                              className="group-tools-divider"
+                                              data-ui-divider
+                                              aria-orientation="vertical"
+                                            />
+                                            <ArrangeMenu
+                                              disabled={selectionBusy}
+                                              choose={arrangeNodes}
+                                            />
+                                            <hr
+                                              className="group-tools-divider"
+                                              data-ui-divider
+                                              aria-orientation="vertical"
+                                            />
+                                            <SelectionButton
+                                              label="复制"
+                                              shortcut={`${canvasModifier}D`}
+                                              aria-label="复制选中节点"
+                                              disabled={selectionBusy || !fragment}
+                                              onClick={duplicateNodes}
+                                            >
+                                              <Copy size={16} />
+                                            </SelectionButton>
+                                            <SelectionButton
+                                              label="下载素材"
+                                              disabled={selectionBusy || exportingAssets}
+                                              onClick={() => void exportAssets(selectedAssetIds)}
+                                            >
+                                              <Download />
+                                            </SelectionButton>
+                                            <SelectionButton
+                                              label="删除"
+                                              shortcut="⌫"
+                                              className="selection-delete"
+                                              aria-label="删除选中节点"
+                                              disabled={
+                                                selectionBusy ||
+                                                editableSelection.some(
+                                                  (node) => node.deletable === false,
+                                                )
+                                              }
+                                              onClick={() =>
+                                                void flowInstance.current?.deleteElements({
+                                                  nodes: editableSelection.map(({ id }) => ({
+                                                    id,
+                                                  })),
                                                 })
                                               }
                                             >
-                                              <Upload size={15} /> 导入
-                                            </button>
-                                          )}
-                                        {inspected.type === "creative" &&
-                                          ["video", "audio"].includes(inspected.data.kind) &&
-                                          inspected.data.assetId && (
-                                            <button
-                                              type="button"
-                                              disabled={writing}
-                                              onClick={() =>
-                                                editNode(inspected.id, (current) =>
-                                                  current.type === "creative"
-                                                    ? {
-                                                        ...current,
-                                                        data: {
-                                                          ...current.data,
-                                                          assetId: undefined,
-                                                        },
-                                                      }
-                                                    : current,
-                                                )
-                                              }
-                                            >
-                                              解除素材引用
-                                            </button>
-                                          )}
-                                        {inspectedAsset &&
-                                        canvasPreviewItem(inspected, inspectedAsset) ? (
-                                          <button
-                                            type="button"
-                                            title="放大"
-                                            aria-label="放大"
-                                            disabled={busy}
-                                            onClick={() => startCanvasPreview(inspected)}
-                                          >
-                                            <Expand size={16} />
-                                          </button>
-                                        ) : (
-                                          inspectedAsset && (
-                                            <button
-                                              type="button"
-                                              disabled={busy}
-                                              onClick={() => void openPreview(inspectedAsset)}
-                                            >
-                                              预览素材
-                                            </button>
-                                          )
-                                        )}
-                                        <button
-                                          type="button"
-                                          aria-pressed={sidePanel === "properties"}
-                                          aria-label="节点属性"
-                                          title="节点属性"
-                                          onClick={() => togglePanel("properties")}
-                                        >
-                                          <Settings2 size={15} />
-                                        </button>
-                                        {inspected.type !== "unknown" && (
-                                          <button
-                                            type="button"
-                                            aria-label="复制节点"
-                                            title="复制节点或整组（⌘/Ctrl+D）"
-                                            disabled={selectionBusy || !fragment}
-                                            onClick={duplicateNodes}
-                                          >
-                                            <Copy size={15} />
-                                          </button>
-                                        )}
-                                      </div>
-                                      {inlineGeneration && generationForm}
-                                    </NodeToolbar>
-                                  )}
-                                {visualNode &&
-                                  inlineGeneration &&
-                                  outpaintTarget?.nodeId !== visualNode.id &&
-                                  trimTarget?.nodeId !== visualNode.id &&
-                                  !doodling &&
-                                  !framing &&
-                                  !splitting && (
-                                    <MediaPanelAnchor
-                                      id={visualNode.id}
-                                      hidden={hand || dragging}
-                                      reveal={placedGenerationId !== visualNode.id}
-                                    >
-                                      {renderMediaForm(visualNode)}
-                                    </MediaPanelAnchor>
-                                  )}
-                                {editableSelection.length >= 2 &&
-                                  editableSelection.length === selected.length && (
-                                    <SelectionOverlay
-                                      openFan={openFan}
-                                      ids={editableSelection.map(({ id }) => id)}
-                                      visible={!pointerDragging}
-                                    >
-                                      <div
-                                        className="canvas-group-toolbar canvas-selection-tools nodrag nopan"
-                                        role="toolbar"
-                                        aria-label="多选节点操作"
-                                      >
-                                        <span className="canvas-selection-count">
-                                          {editableSelection.length} 个节点
-                                        </span>
-                                        <hr
-                                          className="group-tools-divider"
-                                          data-ui-divider
-                                          aria-orientation="vertical"
-                                        />
-                                        <SelectionButton
-                                          label="打组"
-                                          shortcut={`${canvasModifier}G`}
-                                          disabled={selectionBusy || nodes.length >= 1000}
-                                          onClick={groupNodes}
-                                        >
-                                          <LayoutGrid />
-                                          <span>打组</span>
-                                        </SelectionButton>
-                                        <hr
-                                          className="group-tools-divider"
-                                          data-ui-divider
-                                          aria-orientation="vertical"
-                                        />
-                                        <ArrangeMenu
-                                          disabled={selectionBusy}
-                                          choose={arrangeNodes}
-                                        />
-                                        <hr
-                                          className="group-tools-divider"
-                                          data-ui-divider
-                                          aria-orientation="vertical"
-                                        />
-                                        <SelectionButton
-                                          label="复制"
-                                          shortcut={`${canvasModifier}D`}
-                                          aria-label="复制选中节点"
-                                          disabled={selectionBusy || !fragment}
-                                          onClick={duplicateNodes}
-                                        >
-                                          <Copy size={16} />
-                                        </SelectionButton>
-                                        <SelectionButton
-                                          label="下载素材"
-                                          disabled={selectionBusy}
-                                          onClick={() => void downloadSelection()}
-                                        >
-                                          <Download />
-                                        </SelectionButton>
-                                        <SelectionButton
-                                          label="删除"
-                                          shortcut="⌫"
-                                          className="selection-delete"
-                                          aria-label="删除选中节点"
-                                          disabled={
-                                            selectionBusy ||
-                                            editableSelection.some(
-                                              (node) => node.deletable === false,
-                                            )
-                                          }
-                                          onClick={() =>
-                                            void flowInstance.current?.deleteElements({
-                                              nodes: editableSelection.map(({ id }) => ({ id })),
-                                            })
-                                          }
-                                        >
-                                          <Trash2 />
-                                        </SelectionButton>
-                                      </div>
-                                    </SelectionOverlay>
-                                  )}
-                              </ReactFlow>
-                            </RunningEdgeTargets.Provider>
+                                              <Trash2 />
+                                            </SelectionButton>
+                                          </div>
+                                        </SelectionOverlay>
+                                      )}
+                                  </ReactFlow>
+                                </RunningEdgeTargets.Provider>
+                              </CanvasDragging.Provider>
+                            </SelectedEdgeCount.Provider>
                           </OpenTextEditor.Provider>
                         </OpenStoryboard.Provider>
                       </SplitCard.Provider>
