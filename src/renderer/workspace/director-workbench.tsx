@@ -43,6 +43,7 @@ export function useMeasuredBox(
 }
 export function useDirectorPanels() {
   const [assets, setAssets] = useState(() => readFlag("assets-open", true)),
+    [sidebar, setSidebar] = useState(() => readFlag("sidebar-open", true)),
     [split, setSplit] = useState(() => readFlag("preview-split", false));
   const [area, setArea] = useState(() => ({
     width: window.innerWidth,
@@ -63,7 +64,8 @@ export function useDirectorPanels() {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  const sizes = fitPanels(preferences, area, assets);
+  const compact = area.width < 768;
+  const sizes = fitPanels(preferences, area, assets && !compact);
   function update(kind: PanelKind, value: number) {
     latest.current = {
       ...latest.current,
@@ -81,6 +83,10 @@ export function useDirectorPanels() {
   }
   return {
     assets,
+    sidebar,
+    compact,
+    dockAssets: assets && !compact,
+    dockSidebar: sidebar && !compact,
     split,
     sizes,
     update,
@@ -89,6 +95,10 @@ export function useDirectorPanels() {
     toggleAssets: () => {
       writeFlag("assets-open", !assets);
       setAssets(!assets);
+    },
+    toggleSidebar: () => {
+      writeFlag("sidebar-open", !sidebar);
+      setSidebar(!sidebar);
     },
     toggleSplit: () => {
       writeFlag("preview-split", !split);
@@ -107,6 +117,7 @@ export function DirectorMonitor({
   toggle,
   select,
   add,
+  canAdd = true,
 }: {
   modelStatus: ReturnType<typeof useDirectorModels>["status"];
   scene: DirectorScene;
@@ -117,6 +128,7 @@ export function DirectorMonitor({
   toggle: () => void;
   select: (id: string) => void;
   add: () => void;
+  canAdd?: boolean;
 }) {
   const body = useRef<HTMLDivElement>(null),
     host = useRef<HTMLDivElement>(null),
@@ -169,7 +181,7 @@ export function DirectorMonitor({
         <button
           type="button"
           title={scene.cameras.length >= 6 ? "最多 6 个机位" : "新建机位"}
-          disabled={scene.cameras.length >= 6}
+          disabled={!canAdd || scene.cameras.length >= 6}
           onClick={add}
         >
           <Plus size={14} />

@@ -16,6 +16,7 @@ import "./director-workbench.css";
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { disposeThumbRenderer } from "./director-asset-thumbs";
 import { type AssetTab, DirectorAssets } from "./director-assets";
+import { frameTime } from "./director-camera-move";
 import { supportsDirectorExport } from "./director-export";
 import { DirectorExportDialog } from "./director-export-dialog";
 import { directorHistory, initDirectorHistory, type SceneEdit } from "./director-history";
@@ -25,6 +26,7 @@ import { DirectorSidebar, type ObjectPatch } from "./director-sidebar";
 import type { DirectorTake } from "./director-take-placement";
 import { DirectorTimeline } from "./director-timeline";
 import { type CameraTransform, DirectorView } from "./director-view";
+import { useDirectorCameraMove } from "./use-director-camera-move";
 
 const toolPrefs = { labels: true, snap: true, rotate: false, assetTab: "character" as AssetTab };
 const emptyPoses: PendingPoses = { characters: new Map(), cameras: new Map() };
@@ -56,6 +58,7 @@ export function DirectorDialog({
   const [history, dispatch] = useReducer(directorHistory, initial, initDirectorHistory);
   const { scene } = history;
   const models = useDirectorModels(scene.characters);
+  const move = useDirectorCameraMove(scene);
   const setScene = (update: SceneEdit) => dispatch({ type: "edit", update });
   const original = useRef(initial),
     saved = useRef(initial),
@@ -122,6 +125,8 @@ export function DirectorDialog({
     { sizes } = panels,
     main = useRef<HTMLElement>(null),
     focusRef = useRef<(() => void) | null>(null);
+  const [compactAssetsOpen, setCompactAssetsOpen] = useState(false);
+  const [compactSidebarOpen, setCompactSidebarOpen] = useState(false);
   const [labels, setLabels] = useState(toolPrefs.labels),
     [snap, setSnap] = useState(toolPrefs.snap),
     [rotate, setRotate] = useState(toolPrefs.rotate);
@@ -168,7 +173,10 @@ export function DirectorDialog({
       mounted = false;
     };
   }, []);
-  const shortcutPlayback = useEffectEvent(togglePlayback);
+  const shortcutPlayback = useEffectEvent(() => {
+    if (move.config) move.toggle();
+    else togglePlayback();
+  });
   const shortcutTravel = useEffectEvent(travel);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -509,8 +517,10 @@ export function DirectorDialog({
       transition={{ duration: 0.24, ease: [0.2, 0, 0, 1] }}
       ref={dialog}
       tabIndex={-1}
-      className="image-doodle-dialog director-dialog"
-      style={{ gridTemplateRows: `${HEADER_HEIGHT}px minmax(0,1fr) ${sizes.timeline}px` }}
+      className={`image-doodle-dialog director-dialog${panels.compact ? " director-dialog-compact" : ""}`}
+      style={{
+        gridTemplateRows: `${HEADER_HEIGHT}px minmax(0,1fr) ${panels.compact ? 44 : sizes.timeline}px`,
+      }}
       aria-label={`导演台：${label}`}
       onCancel={(event) => {
         event.preventDefault();
@@ -530,28 +540,53 @@ export function DirectorDialog({
         status={saveStatus}
         close={close}
         blocked={
-          !scene.cameras.length
-            ? "没有机位，先添加一台机位"
-            : supported === false
-              ? "当前浏览器不支持 H.264 视频编码，请用新版 Chrome / Edge 导出"
-              : null
+          move.config && !move.shot
+            ? "需要两台不同机位才能导出 A→B 运镜"
+            : !scene.cameras.length
+              ? "没有机位，先添加一台机位"
+              : supported === false
+                ? "当前浏览器不支持 H.264 视频编码，请用新版 Chrome / Edge 导出"
+                : null
         }
         onExport={() => setExportOpen(true)}
       />
       <div
         className="director-editor-layout"
         style={{
-          gridTemplateColumns: `${NAV_WIDTH}px ${panels.assets ? `${sizes.assets}px ` : ""}minmax(0,1fr) ${sizes.sidebar}px`,
+          ...(panels.compact
+            ? {}
+            : {
+                gridTemplateColumns: `${NAV_WIDTH}px ${panels.dockAssets ? `${sizes.assets}px ` : ""}minmax(0,1fr) ${panels.dockSidebar ? `${sizes.sidebar}px` : ""}`,
+              }),
         }}
       >
         <nav aria-label="工具" className="director-tool-rail">
           <DirectorTool
-            title={panels.assets ? "折叠资产面板" : "展开资产面板（添加人物、物体、机位）"}
-            active={panels.assets}
-            onClick={panels.toggleAssets}
+            title={
+              panels.compact
+                ? compactAssetsOpen
+                  ? "关闭资产面板"
+                  : "打开资产面板"
+                : panels.assets
+                  ? "折叠资产面板"
+                  : "展开资产面板（添加人物、物体、机位）"
+            }
+            active={panels.compact ? compactAssetsOpen : panels.assets}
+            onClick={
+              panels.compact ? () => setCompactAssetsOpen((open) => !open) : panels.toggleAssets
+            }
           >
             {panels.assets ? <PanelLeftClose /> : <PanelLeftOpen />}
           </DirectorTool>
+          {panels.compact && (
+            <DirectorTool
+              title={compactSidebarOpen ? "关闭属性栏" : "打开属性栏"}
+              active={compactSidebarOpen}
+              onClick={() => setCompactSidebarOpen((open) => !open)}
+            >
+              <PanelLeftOpen />
+            </DirectorTool>
+          )}
           <i />
           <DirectorTool title="移动（1）" active={!rotate} onClick={() => setRotate(false)}>
             <Move />
@@ -575,20 +610,22 @@ export function DirectorDialog({
             <Trash2 />
           </DirectorTool>
         </nav>
-        {panels.assets && (
-          <DirectorAssets
-            tab={assetTab}
-            setTab={setAssetTab}
-            toggle={panels.toggleAssets}
-            onCameraFromView={() => {
-              const pose = viewPoseRef.current?.();
-              if (pose) addCamera(pose);
-            }}
-            scene={scene}
-            addCharacter={addCharacter}
-            addProp={(shape) => addProp(shape, PROP_PRESETS[shape].label)}
-            addCamera={addCamera}
-          />
+        {(panels.dockAssets || (panels.compact && compactAssetsOpen)) && (
+          <div className={panels.compact ? "director-compact-panel director-compact-assets" : ""}>
+            <DirectorAssets
+              tab={assetTab}
+              setTab={setAssetTab}
+              toggle={panels.compact ? () => setCompactAssetsOpen(false) : panels.toggleAssets}
+              onCameraFromView={() => {
+                const pose = viewPoseRef.current?.();
+                if (pose) addCamera(pose);
+              }}
+              scene={scene}
+              addCharacter={addCharacter}
+              addProp={(shape) => addProp(shape, PROP_PRESETS[shape].label)}
+              addCamera={addCamera}
+            />
+          </div>
         )}
         <main ref={main} className="director-preview">
           <div
@@ -597,15 +634,15 @@ export function DirectorDialog({
           >
             <DirectorView
               models={models}
-              scene={scene}
+              scene={move.shot ?? scene}
               selectedId={selectedObject}
-              disabled={exporting}
+              disabled={exporting || !!move.config}
               pending={pending}
               cameraGesture={(phase) => {
                 if (phase === "begin" && playing) setPlaying(false);
                 dispatch({ type: phase });
               }}
-              time={previewTime}
+              time={move.shot ? frameTime(move.frame) : previewTime}
               cameraView={cameraView && !!camera}
               select={choose}
               transform={transform}
@@ -626,15 +663,18 @@ export function DirectorDialog({
             />
           </div>
           <DirectorMonitor
-            scene={scene}
+            scene={move.shot ?? scene}
             modelStatus={models.status}
-            time={previewTime}
+            time={move.shot ? frameTime(move.frame) : previewTime}
             pending={pending}
             split={panels.split}
             share={sizes.split}
             toggle={panels.toggleSplit}
             select={choose}
-            add={() => addCamera()}
+            add={() => {
+              if (!move.config) addCamera();
+            }}
+            canAdd={!move.config}
           />
           {panels.split &&
             divider("split", "机位画面宽度", {
@@ -645,37 +685,63 @@ export function DirectorDialog({
               marginLeft: -4,
             })}
         </main>
-        {panels.assets &&
+        {panels.dockAssets &&
           divider("assets", "资产面板宽度", {
             left: NAV_WIDTH + sizes.assets - 4,
             top: 0,
             bottom: 0,
             width: 8,
           })}
-        {divider("sidebar", "属性栏宽度", {
-          right: sizes.sidebar - 4,
-          top: 0,
-          bottom: 0,
-          width: 8,
-        })}
-        <DirectorSidebar
-          scene={scene}
-          selectedId={selectedObject}
-          pose={figurePose ?? prop ?? cameraPose}
-          t={previewTime}
-          pending={pending.characters.has(selectedObject) || pending.cameras.has(selectedObject)}
-          select={choose}
-          removeObject={removeObject}
-          updateObject={updateObject}
-          commitTransform={(id, patch) => {
-            if (patch.w !== undefined || patch.h !== undefined || patch.d !== undefined)
-              updateObject(id, patch);
-            else transform(id, patch);
-          }}
-          add={(kind) =>
-            kind === "character" ? addCharacter() : kind === "camera" ? addCamera() : addProp()
-          }
-        />
+        {panels.dockSidebar &&
+          divider("sidebar", "属性栏宽度", {
+            right: sizes.sidebar - 4,
+            top: 0,
+            bottom: 0,
+            width: 8,
+          })}
+        {panels.dockSidebar ? (
+          <DirectorSidebar
+            scene={scene}
+            selectedId={selectedObject}
+            pose={figurePose ?? prop ?? cameraPose}
+            t={previewTime}
+            pending={pending.characters.has(selectedObject) || pending.cameras.has(selectedObject)}
+            select={choose}
+            removeObject={removeObject}
+            updateObject={updateObject}
+            commitTransform={(id, patch) => {
+              if (patch.w !== undefined || patch.h !== undefined || patch.d !== undefined)
+                updateObject(id, patch);
+              else transform(id, patch);
+            }}
+            add={(kind) =>
+              kind === "character" ? addCharacter() : kind === "camera" ? addCamera() : addProp()
+            }
+          />
+        ) : panels.compact && compactSidebarOpen ? (
+          <div className="director-compact-panel director-compact-sidebar">
+            <DirectorSidebar
+              scene={scene}
+              selectedId={selectedObject}
+              pose={figurePose ?? prop ?? cameraPose}
+              t={previewTime}
+              pending={
+                pending.characters.has(selectedObject) || pending.cameras.has(selectedObject)
+              }
+              select={choose}
+              removeObject={removeObject}
+              updateObject={updateObject}
+              commitTransform={(id, patch) => {
+                if (patch.w !== undefined || patch.h !== undefined || patch.d !== undefined)
+                  updateObject(id, patch);
+                else transform(id, patch);
+              }}
+              add={(kind) =>
+                kind === "character" ? addCharacter() : kind === "camera" ? addCamera() : addProp()
+              }
+            />
+          </div>
+        ) : null}
       </div>
       <DirectorTimeline
         scene={scene}
@@ -697,6 +763,7 @@ export function DirectorDialog({
         selectKey={setPicked}
         recordKey={record}
         deleteSelectedKey={deleteSelection}
+        move={move}
         write={(next) => {
           discardPose(selectedObject);
           setScene(next);
@@ -730,15 +797,16 @@ export function DirectorDialog({
           }));
         }}
       />
-      {divider("timeline", "时间轴高度", {
-        left: 0,
-        right: 0,
-        bottom: sizes.timeline - 4,
-        height: 8,
-      })}
+      {!panels.compact &&
+        divider("timeline", "时间轴高度", {
+          left: 0,
+          right: 0,
+          bottom: sizes.timeline - 4,
+          height: 8,
+        })}
       {exporting && (
         <DirectorExportDialog
-          scene={scene}
+          scene={move.shot ?? scene}
           label={label}
           projectHandle={projectHandle}
           place={place}

@@ -1,8 +1,19 @@
 import { type DirectorScene, requirePresent, sameDirectorKeyTime } from "@link-studio/core";
-import { Diamond, Pause, Play, SkipBack, Trash2, UserRound, Video } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Diamond,
+  Pause,
+  Play,
+  SkipBack,
+  Trash2,
+  UserRound,
+  Video,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { DIRECTOR_FPS } from "./director-camera-move";
 import { applyPreset, CAMERA_PRESETS, type CameraPresetId } from "./director-presets";
 import type { PendingPoses } from "./director-sample";
+import type { DirectorCameraMove } from "./use-director-camera-move";
 import "./director-time-track.css";
 
 const DURATIONS = Array.from({ length: 29 }, (_, index) => 1 + index / 2);
@@ -11,23 +22,7 @@ const ROW = 28,
   FIELD_CLASS = "dt-field";
 const cn = (...classes: (string | false)[]) => classes.filter(Boolean).join(" ");
 type Selection = { id: string; time: number };
-export function DirectorTimeline({
-  scene,
-  t,
-  selectedId,
-  selectedKey,
-  pending,
-  playing,
-  toggle,
-  setTime,
-  setDuration,
-  recordKey,
-  select,
-  selectKey,
-  change,
-  deleteSelectedKey,
-  write,
-}: {
+export type DirectorTimelineProps = {
   scene: DirectorScene;
   t: number;
   selectedId: string;
@@ -43,7 +38,32 @@ export function DirectorTimeline({
   change: (id: string, from: number, to: number, ease?: "linear" | "smooth") => void;
   deleteSelectedKey: () => void;
   write: (scene: DirectorScene) => void;
-}) {
+  move: DirectorCameraMove;
+};
+
+export function DirectorTimeline(props: DirectorTimelineProps) {
+  if (props.move.config) return <CameraMoveTimeline move={props.move} scene={props.scene} />;
+  return <DirectorTimelineEditor {...props} />;
+}
+
+function DirectorTimelineEditor({
+  scene,
+  t,
+  selectedId,
+  selectedKey,
+  pending,
+  playing,
+  toggle,
+  setTime,
+  setDuration,
+  recordKey,
+  select,
+  selectKey,
+  change,
+  deleteSelectedKey,
+  write,
+  move,
+}: DirectorTimelineProps) {
   const [notice, notify] = useState<{ text: string }>();
   useEffect(() => {
     if (!notice) return;
@@ -162,6 +182,18 @@ export function DirectorTimeline({
         <IconButton title="回到开头" onClick={() => setTime(0)}>
           <SkipBack className="dt-icon" />
         </IconButton>
+        <button
+          type="button"
+          className="dt-action"
+          disabled={scene.cameras.length < 2}
+          title={scene.cameras.length < 2 ? "至少需要两台机位" : "预览两台机位之间的 A→B 运镜"}
+          onClick={() => {
+            if (playing) toggle();
+            move.enter();
+          }}
+        >
+          A→B 运镜
+        </button>
         <span className="dt-clock">
           F{Math.round(t * 24)} · {t.toFixed(2)}s / {scene.duration.toFixed(1)}s
         </span>
@@ -330,6 +362,101 @@ export function DirectorTimeline({
         </div>
       </div>
       {notice && <output className="dt-notice">{notice.text}</output>}
+    </section>
+  );
+}
+
+function CameraMoveTimeline({ move, scene }: { move: DirectorCameraMove; scene: DirectorScene }) {
+  const config = move.config;
+  if (!config) return null;
+  const picker = (key: "from" | "to") => {
+    const other = config[key === "from" ? "to" : "from"];
+    return (
+      <label className="dt-label">
+        {key === "from" ? "A 机位" : "B 机位"}
+        <select
+          className={FIELD_CLASS}
+          aria-label={key === "from" ? "A 机位" : "B 机位"}
+          value={scene.cameras.some(({ id }) => id === config[key]) ? config[key] : ""}
+          onChange={(event) => move.change({ ...config, [key]: event.target.value })}
+        >
+          <option disabled value="">
+            请选择
+          </option>
+          {scene.cameras.map((camera) => (
+            <option key={camera.id} value={camera.id} disabled={camera.id === other}>
+              {camera.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  };
+  return (
+    <section className="dt-timeline" aria-label="时间轴">
+      <div className="dt-bar">
+        <button type="button" className="dt-action" onClick={() => move.change(null)}>
+          原始轨道
+        </button>
+        <button type="button" className="dt-action" aria-pressed="true">
+          A→B 运镜
+        </button>
+        <Divider />
+        {picker("from")}
+        <IconButton
+          title="交换 A/B 机位"
+          onClick={() => move.change({ ...config, from: config.to, to: config.from })}
+        >
+          <ArrowRightLeft className="dt-small-icon" />
+        </IconButton>
+        {picker("to")}
+        <label className="dt-label">
+          时长
+          <select
+            className={FIELD_CLASS}
+            aria-label="运镜时长"
+            value={config.duration}
+            onChange={(event) => move.change({ ...config, duration: Number(event.target.value) })}
+          >
+            {DURATIONS.map((duration) => (
+              <option key={duration} value={duration}>
+                {duration}s
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="dt-body dt-move-body">
+        {move.shot ? (
+          <>
+            <IconButton
+              title={move.playing ? "暂停运镜（空格）" : "播放运镜（空格）"}
+              onClick={move.toggle}
+            >
+              {move.playing ? <Pause className="dt-icon" /> : <Play className="dt-icon" />}
+            </IconButton>
+            <IconButton title="回到运镜开头" onClick={() => move.seek(0)}>
+              <SkipBack className="dt-icon" />
+            </IconButton>
+            <span className="dt-clock">A</span>
+            <input
+              type="range"
+              aria-label="运镜播放位置"
+              min={0}
+              max={move.last}
+              value={move.frame}
+              onChange={(event) => move.seek(Number(event.target.value))}
+            />
+            <span className="dt-clock">B</span>
+            <span className="dt-clock">
+              F{move.frame} · {(move.frame / DIRECTOR_FPS).toFixed(2)}s /{" "}
+              {config.duration.toFixed(1)}s
+            </span>
+          </>
+        ) : (
+          <p role="status">需要两台不同机位才能预览 A→B 运镜。</p>
+        )}
+      </div>
     </section>
   );
 }

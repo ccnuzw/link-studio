@@ -118,6 +118,21 @@
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
+.dt-move-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.dt-move-body input[type="range"] {
+  min-width: 48px;
+  flex: 1;
+}
+.dt-move-body > p {
+  width: 100%;
+  color: var(--director-dim);
+  text-align: center;
+}
 .dt-timeline ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

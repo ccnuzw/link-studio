@@ -8021,6 +8021,50 @@ test("导演台运镜套用、播放、一次撤销和跨重启恢复", async ()
   }
 });
 
+test("导演台 A→B 双机位预览与离线导出使用临时运镜", async () => {
+  test.setTimeout(60_000);
+  const root = await mkdtemp(join(tmpdir(), "director-camera-move-"));
+  const application = await launchCanvas(root);
+  try {
+    const page = await application.firstWindow();
+    await page.setViewportSize({ width: 680, height: 620 });
+    await createCanvasProject(page, "A到B验收");
+    await page.locator(".react-flow__pane").dblclick({ position: { x: 70, y: 100 } });
+    await page
+      .getByRole("menu", { name: /^(画布菜单|添加节点)$/ })
+      .getByRole("menuitem", { name: "导演台", exact: true })
+      .click();
+    const editor = page.getByRole("dialog", { name: "导演台" });
+    await page.getByText("在 3D 空间中设计角色、机位与镜头").dblclick();
+    const assetsToggle = editor.getByRole("button", { name: "打开资产面板" });
+    await assetsToggle.click();
+    await expect(editor.locator(".director-compact-assets")).toBeVisible();
+    await editor.getByRole("button", { name: "关闭资产面板" }).click();
+    const sidebarToggle = editor.getByRole("button", { name: "打开属性栏" });
+    await sidebarToggle.click();
+    await expect(editor.locator(".director-compact-sidebar")).toBeVisible();
+    await editor.getByRole("button", { name: "关闭属性栏" }).click();
+    await page.setViewportSize({ width: 1440, height: 888 });
+    const monitor = editor.getByRole("region", { name: "机位画面" });
+    await monitor.getByRole("button", { name: "新建机位" }).click();
+    await editor.getByRole("button", { name: "A→B 运镜" }).click();
+    await expect(editor.getByLabel("A 机位")).toBeVisible();
+    await expect(editor.getByLabel("B 机位")).toBeVisible();
+    await expect(monitor.getByRole("button", { name: /机位.* → 机位.*/ })).toBeVisible();
+    await editor.getByLabel("运镜播放位置").fill("24");
+    await expect(editor.getByText(/F24 · 1\.00s/)).toBeVisible();
+    await editor.getByRole("button", { name: "导出视频", exact: true }).click();
+    const exportDialog = page.getByRole("dialog", { name: "导出运镜预览视频" });
+    await expect(exportDialog.getByRole("checkbox", { name: /机位.* → 机位.*/ })).toBeVisible();
+    await exportDialog.getByRole("button", { name: "关闭" }).click();
+    await editor.getByRole("button", { name: "原始轨道" }).click();
+    await expect(editor.getByLabel("A 机位")).toHaveCount(0);
+  } finally {
+    await application.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("导演台取消、多机位导出和失败重试将视频和首帧连回画布", async () => {
   test.setTimeout(90_000);
   const root = await mkdtemp(join(tmpdir(), "link-studio-director-export-e2e-"));
