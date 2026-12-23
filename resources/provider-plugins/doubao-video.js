@@ -13,7 +13,7 @@
  * 上游 meta.models（模型名即方舟的模型 ID 或接入点 ID，upstreamModel 照填）：
  *   视频 Seedance：doubao-seedance-1-0-pro-250528、doubao-seedance-1-0-lite-t2v、doubao-seedance-1-0-lite-i2v、
  *     doubao-seedance-1-5-pro-251215（有声）、doubao-seedance-2-0-260128、doubao-seedance-2-0-fast-260128、
- *     doubao-seedance-2-0-mini-260615、doubao-seedance-2-5-260628（上游标注 2.x 支持参考视频，最长 15 秒，2.5 最长 30 秒）
+ *     doubao-seedance-2-0-mini-260615、doubao-seedance-2-5-260628、doubao-seedance-2-6-261215
  *
  * 各系列差异（本插件不做本地校验，只在这里记录，配置模型能力时参考）：
  *   - 视频分辨率：1.0 / 1.5 为 480p-1080p，2.0 为 480p-4k，2.0 fast / mini 只有 480p-720p，2.5 为 480p-1080p；
@@ -37,7 +37,7 @@ module.exports = {
     apiVersion: 1,
     key: "doubao-video",
     name: "豆包（火山方舟） · 视频",
-    version: "1.2.1",
+    version: "1.3.0",
     vendor: "volcengine",
     description: "火山引擎豆包 Seedance 视频生成（异步）",
     auth: { type: "bearer" },
@@ -136,17 +136,32 @@ var TASKS_PATH = "/api/v3/contents/generations/tasks";
 
 function buildVideoRequest(ctx) {
   var input = ctx.input || {};
+  var model = ctx.model.upstreamModel;
   var referenceFormat = (ctx.channel && ctx.channel.settings && ctx.channel.settings.as) || "url";
-  var body = { model: ctx.model.upstreamModel, content: videoContent(input, referenceFormat) };
-
-  setIf(body, "ratio", input.aspect_ratio);
-  setIf(body, "resolution", input.resolution);
-  if (typeof input.duration === "number") {
-    body.duration = input.duration; // -1 表示让模型自己定时长
+  var body = { model: model };
+  var seedance26 = model === "doubao-seedance-2-6-261215";
+  var explicitFrame = seedance26 && input.op === "i2v";
+  if (seedance26) {
+    validateSeedance26(input);
+    var resolution = String(input.resolution || "720p").toLowerCase();
+    if (["720p", "1080p", "4k"].indexOf(resolution) < 0)
+      throw new Error("Seedance 2.6 分辨率仅支持 720p、1080p 或 4k");
+    var ratio = String(input.aspect_ratio || "adaptive").toLowerCase();
+    if (input.op === "i2v" || ratio === "auto") ratio = "adaptive";
+    if (["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"].indexOf(ratio) < 0)
+      throw new Error("Seedance 2.6 画幅参数不支持");
+    body.resolution = resolution;
+    body.ratio = ratio;
+    if (typeof input.seed === "number") body.seed = input.seed;
+    if (input.op === "omni") body.omni_reference_task_type = "reference";
+    if (referenceFormat === "base64") referenceFormat = "dataUrl";
+  } else {
+    setIf(body, "ratio", input.aspect_ratio);
+    setIf(body, "resolution", input.resolution);
+    if (typeof input.seed === "number") body.seed = input.seed;
   }
-  if (typeof input.seed === "number") {
-    body.seed = input.seed;
-  }
+  body.content = videoContent(input, referenceFormat, explicitFrame);
+  if (typeof input.duration === "number") body.duration = input.duration;
   if (typeof input.generate_audio === "boolean") {
     body.generate_audio = input.generate_audio;
   }
@@ -156,7 +171,35 @@ function buildVideoRequest(ctx) {
 
 // content 数组：文本在前，随后是图片 / 视频 / 音频参考。图片和音频按渠道设置传输，视频使用签名 URL。
 // 图片标了 filed：用户真人库里在本渠道备案可用的图片由宿主换成 asset://<素材 ID>（传输格式为 base64 时不替换），方舟对真人人脸只认已备案素材。
-function videoContent(input, referenceFormat) {
+function validateSeedance26(input) {
+  var images = isArray(input.images) ? input.images.length : 0;
+  var videos = isArray(input.videos) ? input.videos.length : 0;
+  var audios = isArray(input.audios) ? input.audios.length : 0;
+  var total = images + videos + audios;
+  switch (input.op || "t2v") {
+    case "t2v":
+      if (total) throw new Error("Seedance 2.6 文生视频不能携带参考素材");
+      break;
+    case "i2v":
+      if (images < 1 || images > 2 || videos || audios)
+        throw new Error("Seedance 2.6 图生视频需要 1 张首帧或 2 张首尾帧");
+      break;
+    case "omni":
+      if (!total) throw new Error("Seedance 2.6 全能参考至少需要一份素材");
+      if (images > 30 || videos > 10 || audios > 10)
+        throw new Error("Seedance 2.6 最多参考 30 张图片、10 个视频和 10 段音频");
+      if (input.omni_reference_task_type && input.omni_reference_task_type !== "reference")
+        throw new Error("Seedance 2.6 仅支持普通全能参考生成");
+      break;
+    default:
+      throw new Error("Seedance 2.6 生成方式必须为 t2v、i2v 或 omni");
+  }
+  if (input.duration !== undefined && input.duration !== -1 &&
+      (typeof input.duration !== "number" || input.duration % 1 || input.duration < 4 || input.duration > 30))
+    throw new Error("Seedance 2.6 时长须为 4 到 30 的整数秒或 -1");
+}
+
+function videoContent(input, referenceFormat, explicitFrame) {
   var content = [];
   if (input.prompt !== undefined && String(input.prompt) !== "") {
     content.push({ type: "text", text: String(input.prompt) });
@@ -164,7 +207,7 @@ function videoContent(input, referenceFormat) {
   var images = isArray(input.images) ? input.images : [];
   for (var i = 0; i < images.length; i++) {
     var item = { type: "image_url", image_url: { url: { __fileRef: images[i], as: referenceFormat, filed: true } } };
-    var role = imageRole(input.op, images.length, i);
+    var role = imageRole(input.op, images.length, i, explicitFrame);
     if (role) {
       item.role = role;
     }
@@ -190,11 +233,11 @@ function videoContent(input, referenceFormat) {
 }
 
 // 图片在视频里的角色：全能参考与多于 2 张都是参考图；2 张是首帧 + 尾帧；1 张是首帧（方舟默认，不写 role）。
-function imageRole(op, total, index) {
+function imageRole(op, total, index, explicitFrame) {
   if (op === "omni" || total > 2) {
     return "reference_image";
   }
-  if (total === 2) {
+  if (total === 2 || explicitFrame) {
     return index === 0 ? "first_frame" : "last_frame";
   }
   return "";

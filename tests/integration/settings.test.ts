@@ -1364,7 +1364,7 @@ describe("S3 设置持久化", () => {
         'return { status: "cancelled" };',
       );
       const hash = createHash("sha256").update(legacy).digest("hex");
-      expect(hash).toBe("2b962fbf3a042520a30c2725250bed621eb2727c6ec27f6e9ae8171bab82f8a4");
+      expect(hash).toBe("daf15157c770ad76664a2f12e3befc52eeb3ccdf43452c9a52ef7090749bb75e");
       await writeFile(path, legacy);
       const old = await open();
       let profile: ReturnType<SettingsRegistry["save"]>;
@@ -1397,11 +1397,11 @@ describe("S3 设置持久化", () => {
       try {
         const current = await open();
         try {
-          expect(warning).toHaveBeenCalledWith(expect.stringContaining("doubao-video@1.2.1"));
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("doubao-video@1.3.0"));
           expect(current.agentPlugin("xai").version).toBe("3.0.0");
           expect(
             current.list().plugins.filter((plugin) => plugin.key === "doubao-video"),
-          ).toMatchObject([{ hash, source: legacy, version: "1.2.1", activeJobs: 1 }]);
+          ).toMatchObject([{ hash, source: legacy, version: "1.3.0", activeJobs: 1 }]);
           expect(current.binding(profile.id, profile.revision).plugin.hash).toBe(hash);
         } finally {
           current.close();

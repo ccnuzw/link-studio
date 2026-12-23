@@ -227,14 +227,16 @@ export function mediaGenerationOptions(
   const sora = kind === "video" && adapter === "sora";
   const soraPro = sora && /^sora-2-pro(?:-|$)/.test(name);
   const seedance = kind === "video" && adapter === "doubao-video";
-  const seedanceAudio = seedance && /^doubao-seedance-(?:1-5-pro|2-[05])(?:-|$)/.test(name);
-  const seedanceKnown = seedance && /^doubao-seedance-(?:1-[05]|2-[05])(?:-|$)/.test(name);
+  const seedance26 = seedance && name === "doubao-seedance-2-6-261215";
+  const seedanceAudio = seedance && /^doubao-seedance-(?:1-5-pro|2-[056])(?:-|$)/.test(name);
+  const seedanceKnown = seedance && /^doubao-seedance-(?:1-[05]|2-[056])(?:-|$)/.test(name);
   const seedanceShort = /^doubao-seedance-2-0-(?:mini|fast)(?:-|$)/.test(name);
-  const lastDuration = name.startsWith("doubao-seedance-2-5")
-    ? 30
-    : name.startsWith("doubao-seedance-2-0")
-      ? 15
-      : 12;
+  const lastDuration =
+    name.startsWith("doubao-seedance-2-6") || name.startsWith("doubao-seedance-2-5")
+      ? 30
+      : name.startsWith("doubao-seedance-2-0")
+        ? 15
+        : 12;
   const video = kind === "video" ? videoProfile(adapter, name) : undefined;
   const imageOnlyEdit =
     alibabaImage && /^(wan2\.6-image|wan2\.5-i2i|wanx2\.1-imageedit|qwen-image-edit)/.test(name);
@@ -266,9 +268,11 @@ export function mediaGenerationOptions(
             (sora
               ? { image: 1 }
               : seedance
-                ? name.startsWith("doubao-seedance-2-")
-                  ? { image: 9, video: 3, audio: 4 }
-                  : { image: 8 }
+                ? seedance26
+                  ? { image: 30, video: 10, audio: 10 }
+                  : name.startsWith("doubao-seedance-2-")
+                    ? { image: 9, video: 3, audio: 4 }
+                    : { image: 8 }
                 : { image: 4 }))
           : {};
   const referenceLimit = Object.values(references).reduce((sum, count) => sum + count, 0);
@@ -299,9 +303,10 @@ export function mediaGenerationOptions(
           : [])),
     resolutions: seedanceKnown
       ? [
-          ...(seedanceShort ? hd.slice(0, 2) : hd),
+          ...(seedance26 ? hd.slice(1) : seedanceShort ? hd.slice(0, 2) : hd),
           ...((name.startsWith("doubao-seedance-2-0") && !seedanceShort) ||
-          name.startsWith("doubao-seedance-2-5")
+          name.startsWith("doubao-seedance-2-5") ||
+          name.startsWith("doubao-seedance-2-6")
             ? ["4k"]
             : []),
         ]

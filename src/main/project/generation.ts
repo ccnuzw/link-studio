@@ -643,6 +643,14 @@ export class GenerationService {
         throw new ProjectError("JOB_INPUT_INVALID", "此适配器需要参考素材的公网 HTTPS 链接");
     }
     if (
+      binding.plugin?.key === "doubao-video" &&
+      binding.profile.model === "doubao-seedance-2-6-261215"
+    ) {
+      const totalReferences = counts.image + counts.audio + counts.video;
+      if ((op === "t2v" && totalReferences) || (op === "omni" && !totalReferences))
+        throw new ProjectError("JOB_INPUT_INVALID", "Seedance 2.6 的生成方式与参考素材不匹配");
+    }
+    if (
       ((op === "i2v" || options.requiresImage) && !counts.image && !pending && !emptyAgentMode) ||
       (options.requiresReference &&
         !input.referenceAssetIds.length &&

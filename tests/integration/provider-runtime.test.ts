@@ -372,6 +372,123 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
     expect(chat).toMatchObject({ immediate: { outputs: [{ text: "兼容 Chat" }] } });
   });
 
+  it("Seedance 2.6 拒绝越界参考且按正式型号构造普通全能请求", async () => {
+    const source = plugins["doubao-video"] ?? "";
+    const selected = {
+      ...binding(source),
+      media: {
+        "input:images.0": {
+          bytes: Buffer.from("image"),
+          filename: "image.png",
+          mime: "image/png",
+          url: "https://media.example/image.png",
+        },
+        "input:videos.0": {
+          bytes: Buffer.from("video"),
+          filename: "video.mp4",
+          mime: "video/mp4",
+          url: "https://media.example/video.mp4",
+        },
+        "input:audios.0": {
+          bytes: Buffer.from("audio"),
+          filename: "audio.mp3",
+          mime: "audio/mpeg",
+          url: "https://media.example/audio.mp3",
+        },
+      },
+    };
+    const call = async (input: object) => {
+      const ctx = context(input);
+      ctx.model.upstreamModel = "doubao-seedance-2-6-261215";
+      return host.invoke(selected, "submit", ctx);
+    };
+    await expect(
+      call({
+        op: "omni",
+        prompt: "窗帘随风轻摆",
+        images: ["input:images.0"],
+        videos: ["input:videos.0"],
+        audios: ["input:audios.0"],
+        aspect_ratio: "Auto",
+        resolution: "4K",
+        duration: 10,
+        seed: 12345,
+      }),
+    ).resolves.toMatchObject({ providerTaskId: "ark-mock" });
+    const sent = JSON.parse(requireTestValue(requests.at(-1)).body);
+    expect(sent).toMatchObject({
+      ratio: "adaptive",
+      resolution: "4k",
+      duration: 10,
+      seed: 12345,
+      omni_reference_task_type: "reference",
+    });
+    expect(sent.content.map((part: { role?: string }) => part.role).filter(Boolean)).toEqual([
+      "reference_image",
+      "reference_video",
+      "reference_audio",
+    ]);
+    await expect(
+      call({ op: "i2v", images: ["input:images.0"], videos: ["input:videos.0"] }),
+    ).rejects.toMatchObject({ code: "PLUGIN_EXECUTION_FAILED" });
+    await expect(
+      call({ op: "omni", images: Array(31).fill("input:images.0") }),
+    ).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+  });
+
+  it("Agnes Video Flash 整单拒绝不支持的视频参考和超量素材", async () => {
+    const selected = {
+      ...binding(plugins["agnes-video"] ?? ""),
+      media: {
+        "input:images.0": {
+          bytes: Buffer.from("image"),
+          filename: "image.png",
+          mime: "image/png",
+          url: "https://media.example/image.png",
+        },
+        "input:videos.0": {
+          bytes: Buffer.from("video"),
+          filename: "video.mp4",
+          mime: "video/mp4",
+          url: "https://media.example/video.mp4",
+        },
+        "input:audios.0": {
+          bytes: Buffer.from("audio"),
+          filename: "audio.mp3",
+          mime: "audio/mpeg",
+          url: "https://media.example/audio.mp3",
+        },
+      },
+    };
+    const call = (input: object) => {
+      const ctx = context(input);
+      ctx.model.upstreamModel = "agnes-video-2.5-flash";
+      return host.invoke(selected, "submit", ctx);
+    };
+    await expect(
+      call({
+        op: "omni",
+        images: Array(5).fill("input:images.0"),
+        audios: Array(3).fill("input:audios.0"),
+      }),
+    ).resolves.toMatchObject({ providerTaskId: "video-mock" });
+    await expect(call({ op: "omni", videos: ["input:videos.0"] })).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+    await expect(
+      call({ op: "omni", images: Array(6).fill("input:images.0") }),
+    ).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+    await expect(
+      call({ op: "omni", audios: Array(4).fill("input:audios.0") }),
+    ).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+  });
+
   const imageUrl = "https://media.example/sample.png";
   const operation = "models/veo-test/operations/mock-task";
   const mockTask = "mock-task";
