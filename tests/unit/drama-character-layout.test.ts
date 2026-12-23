@@ -20,5 +20,10 @@ test("家族名单支持别名和合写人物；原稿中的阶段说明归到�
   const passages = biographyPassages(text);
   expect(requireTestValue(passages[0]).periods).toEqual(["十二岁", "十五岁"]);
   expect(passages.map((passage) => passage.text).join("")).toBe(text);
-  expect(parseCharacters("这是一段没有具名人物的原文。")).toEqual([]);
+  expect(parseCharacters("这是一段没有具名人物的原文。 ")).toEqual([]);
+
+  const placeholders = parseCharacters(
+    "## 角色\n- **甲（N/A）**\n- **乙（小N/A姐）**\n- **丙**\n  - 别名：暂无\n  - 外号：N/A",
+  );
+  expect(placeholders.map((card) => cardDisplay(card).subtitle)).toEqual(["", "小N/A姐", ""]);
 });

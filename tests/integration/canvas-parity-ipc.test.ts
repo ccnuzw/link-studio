@@ -152,6 +152,12 @@ test.skipIf(process.platform !== "darwin")(
       expect((await readdir(parent)).sort()).toEqual([...before].sort());
       const copy = await create("保全副本", {
         operations,
+        origin: {
+          kind: "drama",
+          projectId: (await ok("getState", { projectHandle })).session.projectId,
+          projectName: "原始短剧",
+          sourceRevision: (await ok("getState", { projectHandle })).session.revision,
+        },
         media: { projectHandle, assetIds: [asset.assetId] },
       });
       expect(copy.ok).toBe(true);
@@ -180,6 +186,10 @@ test.skipIf(process.platform !== "darwin")(
       expect(reopened.snapshot.assets[asset.assetId]).toMatchObject({
         sha256: asset.sha256,
         storage: { kind: "blob" },
+      });
+      expect(reopened.snapshot.extensions["link-studio:drama-origin"]).toMatchObject({
+        kind: "drama",
+        projectName: "原始短剧",
       });
       const { AssetFiles } = await import("../../src/main/project/asset-files");
       const verified = await new AssetFiles(parent).inspect(

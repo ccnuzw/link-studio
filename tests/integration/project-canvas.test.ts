@@ -109,6 +109,27 @@ describe("S2 项目画布", () => {
     });
   });
 
+  it("新建画布保留短剧来源标记并在重开后可追溯", async () => {
+    const store = await create({
+      projectKind: "canvas",
+      seed: {
+        origin: {
+          kind: "drama",
+          projectId: randomUUID(),
+          projectName: "来源短剧",
+          sourceRevision: 7,
+        },
+        operations: [{ type: "putNode", node: script }],
+      },
+    });
+    const origin = store.snapshot.extensions["link-studio:drama-origin"];
+    expect(origin).toMatchObject({ kind: "drama", projectName: "来源短剧", sourceRevision: 7 });
+    await store.close();
+    const restored = await reopen(store.directory);
+    expect(restored.snapshot.extensions["link-studio:drama-origin"]).toEqual(origin);
+    expect(restored.getCanvas().canvas.nodes).toEqual([script]);
+  });
+
   it("独立画布 CAS、同版本并发、跨进程重开后的回执幂等", async () => {
     const store = await create();
     await store.rename({

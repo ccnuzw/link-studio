@@ -4802,6 +4802,46 @@ export function App() {
       setWriting(false);
     }
   };
+  const makeIndependentCanvas = async () => {
+    if (projectBusy || !projectSession || projectSession.projectKind !== "drama") return;
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      if (!(await flushDrama.current?.())) return;
+      const saved = await saveCanvas(projectSession);
+      if (!saved) return;
+      const location = await window.desktop.dialogs.selectProjectParent();
+      if (!location.ok) return homeError(location.error.code);
+      if (location.value.cancelled) return;
+      const seed = {
+        ...canvasSeed(canvas, saved.projectHandle),
+        origin: {
+          kind: "drama" as const,
+          projectId: saved.projectId,
+          projectName: saved.name,
+          sourceRevision: saved.revision,
+        },
+      };
+      const created = await window.desktop.projects.create({
+        directoryToken: location.value.directoryToken,
+        operationId: crypto.randomUUID(),
+        projectKind: "canvas",
+        name: `${saved.name.slice(0, 85)}（独立画布）`,
+        canvasSeed: seed,
+      });
+      if (!created.ok) return homeError(created.error.code);
+      await leaveCanvas(false, async () => ({
+        ok: true,
+        requestId: crypto.randomUUID(),
+        value: { disposition: "opened", session: created.value },
+      }));
+    } catch {
+      setProjectError("独立画布创建失败；原短剧项目和画布未删除。");
+    } finally {
+      setProjectBusy(false);
+    }
+  };
+
   async function leaveCanvas(
     create = false,
     openNext?: () => ReturnType<typeof window.desktop.projects.open>,
@@ -5066,6 +5106,9 @@ export function App() {
             })
           }
           returnLabel={projectSession.projectKind === "canvas" ? "返回画布" : "返回首页"}
+          makeIndependentCanvas={
+            projectSession.projectKind === "drama" ? () => void makeIndependentCanvas() : undefined
+          }
           close={() =>
             projectSession.projectKind === "canvas" ? setDramaHandle("") : void leaveCanvas()
           }

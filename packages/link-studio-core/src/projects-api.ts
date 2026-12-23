@@ -312,6 +312,17 @@ export const ProjectRequests = {
         Type.Object(
           {
             operations: CanvasOperations,
+            origin: Type.Optional(
+              Type.Object(
+                {
+                  kind: Type.Literal("drama"),
+                  projectId: Identifier,
+                  projectName: Type.String({ minLength: 1, maxLength: 200 }),
+                  sourceRevision: Revision,
+                },
+                { additionalProperties: false },
+              ),
+            ),
             media: Type.Optional(
               Type.Object(
                 {

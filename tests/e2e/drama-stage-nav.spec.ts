@@ -1,6 +1,6 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { _electron as electron, expect, type Locator, test } from "@playwright/test";
 import { runMediaProcess } from "../../packages/media-runtime/src/process";
 import { applyCanvas, projectCanvas } from "../../src/main/project/canvas";
@@ -267,6 +267,96 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
     await expect(newProp.locator(".drama-asset-badges")).toHaveText("全集");
   } finally {
     await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("短剧可从命令面板转为独立画布且保留来源项目", async () => {
+  test.setTimeout(60_000);
+  const root = await mkdtemp(join(tmpdir(), "link-drama-independent-canvas-"));
+  const source = await ProjectStore.create(root, "旧车站", { projectKind: "drama" });
+  const sourceDirectory = source.directory;
+  const sourceId = source.projectId;
+  try {
+    await createDrama(source, {
+      title: "旧车站",
+      script: "第一集 夜归\n车站的灯亮了。",
+    });
+    await source.updateGeneration((state) => {
+      state.canvas = applyCanvas(state, [
+        {
+          type: "putNode",
+          node: {
+            id: "source-script",
+            type: "creative",
+            position: { x: 120, y: 80 },
+            data: { kind: "script", label: "第一集剧本", text: "车站的灯亮了。" },
+          },
+        },
+      ]);
+      return { changed: true, result: null };
+    });
+  } finally {
+    await source.close();
+  }
+
+  const env = { ...process.env, LINK_STUDIO_TEST_USER_DATA: root };
+  delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE;
+  const executablePath = process.env.LINK_STUDIO_E2E_EXECUTABLE;
+  const app = await electron.launch({
+    ...(executablePath
+      ? { executablePath, args: [] }
+      : { args: [process.env.LINK_STUDIO_E2E_APP ?? "."] }),
+    env,
+  });
+  try {
+    const page = await app.firstWindow();
+    await app.evaluate(
+      ({ dialog }, paths) => {
+        let call = 0;
+        dialog.showOpenDialog = async () => ({
+          canceled: false,
+          filePaths: [paths[Math.min(call++, paths.length - 1)] ?? paths[0] ?? process.cwd()],
+        });
+      },
+      [sourceDirectory, root],
+    );
+    await page.getByRole("button", { name: "打开项目", exact: true }).click();
+    await expect(page.getByRole("button", { name: "命令面板" })).toBeVisible();
+    await page.getByRole("button", { name: "命令面板" }).click();
+    const commands = page.getByRole("dialog", { name: "命令面板" });
+    await commands.getByRole("combobox", { name: "搜索命令" }).fill("转为独立画布");
+    await commands.getByRole("option", { name: "转为独立画布 操作" }).click();
+    await expect(page.locator(".react-flow__node").filter({ hasText: "第一集剧本" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "命令面板" })).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+
+  try {
+    const directories = await readdir(root);
+    const target = directories.find(
+      (entry) => entry.endsWith(".linkstudio") && entry !== basename(sourceDirectory),
+    );
+    expect(target).toBeTruthy();
+    const independent = await ProjectStore.open(join(root, requireTestValue(target)));
+    try {
+      expect(independent.snapshot.extensions["link-studio:workspace"]).toBe("canvas");
+      expect(independent.snapshot.extensions["link-studio:drama-origin"]).toMatchObject({
+        kind: "drama",
+        projectId: sourceId,
+        projectName: "旧车站",
+      });
+      expect(independent.getCanvas().canvas.nodes).toContainEqual(
+        expect.objectContaining({
+          id: "source-script",
+          data: expect.objectContaining({ text: "车站的灯亮了。" }),
+        }),
+      );
+    } finally {
+      await independent.close();
+    }
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

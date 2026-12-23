@@ -35,6 +35,17 @@ test("无分集标记时先累计整场再切集，字符数按 Unicode 码点�
   ]);
 });
 
+test("识别编号内外景场次头并保留其后的场次正文", () => {
+  const result = importPastedDrama(
+    "第一集 夜归\n1. 外景 · 老街 —— 清晨【30 秒】\n甲：别怕。\n叠化转场：天亮。\n2. 内景 · 客厅 —— 日\n乙：我回来了。\n3. 外景 · 天台 —— 夜\n甲：结束了。",
+  );
+  expect(result.source.kind).toBe("scene");
+  expect(result.episodes[0]?.script_md).toContain("1. 外景 · 老街 —— 清晨【30 秒】");
+  expect(result.episodes[0]?.script_md).toContain("叠化转场：天亮。");
+  expect(result.episodes[0]?.script_md).toContain("2. 内景 · 客厅 —— 日");
+  expect(result.episodes.at(-1)?.script_md).toContain("3. 外景 · 天台 —— 夜");
+});
+
 test("清理后空稿与非文本控制字符拒绝创建", () => {
   for (const text of ["   ", "求月票\n本章完", "开场\u0000结束"]) {
     expect(() => importPastedDrama(text)).toThrow();

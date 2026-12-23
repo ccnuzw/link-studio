@@ -219,17 +219,24 @@ export type CardDisplay = {
 /** 这些资料放到名字下面，不在资料表里重复 */
 const ALIAS_LABELS = new Set(["别称", "别名", "外号", "绰号", "称呼"]);
 
+function placeholderAlias(alias: string) {
+  return /^(?:n\s*\/\s*a|无|暂无|没有|暂时没有|无别名|暂无别名|none|null|nil|[-–—]+)$/i.test(
+    alias.trim(),
+  );
+}
+
 /**
  * 把拆出来的人物整理成卡片上的样子：「正式名称」和名字一样时不再重复列出，别称挪到名字下面。
  * @param card 拆出来的人物
  * @returns 卡片上显示的名字、副标题和资料
  */
 export function cardDisplay(card: CharacterCard): CardDisplay {
-  const aliases = card.alias ? [card.alias] : [];
+  const aliases = card.alias && !placeholderAlias(card.alias) ? [card.alias] : [];
   const fields: CharacterField[] = [];
   for (const field of card.fields) {
-    if (ALIAS_LABELS.has(field.label)) aliases.push(field.value);
-    else if (field.label === "正式名称" && field.value === card.name) continue;
+    if (ALIAS_LABELS.has(field.label)) {
+      if (!placeholderAlias(field.value)) aliases.push(field.value);
+    } else if (field.label === "正式名称" && field.value === card.name) continue;
     else fields.push(field);
   }
   return { name: card.name, subtitle: aliases.join(" · "), fields };

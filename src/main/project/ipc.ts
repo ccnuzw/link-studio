@@ -2102,6 +2102,7 @@ export class ProjectIpc {
             identity: contentHash(canvasSeed),
             data: {
               operations: canvasSeed.operations,
+              ...(canvasSeed.origin && { origin: canvasSeed.origin }),
               loadAssets: async (directory) => {
                 if (!media) return {};
                 const originals = source?.snapshot.assets;

@@ -84,6 +84,7 @@ export function DramaStudio({
   assetEditor,
   returnLabel,
   close,
+  makeIndependentCanvas,
 }: {
   projectTabs?: RecentProject[];
   activeRecentId?: string;
@@ -101,6 +102,7 @@ export function DramaStudio({
   assetEditor: DramaAssetEditor;
   returnLabel: string;
   close: () => void;
+  makeIndependentCanvas?: () => void;
 }) {
   const [doc, setDoc] = useState<DramaDocument | null>();
   const switching = useRef(false);
@@ -726,6 +728,7 @@ export function DramaStudio({
                   },
                 },
                 toggleTheme,
+                makeIndependentCanvas,
                 assistant: toggleAssistant
                   ? { open: withAssistant, toggle: toggleAssistant }
                   : undefined,

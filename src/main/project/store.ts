@@ -45,6 +45,12 @@ export type CommitStage = "temporary-synced" | "snapshot-published" | "directory
 export interface StoreOptions {
   seed?: {
     operations: CanvasOperation[];
+    origin?: {
+      kind: "drama";
+      projectId: string;
+      projectName: string;
+      sourceRevision: number;
+    };
     loadAssets?: (directory: string) => Promise<ProjectState["assets"]>;
   };
   projectKind?: "canvas" | "drama";
@@ -183,7 +189,10 @@ export class ProjectStore {
         compositions: {},
         jobs: {},
         operationReceipts: {},
-        extensions: { "link-studio:workspace": options.projectKind ?? "canvas" },
+        extensions: {
+          "link-studio:workspace": options.projectKind ?? "canvas",
+          ...(seed?.origin && { "link-studio:drama-origin": seed.origin }),
+        },
       };
       if (seed) {
         if (!Value.Check(CanvasOperations, seed.operations))

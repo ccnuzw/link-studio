@@ -66,6 +66,7 @@ export function DramaWorkspaceHeader({
     rewriteScripts?: () => void;
     toggleTheme?: () => void;
     assistant?: { open: boolean; toggle: () => void };
+    makeIndependentCanvas?: () => void;
     tasks: import("./drama-task-pill").TaskControls;
   };
 }) {
@@ -142,6 +143,7 @@ export function DramaWorkspaceHeader({
             rewriteScripts={controls.rewriteScripts}
             toggleTheme={controls.toggleTheme}
             assistant={controls.assistant}
+            makeIndependentCanvas={controls.makeIndependentCanvas}
           />
         )}
         {controls?.toggleTheme && (

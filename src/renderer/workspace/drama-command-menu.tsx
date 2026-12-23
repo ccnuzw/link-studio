@@ -14,6 +14,7 @@ export function DramaCommandMenu({
   rewriteScripts,
   toggleTheme,
   assistant,
+  makeIndependentCanvas,
 }: {
   doc: DramaDocument;
   go: (stage: Stage, episode?: number) => void;
@@ -22,6 +23,7 @@ export function DramaCommandMenu({
   rewriteScripts?: () => void;
   toggleTheme?: () => void;
   assistant?: { open: boolean; toggle: () => void };
+  makeIndependentCanvas?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -53,6 +55,9 @@ export function DramaCommandMenu({
     })),
     { label: "项目设置", group: "操作", run: settings },
     { label: "资产拆解", group: "操作", run: breakdown },
+    ...(makeIndependentCanvas
+      ? [{ label: "转为独立画布", group: "操作", run: makeIndependentCanvas }]
+      : []),
     ...(rewriteScripts ? [{ label: "重新生成分集剧本", group: "操作", run: rewriteScripts }] : []),
     ...(toggleTheme ? [{ label: "切换明暗主题", group: "操作", run: toggleTheme }] : []),
     ...(assistant
