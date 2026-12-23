@@ -35,6 +35,12 @@ const splitFormats: Record<string, string> = {
   "image/webp": "webp_pipe",
 };
 const frameSide = 320;
+function h264EncoderArgs(): string[] {
+  return process.platform === "win32"
+    ? ["-c:v", "h264_mf"]
+    : ["-c:v", "h264_videotoolbox", "-allow_sw", "1"];
+}
+
 const orientationFilters: Record<number, string> = {
   2: "hflip",
   3: "hflip,vflip",
@@ -237,10 +243,7 @@ export class CanvasMedia {
           "[video]",
           "-map",
           "[audio]",
-          "-c:v",
-          "h264_videotoolbox",
-          "-allow_sw",
-          "1",
+          ...h264EncoderArgs(),
           "-pix_fmt",
           "yuv420p",
           "-c:a",
@@ -336,10 +339,7 @@ export class CanvasMedia {
         String(duration),
         "-map",
         "0:v:0",
-        "-c:v",
-        "h264_videotoolbox",
-        "-allow_sw",
-        "1",
+        ...h264EncoderArgs(),
         "-pix_fmt",
         "yuv420p",
         ...(removeAudio ? [] : ["-map", "0:a?", "-c:a", "aac"]),

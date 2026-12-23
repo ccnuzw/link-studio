@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -15,15 +14,15 @@ const env = {
   LINK_STUDIO_MEDIA_PLATFORM: target === "win" ? "win32" : "darwin",
   LINK_STUDIO_MEDIA_ARCH: target === "win" ? "x64" : process.arch === "x64" ? "x64" : "arm64",
 };
-if (target === "win") {
-  const media = JSON.parse(await readFile(join(root, "resources/media/build.json"), "utf8"));
-  if (media.target !== `${env.LINK_STUDIO_MEDIA_PLATFORM}-${env.LINK_STUDIO_MEDIA_ARCH}`)
-    throw new Error(
-      `无法在当前主机交叉构建 Windows 包：媒体运行时仅验证 ${media.target}，缺少 win32-x64 FFmpeg/ffprobe。请在 Windows x64 上执行 pnpm package:win。`,
-    );
-}
+if (target === "win" && (process.platform !== "win32" || process.arch !== "x64"))
+  throw new Error("Windows x64 包必须在 Windows x64 主机上执行 pnpm package:win");
 function run(command, args) {
-  const result = spawnSync(command, args, { cwd: root, env, stdio: "inherit" });
+  const result = spawnSync(command, args, {
+    cwd: root,
+    env,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
 }

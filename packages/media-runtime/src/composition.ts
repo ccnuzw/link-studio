@@ -49,6 +49,12 @@ const MAX_INPUT_BYTES = 1024 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024 * 1024;
 const activeTargets = new Set<string>();
 
+function h264EncoderArgs(): string[] {
+  return process.platform === "win32"
+    ? ["-c:v", "h264_mf"]
+    : ["-c:v", "h264_videotoolbox", "-allow_sw", "1"];
+}
+
 function checkCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new MediaError("EXPORT_CANCELLED");
 }
@@ -275,10 +281,7 @@ export class MediaComposer {
         "[audio]",
         "-map_metadata",
         "-1",
-        "-c:v",
-        "h264_videotoolbox",
-        "-allow_sw",
-        "1",
+        ...h264EncoderArgs(),
         "-b:v",
         String(profile.bitrate),
         "-pix_fmt",

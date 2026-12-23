@@ -12,8 +12,13 @@ const build = JSON.parse(specification);
 const requestedPlatform = process.env.LINK_STUDIO_MEDIA_PLATFORM || process.platform;
 const requestedArch = process.env.LINK_STUDIO_MEDIA_ARCH || process.arch;
 const target = `${requestedPlatform}-${requestedArch}`;
-if (target !== build.target)
-  throw new Error(`媒体构建尚未验证平台 ${target}；当前仅支持 ${build.target}`);
+const targetBuild = build.targets[target];
+if (!targetBuild)
+  throw new Error(
+    `媒体构建尚未验证平台 ${target}；当前支持 ${Object.keys(build.targets).join(", ")}`,
+  );
+const configure = [...build.configure, ...targetBuild.configure];
+const executableSuffix = requestedPlatform === "win32" ? ".exe" : "";
 const cache = join(root, ".cache/media");
 const destination = join(root, "out/media", target);
 await mkdir(cache, { recursive: true });
@@ -28,12 +33,14 @@ if (!archive || hash(archive) !== build.sourceSha256) {
   if (hash(archive) !== build.sourceSha256) throw new Error("FFmpeg 源码 SHA-256 不匹配");
   await writeFile(sourceArchive, archive);
 }
-const sourceDirectory = join(cache, `ffmpeg-${build.version}`);
+const sourceDirectory = join(cache, target, `ffmpeg-${build.version}`);
 const stamp = join(sourceDirectory, ".link-studio-build");
-const fingerprint = hash(specification);
+const fingerprint = hash(`${specification}\n${target}\n${configure.join("\n")}`);
 if ((await readFile(stamp, "utf8").catch(() => "")) !== fingerprint) {
-  execFileSync("tar", ["-xf", sourceArchive, "-C", cache], { stdio: "inherit" });
-  execFileSync("sh", ["configure", ...build.configure], { cwd: sourceDirectory, stdio: "inherit" });
+  const targetCache = join(cache, target);
+  await mkdir(targetCache, { recursive: true });
+  execFileSync("tar", ["-xf", sourceArchive, "-C", targetCache], { stdio: "inherit" });
+  execFileSync("sh", ["configure", ...configure], { cwd: sourceDirectory, stdio: "inherit" });
   execFileSync("make", ["-j", String(Math.min(availableParallelism(), 6))], {
     cwd: sourceDirectory,
     stdio: "inherit",
@@ -42,21 +49,34 @@ if ((await readFile(stamp, "utf8").catch(() => "")) !== fingerprint) {
 }
 const binaries = {};
 for (const name of ["ffmpeg", "ffprobe"]) {
-  const path = join(destination, name);
-  await copyFile(join(sourceDirectory, name), path);
-  await chmod(path, 0o755);
+  const filename = `${name}${executableSuffix}`;
+  const path = join(destination, filename);
+  await copyFile(join(sourceDirectory, filename), path);
+  if (requestedPlatform !== "win32") await chmod(path, 0o755);
   const version = execFileSync(path, ["-version"], { encoding: "utf8" });
   if (version.includes("--enable-gpl") || version.includes("--enable-nonfree"))
     throw new Error("拒绝 GPL/nonfree 媒体构建");
-  const dependencies = execFileSync("otool", ["-L", path], { encoding: "utf8" });
-  if (
-    dependencies
-      .split("\n")
-      .slice(1)
-      .filter((line) => line.trim())
-      .some((line) => !/^\s+\/(?:usr\/lib|System\/Library)\//.test(line))
-  )
-    throw new Error("媒体二进制包含非系统动态库依赖");
+  let dependencies;
+  if (requestedPlatform === "win32") {
+    dependencies = execFileSync("objdump", ["-p", path], { encoding: "utf8" });
+    const unexpected = [...dependencies.matchAll(/DLL Name:\s*(\S+)/gi)]
+      .map((match) => match[1].toLowerCase())
+      .filter((dependency) =>
+        /^(?:libgcc_s_.+|libstdc\+\+-6|libwinpthread-1|zlib1)\.dll$/.test(dependency),
+      );
+    if (unexpected.length)
+      throw new Error(`媒体二进制包含不可随系统提供的动态库依赖：${unexpected.join(", ")}`);
+  } else {
+    dependencies = execFileSync("otool", ["-L", path], { encoding: "utf8" });
+    if (
+      dependencies
+        .split("\n")
+        .slice(1)
+        .filter((line) => line.trim())
+        .some((line) => !/^\s+\/(?:usr\/lib|System\/Library)\//.test(line))
+    )
+      throw new Error("媒体二进制包含非系统动态库依赖");
+  }
   binaries[name] = { sha256: hash(await readFile(path)), version, dependencies };
 }
 await copyFile(sourceArchive, join(destination, `ffmpeg-${build.version}-source.tar.xz`));
@@ -65,7 +85,7 @@ for (const name of ["COPYING.LGPLv2.1", "LICENSE.md"])
 await copyFile(join(root, "resources/media/README.md"), join(destination, "README.md"));
 await writeFile(
   join(destination, "build-info.json"),
-  `${JSON.stringify({ ...build, fingerprint, binaries }, null, 2)}\n`,
+  `${JSON.stringify({ ...build, target, configure, fingerprint, binaries }, null, 2)}\n`,
 );
 console.log(`媒体构建可用：${destination}`);
 await buildRuntime({

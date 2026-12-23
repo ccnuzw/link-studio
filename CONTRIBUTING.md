@@ -97,7 +97,7 @@ docs: 补充本地开发说明
 
 `PR Title` 在 PR 创建、标题编辑和更新提交时校验标题。标题只作为环境变量传入 shell，不会被当作命令执行；该任务无需检出仓库、安装项目依赖或额外配置 Node。
 
-在 Actions 的 `CI` 页面选择 **Run workflow**、选定候选分支，再勾选 `full_e2e`。涉及 Electron 交互、媒体导入导出或打包的变更，合并前应核对同一提交的完整回归结果；打包变更选用 `package_smoke`。包体验证不会签名、公证、发布或上传安装包，正式分发另建发布流程。Windows 与 macOS Intel 仍未列入支持验证范围。
+在 Actions 的 `CI` 页面选择 **Run workflow**、选定候选分支，再勾选 `full_e2e`。涉及 Electron 交互、媒体导入导出或打包的变更，合并前应核对同一提交的完整回归结果；打包变更选用 `package_smoke`。包体验证不会签名、公证、发布或上传安装包，正式分发另建发布流程。Windows x64 已纳入手动 `package_smoke` 的原生构建与包内容 smoke 验证，但尚未纳入完整 Electron E2E；macOS Intel 仍未列入支持验证范围。
 
 当前仅缓存 pnpm store、Go 缓存与 FFmpeg 编译缓存；FFmpeg 缓存按系统、架构、构建配置和工具链指纹隔离。不缓存 `out/` 或跳过测试。连续推送会取消同一分支的旧检查，报告保留 7 天。工作流不使用发布密钥，第三方 Actions 固定到提交 SHA。
 
