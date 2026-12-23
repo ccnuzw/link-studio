@@ -9,8 +9,11 @@ import { build as buildRuntime } from "vite";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const specification = await readFile(join(root, "resources/media/build.json"), "utf8");
 const build = JSON.parse(specification);
-const target = `${process.platform}-${process.arch}`;
-if (target !== build.target) throw new Error(`媒体构建尚未验证平台 ${target}`);
+const requestedPlatform = process.env.LINK_STUDIO_MEDIA_PLATFORM || process.platform;
+const requestedArch = process.env.LINK_STUDIO_MEDIA_ARCH || process.arch;
+const target = `${requestedPlatform}-${requestedArch}`;
+if (target !== build.target)
+  throw new Error(`媒体构建尚未验证平台 ${target}；当前仅支持 ${build.target}`);
 const cache = join(root, ".cache/media");
 const destination = join(root, "out/media", target);
 await mkdir(cache, { recursive: true });

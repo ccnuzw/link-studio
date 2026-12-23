@@ -103,10 +103,7 @@ const stages = {
   integration: runIntegration,
   upstream: () => run("pnpm", ["test:agent:upstream"]),
   e2e: () => runE2E("desktop"),
-  package: () =>
-    run("pnpm", ["exec", "electron-builder", "--mac", "dir", "--arm64", "--publish", "never"], {
-      CSC_IDENTITY_AUTO_DISCOVERY: "false",
-    }),
+  package: () => run("pnpm", ["package:mac"]),
   "packaged-e2e": () =>
     runE2E("packaged", {
       LINK_STUDIO_E2E_EXECUTABLE: fileURLToPath(
