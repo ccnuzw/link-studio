@@ -31,6 +31,7 @@ const scriptableTools = new Set([
   "skill_read",
   "model_list",
   "task_get",
+  "canvas_inspect_media",
   "web_search",
   "web_fetch",
 ]);
@@ -122,6 +123,17 @@ const declarations = [
     "截取视频帧",
     "截取已有视频的首帧、尾帧或指定秒数，保存成素材并在画布上创建图片节点。可用 connectTo 把帧图连到下一镜作参考，一次最多 6 帧，可撤销。",
     CanvasAgentCapture,
+  ),
+  tool(
+    "canvas_inspect_media",
+    "读取媒体信息",
+    "只读查询已读取画布节点当前素材的尺寸、时长、画幅、视频/音频编码、帧率、采样率和声道数，不修改项目。",
+    {
+      type: "object",
+      properties: { nodeId: { type: "string", minLength: 1, maxLength: 128 } },
+      required: ["nodeId"],
+      additionalProperties: false,
+    },
   ),
   tool(
     "canvas_inspect_video",
@@ -308,7 +320,8 @@ export function addCanvasGateway(
         if (
           name !== "canvas_get_state" &&
           name !== "canvas_inspect_image" &&
-          name !== "canvas_inspect_video"
+          name !== "canvas_inspect_video" &&
+          name !== "canvas_inspect_media"
         )
           throw new LocalAgentError("AGENT_SCOPE_DENIED");
         if (name === "canvas_get_state") {
@@ -333,6 +346,13 @@ export function addCanvasGateway(
               node_ids: detailed ? result.nodes.map((node) => node.id) : [],
             },
           };
+        }
+        if (name === "canvas_inspect_media") {
+          const nodeId = (args as { nodeId?: unknown } | null)?.nodeId;
+          if (typeof nodeId !== "string" || !nodeId)
+            throw new LocalAgentError("AGENT_ARGUMENT_INVALID");
+          const result = await call(context, "inspect-media", { nodeId });
+          return { content: JSON.stringify(result), is_error: false, terminate: false };
         }
         if (name === "canvas_inspect_video") {
           const result = (await call(context, "inspect", args, {

@@ -353,12 +353,17 @@ it("主动联网默认关闭，授权归属本轮且搜索和读取共享限额"
       run_id: "run",
     };
     let requests = 0;
+    let mediaInspections = 0;
     let vision = false;
     let video = false;
     const gateway = addCanvasGateway(createLocalGateway({ targets }), targets, async (command) => {
       if (command === "canvas:web") {
         requests++;
         return { text: "public research text" };
+      }
+      if (command === "canvas:inspect-media") {
+        mediaInspections++;
+        return { assetId: "asset-a", mediaType: "video", videoCodec: "h264" };
       }
       return { vision, video };
     });
@@ -371,18 +376,28 @@ it("主动联网默认关闭，授权归属本轮且搜索和读取共享限额"
     );
     expect(requests).toBe(0);
     const setup = await gateway.prepare(context, { message: "分镜", allow_web_research: true });
-    expect(setup.tools.filter(({ name }) => name.startsWith("canvas_inspect_"))).toEqual([]);
+    expect(setup.tools.filter(({ name }) => name.startsWith("canvas_inspect_"))).toEqual([
+      expect.objectContaining({ name: "canvas_inspect_media", scriptable: true }),
+    ]);
+    const inspected = await gateway.tool(
+      context,
+      "canvas_inspect_media",
+      { nodeId: "node-a" },
+      options,
+    );
+    expect(inspected).toMatchObject({ is_error: false, content: expect.stringContaining("h264") });
+    expect(mediaInspections).toBe(1);
     video = true;
     expect(
       (await gateway.prepare(context, {})).tools
         .filter(({ name }) => name.startsWith("canvas_inspect_"))
         .map(({ name }) => name),
-    ).toEqual(["canvas_inspect_video"]);
+    ).toEqual(["canvas_inspect_media", "canvas_inspect_video"]);
     vision = true;
     const visual = await gateway.prepare(context, {});
     expect(
       visual.tools.filter(({ name }) => name.startsWith("canvas_inspect_")).map(({ name }) => name),
-    ).toEqual(["canvas_inspect_image", "canvas_inspect_video"]);
+    ).toEqual(["canvas_inspect_image", "canvas_inspect_media", "canvas_inspect_video"]);
     expect(
       setup.tools
         .filter(({ name }) => name.startsWith("web_"))
