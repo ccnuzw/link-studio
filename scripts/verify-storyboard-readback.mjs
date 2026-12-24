@@ -6,9 +6,9 @@ import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { build } from "vite";
 import {
-  exportVideoCanvas,
-  prepareVideoCanvasExchange,
-} from "../packages/link-studio-core/src/video-canvas-exchange.ts";
+  exportLinkStudioCanvas,
+  prepareCanvasImport,
+} from "../packages/link-studio-core/src/canvas-transfer.ts";
 import { verifyDesktopStoryboardPanel } from "./verify-desktop-storyboard-panel.mjs";
 import { verifyStoryboardPanel } from "./verify-storyboard-panel.mjs";
 
@@ -37,8 +37,8 @@ const assets = [
     metadata: { width: image.width, height: image.height },
   },
 ];
-const imported = prepareVideoCanvasExchange(fixture, assets).document;
-const exported = exportVideoCanvas(
+const imported = prepareCanvasImport(fixture, assets).document;
+const exported = exportLinkStudioCanvas(
   { ...imported, viewport: { x: 0, y: 0, zoom: 1 } },
   fixture.canvas.title,
   assets,
@@ -139,7 +139,7 @@ func main() {
     if (desktopPanel || process.argv.includes("--panel")) {
       const baseline = await verifyStoryboardPanel(browser, web, graph);
       if (desktopPanel) {
-        const restored = prepareVideoCanvasExchange(JSON.parse(exported.json), assets).document;
+        const restored = prepareCanvasImport(JSON.parse(exported.json), assets).document;
         await verifyDesktopStoryboardPanel(browser, temp, restored, assets, baseline);
       }
     }

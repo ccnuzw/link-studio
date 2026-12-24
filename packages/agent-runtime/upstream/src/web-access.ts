@@ -188,7 +188,7 @@ async function connectMcp(profile: string, env: Record<string, string>): Promise
     env,
     stderr: "ignore",
   });
-  const client = new Client({ name: "video-canvas-agent", version: "1.0.0" });
+  const client = new Client({ name: "link-studio-agent", version: "1.0.0" });
   try {
     await client.connect(transport, { timeout: STARTUP_TIMEOUT_MS });
     return {

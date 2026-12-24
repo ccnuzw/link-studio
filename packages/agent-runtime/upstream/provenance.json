@@ -99,6 +99,10 @@
     "test/model-provider.test.ts": {
       "sha256": "a2a310f18a72f65a04392ddc7e213a8e5b8eab9cdee6d502caa66137b25ff15c",
       "reason": "Cover local attachment data precedence when constructing vision model input."
+    },
+    "src/web-access.ts": {
+      "sha256": "038afee88c110828c21424012bd1cbbb4bfa7df97a8b407d647aa72cda1bc398",
+      "reason": "Use the Link Studio product identity for outbound MCP client handshakes."
     }
   },
   "localAdditions": {
