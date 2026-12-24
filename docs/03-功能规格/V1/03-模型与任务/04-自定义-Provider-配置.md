@@ -47,7 +47,7 @@ updated: 2026-11-22
 
 ### 业务规则
 
-1. 插件遵循版本化、可校验的 Provider Plugin API；吸收 video-canvas 的纯转换钩子和宿主网络执行模式（D005）。
+1. 插件遵循版本化、可校验的 Provider Plugin API；采用已迁入并验证的纯转换钩子和宿主网络执行模式（D005）。
 2. Provider 非秘密元数据与 Secret 分开保存；Secret 经系统安全存储或等效安全设计保护。
 3. 插件不能直接访问网络、文件系统、进程、任意环境变量或 Secret；宿主按受限 Request Descriptor 执行网络请求。
 4. 人工输入框短暂持有密钥，经受限 IPC 写入 Main 后清空；后续读取不回显明文，Renderer 不持久化密钥。

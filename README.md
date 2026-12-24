@@ -1,8 +1,6 @@
 # 灵可 · Link Studio
 
-本地优先的视频创作生产工具，内置创作助手 **小灵**。
-
-以 [video-canvas](https://github.com/zaylora/video-canvas) 的创作业务为迁移基础，选择性吸收 [Fynvra](https://github.com/LAIJiangFeng/fynvra) 的桌面基础设施与工程规范。目标覆盖原项目的主线及主要功能，并按桌面端边界分阶段实现。
+本地优先的视频创作桌面工具，围绕项目、画布、素材、模型任务与媒体输出组织完整创作流程，内置创作助手 **小灵**。
 
 ## 产品方向
 
@@ -22,7 +20,7 @@
 
 「模型设置 → 技能管理」可导入 ZIP 技能包、技能文件夹或单个 `SKILL.md`，预检后确认入库。技能库全局存储在本机，支持按名称、说明和场景筛选，预览包内文本，以及配置启用状态和生效版本。重新导入同名技能会新增版本，保留已有配置和生效版本。画布 Agent 与短剧场景当前仅保存配置，导入的内容不会自动进入小灵会话或执行。
 
-单击图片或视频节点可打开生成面板，选择已启用的模型、调整模型支持的参数并应用预设。风格、模板、运镜及封面来自 `video-canvas` 提交 `ccffac4e2f628c2b3a3655cafeffd4b38524ab22` 的 `web/src/constants/presets.ts` 与 `web/public/presets`。上游许可见 [UPSTREAM-LICENSE](resources/provider-plugins/UPSTREAM-LICENSE)。
+单击图片或视频节点可打开生成面板，选择已启用的模型、调整模型支持的参数并应用预设。风格、模板、运镜及封面来自已固定的上游提交 `ccffac4e2f628c2b3a3655cafeffd4b38524ab22`；上游来源与许可见 [Provider 适配器来源清单](resources/provider-plugins/README.md) 和 [UPSTREAM-LICENSE](resources/provider-plugins/UPSTREAM-LICENSE)。
 
 试跑默认在本机准备附件，可内联的文件合计上限为 10 MB。需要使用更大的附件或只接受 URL 的适配器时，可在启动桌面前将 `LINK_STUDIO_TRIAL_ASSET_ENDPOINT` 设为自己的素材服务完整上传地址（如 `https://assets.your-domain.com/api/assets`），服务需要鉴权时另设 `LINK_STUDIO_TRIAL_ASSET_TOKEN`。配置后，在模型预览或测试中选择「上传」会向该服务发送 multipart 表单字段 `file`。服务返回公开 HTTPS `url` 后，请求预览与正式测试复用这个地址。各类素材仍遵循模型配置的数量和单文件上限。
 

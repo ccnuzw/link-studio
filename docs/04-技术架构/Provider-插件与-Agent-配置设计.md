@@ -4,7 +4,7 @@
 
 ## 1. 从上游吸收的能力
 
-依据 video-canvas 提交 `f0b8ced3687b22de6af0358c682c5e768001ff4f` 的 `backend/docs/plugin-contract.md`、`backend/internal/provider/pluginrunner` 和 `backend/plugins/*.js`：
+依据已固定的历史上游 Provider 契约快照（提交 `f0b8ced3687b22de6af0358c682c5e768001ff4f`）中的 `backend/docs/plugin-contract.md`、`backend/internal/provider/pluginrunner` 和 `backend/plugins/*.js`：
 
 - 插件为 CommonJS 风格纯 JS，导出 `meta` 和转换钩子；一个插件负责 text/image/video/audio 中的一种能力，支持 sync/async。
 - 插件构造请求描述、解析响应；网络发送、鉴权、媒体读写、轮询调度由宿主承担。

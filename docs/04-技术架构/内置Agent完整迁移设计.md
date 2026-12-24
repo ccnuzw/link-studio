@@ -2,7 +2,7 @@
 
 产品内置 Agent 展示名称为“小灵”，同时服务于设置和画布两个入口；命名依据见 [D012](../06-决策记录/冻结决策.md#d012-产品与内置-agent-命名)。本文中的 Agent/runtime/scope 等技术名词继续描述运行机制，不代表多个独立品牌助手。
 
-2026-11-19；依据 video-canvas `f0b8ced3687b22de6af0358c682c5e768001ff4f` 的源码与测试静态核验。没有运行上游测试或桌面应用，不能将历史设计文档标注的“已确认/待实现”直接当作当前实现事实。
+2026-11-19；依据已固定的历史上游提交 `f0b8ced3687b22de6af0358c682c5e768001ff4f` 的源码与测试静态核验。没有运行上游测试或桌面应用，不能将历史设计文档标注的“已确认/待实现”直接当作当前实现事实。
 
 ## 1. 产品纠偏与迁移目标
 
@@ -12,7 +12,7 @@
 
 ## 2. 源码核验与应保留的设计
 
-| 上游事实及证据（路径相对 video-canvas） | 设计价值 | 桌面迁移 |
+| 上游事实及证据（路径相对固定快照） | 设计价值 | 桌面迁移 |
 | --- | --- | --- |
 | `web/src/hooks/use-agent-controller.ts` 同时驱动画布、drama 和 admin；`web/src/pages/canvas/agent-host.tsx` 收起面板仍保留 controller | 多入口共用机制，UI 开关不等于停止任务，隔离高频画布重渲染 | 共用控制器/会话/事件组件，入口注入 scope；面板收起继续接收状态 |
 | `web/src/store/admin-page-hints.ts`、`web/src/utils/admin/assistant/page-context.ts` | 页面通过 hints 解耦；页面/模型/渠道/插件成为可见、可移除标签，并记录发送时快照 | 设置页自动带 route、选中 Provider/模型/插件，用户可移除，不把未来页面状态倒灌旧消息 |
@@ -53,7 +53,7 @@ flowchart TB
   Engine --> Web[受控 Web/MCP 资料工具]
 ```
 
-默认复用 video-canvas 的 Pi Durable engine/store/事件和已有界面，Fynvra 提供进程生命周期、typed IPC 和秘密管理范式。不将 Fynvra coding agent 替换为视频助手，也不运行两套独立 Agent 会话引擎。具体 SDK、`node:sqlite` 在 Electron utility process 的可用性、QuickJS 与打包在 M0 验证；必要时用受管 Node worker，通讯必须受限，不建立公开本机管理 HTTP 服务。
+默认复用已迁入的 Pi Durable engine/store/事件和已有界面，桌面基础设施提供进程生命周期、typed IPC 和秘密管理范式。不将 coding agent 替换为视频助手，也不运行两套独立 Agent 会话引擎。具体 SDK、`node:sqlite` 在 Electron utility process 的可用性、QuickJS 与打包在 M0 验证；必要时用受管 Node worker，通讯必须受限，不建立公开本机管理 HTTP 服务。
 
 项目权威数据仍是 ProjectState/Blob。SQLite 是 Agent 运行状态的明确用途，不将“项目暂不用 SQLite”误读为“禁止迁移原 Agent SQLite”。默认 userData 中保存 Agent 数据，scope 区分 device/settings 和 project/canvas；项目复制/未来同步不自动带走原设备会话、密钥或待执行审批。
 
