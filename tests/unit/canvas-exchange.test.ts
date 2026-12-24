@@ -7,13 +7,21 @@ import {
   serializeCanvasExchange,
 } from "../../packages/link-studio-core/src/canvas-exchange";
 import {
+  exportLinkStudioCanvas,
+  prepareCanvasImport,
+} from "../../packages/link-studio-core/src/canvas-transfer";
+import {
   defaultDirectorScene,
   retimeDirectorScene,
 } from "../../packages/link-studio-core/src/director";
-import type { ProjectAsset } from "../../packages/link-studio-core/src/projects-api";
 import {
   exportVideoCanvas,
   prepareVideoCanvasExchange,
+} from "../../packages/link-studio-core/src/index";
+import type { ProjectAsset } from "../../packages/link-studio-core/src/projects-api";
+import {
+  exportVideoCanvas as exportVideoCanvasFromLegacyPath,
+  prepareVideoCanvasExchange as prepareVideoCanvasExchangeFromLegacyPath,
 } from "../../packages/link-studio-core/src/video-canvas-exchange";
 import upstreamFile from "../fixtures/upstream-reference.canvas.json";
 import storyboardFile from "../fixtures/upstream-storyboard.canvas.json";
@@ -47,6 +55,21 @@ const canvas: ProjectCanvasView = {
 };
 
 describe("画布交换", () => {
+  it("旧画布 API 与旧子路径仍可调用，并保留 video-canvas wire discriminator", () => {
+    for (const exportLegacy of [exportVideoCanvas, exportVideoCanvasFromLegacyPath]) {
+      const wire = JSON.parse(exportLegacy(canvas, "兼容导出", []).json);
+      expect(wire.format).toBe("video-canvas/canvas");
+      const imported = prepareVideoCanvasExchange(wire, []);
+      expect(imported.document.nodes).toHaveLength(canvas.nodes.length);
+      expect(prepareVideoCanvasExchangeFromLegacyPath(wire, []).document.nodes).toHaveLength(
+        canvas.nodes.length,
+      );
+    }
+    const currentWire = JSON.parse(exportLinkStudioCanvas(canvas, "新版导出", []).json);
+    expect(currentWire.format).toBe("link-studio/canvas");
+    expect(() => prepareVideoCanvasExchange(currentWire, [])).toThrow("不是本系统导出的画布文件");
+    expect(prepareCanvasImport(currentWire, []).document.nodes).toHaveLength(canvas.nodes.length);
+  });
   it("失败文本节点往返保留可复制的任务引用，缺少任务或已成功时隐藏引用", () => {
     const makeNode = (id: string, extra: object) => ({
       id,
@@ -74,19 +97,19 @@ describe("画布交换", () => {
         ],
       },
     };
-    const { nodes } = prepareVideoCanvasExchange(file, []).document;
+    const { nodes } = prepareCanvasImport(file, []).document;
     expect(nodes[0]?.data).toMatchObject({
       textFailureTask: { id: "job-id", reference: "task-ref" },
     });
     expect(nodes.slice(1).every((node) => !("textFailureTask" in node.data))).toBe(true);
     const exported = JSON.parse(
-      exportVideoCanvas({ ...canvas, nodes, edges: [] }, "任务引用", []).json,
+      exportLinkStudioCanvas({ ...canvas, nodes, edges: [] }, "任务引用", []).json,
     );
     expect(exported.canvas.nodes[0].data).toMatchObject({
       taskId: "job-id",
       errorTaskRef: "task-ref",
     });
-    expect(prepareVideoCanvasExchange(exported, []).document.nodes).toEqual(nodes);
+    expect(prepareCanvasImport(exported, []).document.nodes).toEqual(nodes);
   });
   it("旧拉线锚点只换算一次，用未测量的默认尺寸，不移动组和普通左上角节点", () => {
     const position = { x: 500, y: 300 };
@@ -110,7 +133,7 @@ describe("画布交换", () => {
       assets: {},
       canvas: { nodes, edges: [{ id: "linked", source: "left", target: "right" }] },
     };
-    const restored = prepareVideoCanvasExchange(file, []).document;
+    const restored = prepareCanvasImport(file, []).document;
     expect(restored.nodes.map((node) => node.position)).toEqual([
       position,
       { x: 500, y: 138 },
@@ -121,27 +144,31 @@ describe("画布交换", () => {
     expect(restored.nodes[2]).toMatchObject({ parentId: "group" });
     expect(restored.edges).toEqual(file.canvas.edges);
     const exchanged = JSON.parse(
-      exportVideoCanvas({ ...canvas, nodes: restored.nodes, edges: restored.edges }, "落点", [])
-        .json,
+      exportLinkStudioCanvas(
+        { ...canvas, nodes: restored.nodes, edges: restored.edges },
+        "落点",
+        [],
+      ).json,
     );
     expect(exchanged.canvas.nodes.every((node: object) => !("origin" in node))).toBe(true);
-    expect(prepareVideoCanvasExchange(exchanged, []).document.nodes).toEqual(restored.nodes);
+    expect(prepareCanvasImport(exchanged, []).document.nodes).toEqual(restored.nodes);
   });
   it("文本节点的本地模型键随原版文件往返，未选模型不写入文件", () => {
     const providerId = "11111111-1111-4111-8111-111111111111";
     const data = { kind: "script" as const, label: "正文", text: "第一镜" };
     const node = { id: "text", type: "creative" as const, position: { x: 0, y: 0 }, data };
     const nodes = [node, { ...node, id: "chosen", data: { ...data, generation: { providerId } } }];
-    const file = JSON.parse(exportVideoCanvas({ ...canvas, nodes }, "文本模型", []).json);
+    const file = JSON.parse(exportLinkStudioCanvas({ ...canvas, nodes }, "文本模型", []).json);
+    expect(file.format).toBe("link-studio/canvas");
     expect(file.canvas.nodes.map((entry: typeof node) => entry.data)).toEqual([
       data,
       { ...data, model: providerId },
     ]);
-    const restored = prepareVideoCanvasExchange(file, []).document.nodes;
+    const restored = prepareCanvasImport(file, []).document.nodes;
     expect(restored[0]?.data).not.toHaveProperty("generation");
     expect(restored[1]?.data).toMatchObject({ ...data, generation: { modelKey: providerId } });
     expect(
-      JSON.parse(exportVideoCanvas({ ...canvas, nodes: restored }, "文本模型", []).json).canvas
+      JSON.parse(exportLinkStudioCanvas({ ...canvas, nodes: restored }, "文本模型", []).json).canvas
         .nodes,
     ).toEqual(file.canvas.nodes);
   });
@@ -164,15 +191,17 @@ describe("画布交换", () => {
       assets: {},
       canvas: { nodes, edges: [] },
     };
-    const restored = prepareVideoCanvasExchange(file, []).document.nodes;
-    const output = JSON.parse(exportVideoCanvas({ ...canvas, nodes: restored }, "对白", []).json);
+    const restored = prepareCanvasImport(file, []).document.nodes;
+    const output = JSON.parse(
+      exportLinkStudioCanvas({ ...canvas, nodes: restored }, "对白", []).json,
+    );
     expect(output.canvas.nodes.map((node: { data: object }) => node.data)).toEqual([
       { kind: "script", label: "对白", status: "error", text: "上一版", error: "服务暂时不可用" },
       { kind: "script", label: "对白", status: "error", text: "" },
       { kind: "script", label: "对白", status: "idle", text: "" },
       { kind: "script", label: "对白", status: "done", text: "已完成" },
     ]);
-    expect(prepareVideoCanvasExchange(output, []).document.nodes).toEqual(restored);
+    expect(prepareCanvasImport(output, []).document.nodes).toEqual(restored);
   });
   it("上传失败节点保留位置和错误，不携带本地重试文件", () => {
     const node = {
@@ -187,14 +216,16 @@ describe("画布交换", () => {
         uploadFailed: true as const,
       },
     };
-    const exported = JSON.parse(exportVideoCanvas({ ...canvas, nodes: [node] }, "上传", []).json);
+    const exported = JSON.parse(
+      exportLinkStudioCanvas({ ...canvas, nodes: [node] }, "上传", []).json,
+    );
     expect(exported.canvas.nodes[0].data).toMatchObject({
       kind: "video",
       uploaded: true,
       status: "error",
       error: "上传失败，请重试",
     });
-    expect(prepareVideoCanvasExchange(exported, []).document.nodes).toMatchObject([node]);
+    expect(prepareCanvasImport(exported, []).document.nodes).toMatchObject([node]);
   });
   it("导演台缩略图按哈希重新绑定，缺图时仍保留场景", () => {
     const original = defaultDirectorScene();
@@ -241,13 +272,13 @@ describe("画布交换", () => {
         },
       ],
     };
-    const file = JSON.parse(exportVideoCanvas(graph, "场景", [image]).json);
+    const file = JSON.parse(exportLinkStudioCanvas(graph, "场景", [image]).json);
     expect(file.canvas.nodes[0].data.scene).toEqual({ ...director, thumbHash: sha256 });
     const newId = "22222222-2222-4222-8222-222222222222";
     expect(
-      prepareVideoCanvasExchange(file, [{ ...image, assetId: newId }]).document.nodes[0],
+      prepareCanvasImport(file, [{ ...image, assetId: newId }]).document.nodes[0],
     ).toMatchObject({ data: { director, directorThumbnailId: newId } });
-    const absent = prepareVideoCanvasExchange(file, []);
+    const absent = prepareCanvasImport(file, []);
     expect(absent.document.nodes[0]).toMatchObject({ data: { director } });
     expect(absent.document.nodes[0]?.data).not.toHaveProperty("directorThumbnailId");
     const native = prepareCanvasExchange(
@@ -289,7 +320,9 @@ describe("画布交换", () => {
           ? { ...node, data: { kind: "image" as const, label: "角色卡", text: "", character } }
           : node,
       );
-      const exported = JSON.parse(exportVideoCanvas({ ...canvas, nodes }, "角色", [audio]).json);
+      const exported = JSON.parse(
+        exportLinkStudioCanvas({ ...canvas, nodes }, "角色", [audio]).json,
+      );
       const expected = {
         mode: "audio",
         assetHash: sha256,
@@ -297,12 +330,12 @@ describe("画布交换", () => {
         ...(origin && { name: "角色录音.wav" }),
       };
       expect(exported.canvas.nodes[1].data.character.voice).toEqual(expected);
-      const imported = prepareVideoCanvasExchange(exported, [audio]).document;
+      const imported = prepareCanvasImport(exported, [audio]).document;
       expect(imported.nodes[1]).toMatchObject({
         data: { character: { voice: { assetId, origin: expected.origin } } },
       });
       const roundTrip = JSON.parse(
-        exportVideoCanvas({ ...canvas, nodes: imported.nodes }, "角色", [audio]).json,
+        exportLinkStudioCanvas({ ...canvas, nodes: imported.nodes }, "角色", [audio]).json,
       );
       expect(roundTrip.canvas.nodes[1].data.character.voice).toEqual(expected);
     },
@@ -312,14 +345,14 @@ describe("画布交换", () => {
     const video = fixture.canvas.nodes.find((node) => node.data.kind === "video");
     if (!video?.data.params) throw new Error("缺少分镜视频");
     Object.assign(video.data.params, { duration: 8, op: "i2v" });
-    const imported = prepareVideoCanvasExchange(fixture, []).document;
+    const imported = prepareCanvasImport(fixture, []).document;
     const originalParams = { prompt: "列车进站", duration: 8, op: "i2v" };
     const exported = JSON.parse(
-      exportVideoCanvas({ ...imported, viewport: canvas.viewport }, "分镜", []).json,
+      exportLinkStudioCanvas({ ...imported, viewport: canvas.viewport }, "分镜", []).json,
     );
     const savedVideo = exported.canvas.nodes.find((node: { id: string }) => node.id === video.id);
     expect(savedVideo.data.params).toEqual(originalParams);
-    const restored = prepareVideoCanvasExchange(exported, []).document;
+    const restored = prepareCanvasImport(exported, []).document;
     expect(restored.nodes.find((node) => node.id === video.id)).toMatchObject({
       data: { text: originalParams.prompt, videoMode: "i2v", videoDuration: 8 },
     });
@@ -347,7 +380,7 @@ describe("画布交换", () => {
         endpoint: "https://example.invalid",
         sample_rate: 5,
       });
-      const imported = prepareVideoCanvasExchange(fixture, []).document;
+      const imported = prepareCanvasImport(fixture, []).document;
       expect(imported.nodes.find((node) => node.id === video.id)).toMatchObject({
         data: {
           generation: {
@@ -357,7 +390,7 @@ describe("画布交换", () => {
         },
       });
       const exported = JSON.parse(
-        exportVideoCanvas({ ...imported, viewport: canvas.viewport }, "参数", []).json,
+        exportLinkStudioCanvas({ ...imported, viewport: canvas.viewport }, "参数", []).json,
       );
       expect(
         exported.canvas.nodes.find((node: { id: string }) => node.id === video.id).data,
@@ -385,7 +418,7 @@ describe("画布交换", () => {
           }
         : node,
     );
-    const exported = JSON.parse(exportVideoCanvas({ ...canvas, nodes }, "时长", []).json);
+    const exported = JSON.parse(exportLinkStudioCanvas({ ...canvas, nodes }, "时长", []).json);
     expect(exported.canvas.nodes[1].data.params.duration).toBe(expected);
   });
   it("两版生成结果只导出当前选中版本，导回后保留模型、时间和选中状态", () => {
@@ -416,7 +449,9 @@ describe("画布交换", () => {
       metadata: {},
       availability: "ready",
     }));
-    const result = JSON.parse(exportVideoCanvas({ ...canvas, nodes }, "历史版本", assets).json);
+    const result = JSON.parse(
+      exportLinkStudioCanvas({ ...canvas, nodes }, "历史版本", assets).json,
+    );
     expect(Object.keys(result.assets)).toEqual([requireTestValue(assets[0]).sha256]);
     expect(result.canvas.nodes[1].data.outputs).toEqual([
       {
@@ -426,7 +461,7 @@ describe("画布交换", () => {
         createdAt: Date.parse(createdAt),
       },
     ]);
-    const restored = prepareVideoCanvasExchange(result, assets);
+    const restored = prepareCanvasImport(result, assets);
     expect(restored.document.nodes[1]).toMatchObject({
       data: {
         activeOutputId: chosenId,
@@ -456,12 +491,12 @@ describe("画布交换", () => {
     });
     expect(detached.nodes[1]?.data).not.toHaveProperty("pendingMediaVersion");
     expect(
-      JSON.parse(exportVideoCanvas({ ...canvas, nodes: pending }, "历史版本", assets).json).canvas
-        .nodes[1].data,
+      JSON.parse(exportLinkStudioCanvas({ ...canvas, nodes: pending }, "历史版本", assets).json)
+        .canvas.nodes[1].data,
     ).toEqual(result.canvas.nodes[1].data);
   });
   it("报告原版清单中本地缺失的素材，保留提示词、节点和连线", () => {
-    const result = prepareVideoCanvasExchange(upstreamFile, []);
+    const result = prepareCanvasImport(upstreamFile, []);
     expect(result.report.missingAssetIds.sort()).toEqual(Object.keys(upstreamFile.assets).sort());
     expect(result.document.nodes).toHaveLength(2);
     expect(result.document.nodes[1]).toMatchObject({
@@ -470,8 +505,8 @@ describe("画布交换", () => {
     expect(result.document.edges).toEqual([{ id: "im-vid", source: "im", target: "vid" }]);
   });
   it("拒绝新版本及清单不完整的原版文件", () => {
-    expect(() => prepareVideoCanvasExchange({ ...upstreamFile, version: 2 }, [])).toThrow("版本");
-    expect(() => prepareVideoCanvasExchange({ ...upstreamFile, assets: {} }, [])).toThrow("清单");
+    expect(() => prepareCanvasImport({ ...upstreamFile, version: 2 }, [])).toThrow("版本");
+    expect(() => prepareCanvasImport({ ...upstreamFile, assets: {} }, [])).toThrow("清单");
   });
   it("保留可用的手动参考素材，报告缺失的引用", () => {
     const available = "11111111-1111-4111-8111-111111111111";

@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runMediaProcess } from "../../packages/media-runtime/src/process";
+import { AssetFiles } from "../../src/main/project/asset-files";
 import { AssetService } from "../../src/main/project/assets";
+import { CanvasMedia } from "../../src/main/project/canvas-media";
 import { attachDirectorTake } from "../../src/main/project/director-take";
 import { containsAssetReference, ProjectStore } from "../../src/main/project/store";
 
@@ -255,6 +257,116 @@ describe.skipIf(process.platform !== "darwin")("S1-02 项目资产导入", () =>
       expect(await readdir(join(store.directory, "tmp"))).toEqual([]);
     },
   );
+
+  it("导入时保存技术信息，旧资产按需补全且复用探测缓存", async () => {
+    const video = join(parent, "inspection.mp4");
+    await runMediaProcess(join(binaries, "ffmpeg"), [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=black:s=64x48:d=0.5:r=24",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:duration=0.5",
+      "-shortest",
+      "-c:v",
+      "h264_videotoolbox",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      video,
+    ]);
+    const handle = await open(video, "r");
+    try {
+      const imported = await new AssetService(join(binaries, "ffprobe")).importCopy(
+        store,
+        handle,
+        "inspection.mp4",
+        randomUUID(),
+      );
+      if (imported.kind !== "created") throw new Error("expected new asset");
+      expect(imported.asset.metadata).toMatchObject({
+        videoCodec: "h264",
+        audioCodec: "aac",
+        hasAudio: true,
+        channels: 1,
+      });
+      const media = new CanvasMedia(
+        new AssetFiles(join(parent, "locators")),
+        new AssetService(join(binaries, "ffprobe")),
+        join(binaries, "ffmpeg"),
+      );
+      const inspection = await media.inspectAsset(store, imported.asset);
+      expect(inspection).toMatchObject({
+        mediaType: "video",
+        width: 64,
+        height: 48,
+        durationMs: 500,
+        videoCodec: "h264",
+        audioCodec: "aac",
+        hasAudio: true,
+      });
+      const legacy = {
+        ...imported.asset,
+        metadata: { width: 64, height: 48, durationMs: 500, hasAudio: true },
+      };
+      const legacyMedia = new CanvasMedia(
+        new AssetFiles(join(parent, "legacy-locators")),
+        new AssetService(join(binaries, "ffprobe")),
+        join(binaries, "ffmpeg"),
+      );
+      const legacyInspection = await legacyMedia.inspectAsset(store, legacy);
+      expect(legacyInspection).toMatchObject({ videoCodec: "h264", audioCodec: "aac" });
+      expect(await legacyMedia.inspectAsset(store, legacy)).toEqual(legacyInspection);
+      await expect(
+        legacyMedia.inspectAsset(store, { ...legacy, availability: "missing" }),
+      ).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+      const audio = join(parent, "inspection.wav");
+      await runMediaProcess(join(binaries, "ffmpeg"), [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=220:duration=0.5",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        audio,
+      ]);
+      const audioHandle = await open(audio, "r");
+      try {
+        const importedAudio = await new AssetService(join(binaries, "ffprobe")).importCopy(
+          store,
+          audioHandle,
+          "inspection.wav",
+          randomUUID(),
+        );
+        if (importedAudio.kind !== "created") throw new Error("expected new audio asset");
+        expect(importedAudio.asset.metadata).toMatchObject({
+          audioCodec: "pcm_s16le",
+          sampleRate: 48000,
+          channels: 2,
+        });
+        expect(await media.inspectAsset(store, importedAudio.asset)).toMatchObject({
+          mediaType: "audio",
+          durationMs: 500,
+          audioCodec: "pcm_s16le",
+          sampleRate: 48000,
+          channels: 2,
+        });
+      } finally {
+        await audioHandle.close();
+      }
+    } finally {
+      await handle.close();
+    }
+  });
 
   it("探测真实短 MP4 的分辨率和时长", async () => {
     const video = join(parent, "source.mp4");

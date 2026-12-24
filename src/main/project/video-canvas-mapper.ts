@@ -1,1 +1,1 @@
-export { mapVideoCanvas } from "../../../packages/link-studio-core/src/video-canvas-mapper.ts";
+export { mapLegacyCanvas as mapVideoCanvas } from "./canvas-legacy-mapper.ts";

@@ -224,11 +224,26 @@ export class AssetService {
         );
         if (!stream) throw new ProjectError("ASSET_READ_FAILED", "媒体内容与文件类型不匹配");
         const displayAspect = videoDisplayAspect(stream);
+        const audio = probe.streams.find((item) => item.codec_type === "audio");
+        const frameRate = stream.r_frame_rate?.split("/").map(Number);
+        const numerator = frameRate?.[0];
+        const denominator = frameRate?.[1];
+        const fps = numerator && denominator ? numerator / denominator : undefined;
         Object.assign(metadata, {
           durationMs: Math.round(probe.duration * 1000),
           ...(stream.width ? { width: stream.width, height: stream.height } : {}),
           ...(displayAspect && { displayAspect }),
-          ...(stream.sample_rate ? { sampleRate: Number(stream.sample_rate) } : {}),
+          ...(audio?.sample_rate ? { sampleRate: Number(audio.sample_rate) } : {}),
+          ...(stream.codec_name &&
+            (expected.mediaType === "video"
+              ? { videoCodec: stream.codec_name }
+              : { audioCodec: stream.codec_name })),
+          ...(audio?.codec_name && { audioCodec: audio.codec_name }),
+          ...(expected.mediaType === "audio" && { hasAudio: true }),
+          ...(expected.mediaType === "video" && { hasAudio: !!audio }),
+          ...(fps && Number.isFinite(fps) ? { frameRate: fps } : {}),
+          ...(audio?.channels ? { channels: audio.channels } : {}),
+          formatName: probe.formatName,
         });
       }
       options.signal?.throwIfAborted();

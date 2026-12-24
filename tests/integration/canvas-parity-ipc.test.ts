@@ -3,9 +3,20 @@ import { EventEmitter } from "node:events";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportVideoCanvas, prepareVideoCanvasExchange } from "@link-studio/core";
+import { exportLinkStudioCanvas, prepareCanvasImport } from "@link-studio/core";
 import { app, type BrowserWindow, dialog, ipcMain } from "electron";
 import { expect, test, vi } from "vitest";
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 import {
   ProjectChannels,
   type ProjectMethod,
@@ -200,8 +211,8 @@ test.skipIf(process.platform !== "darwin")(
       await verified.handle.close();
       await ok("registerLibrary", { projectHandle, assetId: asset.assetId });
       const { items } = await ok("globalLibrary");
-      const wire = exportVideoCanvas(view.canvas, "交换测试", [asset]);
-      const imported = prepareVideoCanvasExchange(
+      const wire = exportLinkStudioCanvas(view.canvas, "交换测试", [asset]);
+      const imported = prepareCanvasImport(
         JSON.parse(wire.json),
         items.map((item: { asset: typeof asset }) => item.asset),
       );
@@ -230,6 +241,29 @@ test.skipIf(process.platform !== "darwin")(
           })
         ).mimeType,
       ).toContain("audio/");
+      const inspectionGate = deferred<void>();
+      const ipcInternals = ipc as unknown as {
+        canvasMedia: {
+          inspectAsset: (store: unknown, asset: unknown, signal?: AbortSignal) => Promise<unknown>;
+        };
+      };
+      const canvasMedia = ipcInternals.canvasMedia;
+      const originalInspectAsset = canvasMedia.inspectAsset.bind(canvasMedia);
+      canvasMedia.inspectAsset = vi.fn(async (_store, inspectedAsset, signal) => {
+        const aborted = deferred<never>();
+        signal?.addEventListener("abort", () => aborted.reject(signal.reason), { once: true });
+        await Promise.race([inspectionGate.promise, aborted.promise]);
+        return {
+          assetId: (inspectedAsset as typeof asset).assetId,
+          mediaType: (inspectedAsset as typeof asset).mediaType,
+          displayName: (inspectedAsset as typeof asset).displayName,
+          sizeBytes: (inspectedAsset as typeof asset).sizeBytes,
+          formatName: (inspectedAsset as typeof asset).mimeType,
+        };
+      });
+      const inspection = invoke("inspectMedia", { projectHandle, assetId: asset.assetId });
+      await Promise.resolve();
+
       const { asset: image } = await ok("attachImage", {
         projectHandle,
         operationId: randomUUID(),
@@ -241,6 +275,10 @@ test.skipIf(process.platform !== "darwin")(
           ),
         ),
       });
+      inspectionGate.resolve();
+      expect(await inspection).toMatchObject({ ok: true, value: { assetId: asset.assetId } });
+      canvasMedia.inspectAsset = originalInspectAsset;
+
       const thumb = await ok("getAssetPreview", {
         projectHandle,
         assetId: image.assetId,

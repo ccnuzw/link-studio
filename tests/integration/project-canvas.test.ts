@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CanvasOperation } from "../../packages/link-studio-core/src/canvas";
 import type { ProjectState } from "../../packages/link-studio-core/src/project";
+import { mapLegacyCanvas } from "../../src/main/project/canvas-legacy-mapper";
 import { canonicalJson, contentHash } from "../../src/main/project/encoding";
 import { type CommitStage, ProjectStore, type StoreOptions } from "../../src/main/project/store";
-import { mapVideoCanvas } from "../../src/main/project/video-canvas-mapper";
 
 let parent: string;
 const stores: ProjectStore[] = [];
@@ -82,7 +82,7 @@ describe("S2 项目画布", () => {
         },
       ],
     };
-    const mapped = mapVideoCanvas(
+    const mapped = mapLegacyCanvas(
       {
         nodes: [
           {
@@ -302,7 +302,7 @@ describe("S2 项目画布", () => {
 
   it("迁移角色形象名保留空白，只有属性缺失才使用基础形象", async () => {
     const looks = [undefined, "", "   ", "  夜班  "];
-    const mapped = mapVideoCanvas(
+    const mapped = mapLegacyCanvas(
       {
         nodes: looks.map((look, index) => ({
           id: `actor-${index}`,
@@ -371,7 +371,7 @@ describe("S2 项目画布", () => {
         { id: "image-director", source: "image", target: "director" },
       ],
     };
-    const mapped = mapVideoCanvas(upstream, (id, kind) =>
+    const mapped = mapLegacyCanvas(upstream, (id, kind) =>
       id === "upstream-asset" && kind === "image" ? localAssetId : undefined,
     );
     expect(mapped.nodes[1]).toMatchObject({

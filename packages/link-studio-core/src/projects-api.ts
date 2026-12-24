@@ -564,6 +564,10 @@ export const ProjectRequests = {
     },
     { additionalProperties: false },
   ),
+  inspectMedia: Type.Object(
+    { ...assetSession, assetId: Identifier },
+    { additionalProperties: false },
+  ),
   trimAsset: Type.Object(
     {
       ...assetSession,
@@ -715,6 +719,7 @@ export const ProjectChannels = {
   saveAssetCopy: "link-studio:assets:saveCopy",
   exportAssets: "link-studio:assets:exportBatch",
   inspectAsset: "link-studio:assets:inspect",
+  inspectMedia: "link-studio:assets:inspectMedia",
   trimAsset: "link-studio:assets:trim",
   splitAsset: "link-studio:assets:split",
   annotateAsset: "link-studio:assets:annotate",
@@ -762,6 +767,24 @@ export interface LibraryFolder {
   createdAt: string;
   itemCount: number;
 }
+export interface MediaInspection {
+  assetId: string;
+  mediaType: ProjectAsset["mediaType"];
+  displayName: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  displayAspect?: number;
+  videoCodec?: string;
+  audioCodec?: string;
+  hasAudio?: boolean;
+  frameRate?: number;
+  sampleRate?: number;
+  channels?: number;
+  formatName?: string;
+}
+
 export interface ProjectAsset {
   assetId: string;
   displayName: string;
@@ -1014,6 +1037,7 @@ export interface ProjectValues {
         }[];
       };
   inspectAsset: { assetId: string; mimeType: string; revision: number };
+  inspectMedia: MediaInspection;
   trimAsset: { asset: ProjectAsset; revision: number };
   splitAsset: { assets: ProjectAsset[]; revision: number };
   annotateAsset: { asset: ProjectAsset; revision: number };

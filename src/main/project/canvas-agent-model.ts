@@ -8,11 +8,11 @@ import {
   validCustomValue,
 } from "@link-studio/core";
 import { Value } from "@sinclair/typebox/value";
-import { GenerationParameters } from "../../../packages/link-studio-core/src/generation-parameters";
 import {
   canvasParameterKey,
-  exportVideoCanvasParameters,
-} from "../../../packages/link-studio-core/src/video-canvas-parameters";
+  exportLegacyCanvasParameters,
+} from "../../../packages/link-studio-core/src/canvas-legacy-parameters";
+import { GenerationParameters } from "../../../packages/link-studio-core/src/generation-parameters";
 import { ProjectError } from "./errors";
 
 type Mode = (typeof generationModes)[number];
@@ -45,7 +45,7 @@ export function generationDetail(data: CreativeData, settings: SettingsValues["l
   const chosen = data.videoMode ?? data.imageMode;
   const params = {
     ...data.generation?.params?.customParams,
-    ...exportVideoCanvasParameters(data),
+    ...exportLegacyCanvasParameters(data),
     ...(chosen && { op: chosen }),
   };
   return {

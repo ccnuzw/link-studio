@@ -242,6 +242,10 @@ export class ProjectIpc {
       work: Promise<unknown>;
     }
   >();
+  private readonly mediaInspections = new Map<
+    string,
+    Set<{ abort: AbortController; work: Promise<unknown> }>
+  >();
   private readonly previews = new Map<string, PreviewGrant>();
   private readonly filingPages = new Map<number, FilingPage>();
   private closeFilingPage(owner: number) {
@@ -741,8 +745,11 @@ export class ProjectIpc {
     this.canvasAgent.detach(entry.store);
     const media = this.mediaTools.get(handle);
     media?.abort.abort();
+    const inspections = [...(this.mediaInspections.get(handle) ?? [])];
+    for (const inspection of inspections) inspection.abort.abort();
     await Promise.all([
       media?.work.catch(() => undefined),
+      ...inspections.map(({ work }) => work.catch(() => undefined)),
       this.generation.stop(entry.store),
       this.quitting
         ? undefined
@@ -892,6 +899,31 @@ export class ProjectIpc {
     request: ProjectRequest<Method>,
     window: BrowserWindow,
   ) {
+    if (method === "inspectMedia") {
+      const input = request as ProjectRequest<"inspectMedia">;
+      const { projectHandle } = input;
+      this.coordinator.getStore(window.webContents.id, projectHandle);
+      if (this.closing.has(projectHandle) || !this.projectOwners.has(projectHandle))
+        throw new ProjectError("PROJECT_CLOSED", "项目正在关闭");
+      const abort = new AbortController();
+      const work = this.invoke(method, request, window, abort.signal);
+      const inspections = this.mediaInspections.get(projectHandle) ?? new Set();
+      if (!this.mediaInspections.has(projectHandle))
+        this.mediaInspections.set(projectHandle, inspections);
+      const inspection = { abort, work };
+      inspections.add(inspection);
+      try {
+        return await work;
+      } catch (cause) {
+        if (abort.signal.aborted)
+          throw new ProjectError("ASSET_IMPORT_CANCELLED", "媒体探测已取消");
+        throw cause;
+      } finally {
+        inspections.delete(inspection);
+        if (!inspections.size) this.mediaInspections.delete(projectHandle);
+      }
+    }
+
     if (
       method !== "splitAsset" &&
       method !== "trimAsset" &&
@@ -2980,6 +3012,15 @@ export class ProjectIpc {
           url: `link-media://preview/${token}`,
           mimeType: asset.mimeType,
         } as ProjectValues[Method];
+      }
+      case "inspectMedia": {
+        const { projectHandle, assetId } = request as ProjectRequest<"inspectMedia">;
+        const store = this.coordinator.getStore(id, projectHandle);
+        const asset = store.snapshot.assets[assetId];
+        if (!asset || asset.availability === "deleted")
+          throw new ProjectError("ASSET_NOT_FOUND", "素材不可用");
+        const inspection = await this.canvasMedia.inspectAsset(store, asset, mediaSignal);
+        return inspection as ProjectValues[Method];
       }
       case "inspectAsset": {
         const { projectHandle, assetId, timeMs } = request as ProjectRequest<"inspectAsset">;

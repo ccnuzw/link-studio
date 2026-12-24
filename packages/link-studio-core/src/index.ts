@@ -20,6 +20,15 @@ export {
 } from "./canvas-agent.ts";
 export * from "./canvas-exchange.ts";
 export * from "./canvas-layout.ts";
+export { canvasVideoDuration } from "./canvas-legacy-parameters.ts";
+export type { CanvasExportInput, CanvasExportResult } from "./canvas-transfer.ts";
+export {
+  exportLinkStudioCanvas,
+  exportVideoCanvas,
+  isAssetCanvasTransfer,
+  prepareCanvasImport,
+  prepareVideoCanvasExchange,
+} from "./canvas-transfer.ts";
 export * from "./channel-validation.ts";
 export * from "./director.ts";
 export * from "./drama-board.ts";
@@ -39,8 +48,6 @@ export {
   providerPluginSourceLimit,
 } from "./settings-api.ts";
 export * from "./skills-api.ts";
-export * from "./video-canvas-exchange.ts";
-export { canvasVideoDuration } from "./video-canvas-parameters.ts";
 
 export const APP_INFO_CHANNEL = "link-studio:app:get-info";
 export const OPEN_SOURCE_CHANNEL = "link-studio:app:open-source";

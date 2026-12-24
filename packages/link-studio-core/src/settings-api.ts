@@ -6,6 +6,8 @@ import { GenerationInput } from "./generation.ts";
 import { ModelConfig, maximumModelPromptLength, maxMixedReferences } from "./model-config.ts";
 
 const strict = { additionalProperties: false };
+export const AppLocale = Type.Union([Type.Literal("zh-CN"), Type.Literal("en-US")]);
+export type AppLocale = Static<typeof AppLocale>;
 const canvasProviderId = Type.String({
   pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
 });
@@ -19,6 +21,7 @@ const CanvasViewPreferences = Type.Object(
     ]),
     wheelMode: Type.Union([Type.Literal("pan"), Type.Literal("zoom")]),
     theme: Type.Union([Type.Literal("system"), Type.Literal("light"), Type.Literal("dark")]),
+    locale: AppLocale,
     showHints: Type.Boolean(),
     defaultModels: Type.Partial(
       Type.Object(
@@ -39,6 +42,7 @@ export const defaultCanvasView: CanvasViewPreferences = {
   background: "dots",
   wheelMode: "pan",
   theme: "dark",
+  locale: "zh-CN",
   showHints: true,
   defaultModels: {},
 };
@@ -627,6 +631,7 @@ export const settingsRequests = {
       ),
       message: Type.String({ minLength: 1, maxLength: 24000 }),
       runId: Type.Optional(id),
+      replyLocale: Type.Optional(AppLocale),
     },
     strict,
   ),

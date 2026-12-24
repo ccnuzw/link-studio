@@ -916,6 +916,24 @@ export class CanvasAgentService {
       }
       case "undo":
         return this.undo(store, runId);
+      case "inspect-media": {
+        const nodeId = object(input).nodeId;
+        if (typeof nodeId !== "string")
+          throw new ProjectError("AGENT_MEDIA_UNAVAILABLE", "检查媒体节点参数无效");
+        const { canvas, canvasRevision } = await store.readCanvas();
+        this.requireRead(run, canvasRevision, [nodeId]);
+        const node = canvas.nodes.find((entry) => entry.id === nodeId);
+        const asset =
+          node?.type === "creative" && node.data.assetId
+            ? store.snapshot.assets[node.data.assetId]
+            : undefined;
+        const signal = this.sessions.get(store)?.signal;
+        if (!this.media || !signal || asset?.availability !== "ready")
+          throw new ProjectError("AGENT_MEDIA_UNAVAILABLE", "当前节点没有可用素材");
+        const result = await this.media.inspectAsset(store, asset, signal);
+        this.assertOpen(store);
+        return result;
+      }
       case "inspect": {
         const media = args.media;
         const { nodeId, timeMs = 0, count = 6 } = object(input);

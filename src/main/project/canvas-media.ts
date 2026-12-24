@@ -12,7 +12,8 @@ import {
   validGridLines,
 } from "../../../packages/link-studio-core/src/grid-split.ts";
 import { imageDisplaySize } from "../../../packages/link-studio-core/src/image-display-size.ts";
-import { probeMedia } from "../../../packages/media-runtime/src/probe.ts";
+import type { MediaInspection } from "../../../packages/link-studio-core/src/projects-api.ts";
+import { probeMedia, videoDisplayAspect } from "../../../packages/media-runtime/src/probe.ts";
 import { runMediaProcess } from "../../../packages/media-runtime/src/process.ts";
 import type { AssetFiles, AssetRecord, MediaLocation } from "./asset-files.ts";
 import type { AssetService } from "./assets.ts";
@@ -85,6 +86,7 @@ export class CanvasMedia {
   private posterSlot = 0;
   private readonly posterCache = new Map<string, string>();
   private readonly pendingPosters = new Map<string, Promise<string>>();
+  private readonly inspectionCache = new Map<string, MediaInspection>();
 
   poster(
     store: Pick<ProjectStore, "directory" | "projectId">,
@@ -171,6 +173,108 @@ export class CanvasMedia {
     );
     return task;
   }
+  async inspectAsset(store: ProjectStore, asset: AssetRecord, signal?: AbortSignal) {
+    if (asset.availability !== "ready") throw new ProjectError("ASSET_NOT_FOUND", "素材文件不可用");
+    const cached = this.inspectionCache.get(asset.sha256);
+    if (cached) return { ...cached, assetId: asset.assetId, displayName: asset.displayName };
+    const metadata = asset.metadata;
+    const base = {
+      assetId: asset.assetId,
+      mediaType: asset.mediaType,
+      displayName: asset.displayName,
+      sizeBytes: asset.sizeBytes,
+      ...(typeof metadata.width === "number" && { width: metadata.width }),
+      ...(typeof metadata.height === "number" && { height: metadata.height }),
+      ...(typeof metadata.durationMs === "number" && { durationMs: metadata.durationMs }),
+      ...(typeof metadata.displayAspect === "number"
+        ? { displayAspect: metadata.displayAspect }
+        : typeof metadata.width === "number" &&
+            typeof metadata.height === "number" &&
+            metadata.height > 0
+          ? { displayAspect: metadata.width / metadata.height }
+          : {}),
+      ...(typeof metadata.videoCodec === "string" && { videoCodec: metadata.videoCodec }),
+      ...(typeof metadata.audioCodec === "string" && { audioCodec: metadata.audioCodec }),
+      ...(typeof metadata.hasAudio === "boolean" && { hasAudio: metadata.hasAudio }),
+      ...(typeof metadata.frameRate === "number" && { frameRate: metadata.frameRate }),
+      ...(typeof metadata.sampleRate === "number" && { sampleRate: metadata.sampleRate }),
+      ...(typeof metadata.channels === "number" && { channels: metadata.channels }),
+      formatName: typeof metadata.formatName === "string" ? metadata.formatName : asset.mimeType,
+    };
+    const needsProbe =
+      asset.mediaType === "video"
+        ? !("videoCodec" in base) ||
+          base.durationMs === undefined ||
+          base.width === undefined ||
+          base.height === undefined ||
+          base.frameRate === undefined ||
+          (base.hasAudio !== false &&
+            (!("audioCodec" in base) ||
+              base.sampleRate === undefined ||
+              base.channels === undefined))
+        : asset.mediaType === "audio" &&
+          (!("audioCodec" in base) ||
+            base.durationMs === undefined ||
+            base.sampleRate === undefined ||
+            base.channels === undefined);
+    if (!needsProbe) return base;
+    const directory = await mkdtemp(join(tmpdir(), "link-media-inspect-"));
+    try {
+      const path = join(directory, "asset");
+      await this.files.materialize(store, asset, path, signal);
+      const ffprobe = join(
+        dirname(this.ffmpeg),
+        process.platform === "win32" ? "ffprobe.exe" : "ffprobe",
+      );
+      const probe = await probeMedia(ffprobe, path, {
+        inputFormat:
+          asset.mimeType === "video/webm"
+            ? "matroska"
+            : asset.mediaType === "video"
+              ? "mov"
+              : asset.mimeType === "audio/ogg"
+                ? "ogg"
+                : asset.mimeType === "audio/mpeg"
+                  ? "mp3"
+                  : asset.mimeType === "audio/wav"
+                    ? "wav"
+                    : "mov",
+        signal,
+      });
+      const video = probe.streams.find((stream) => stream.codec_type === "video");
+      const audio = probe.streams.find((stream) => stream.codec_type === "audio");
+      const displayAspect = video && videoDisplayAspect(video);
+      const rate = video?.r_frame_rate?.split("/").map(Number);
+      const numerator = rate?.[0];
+      const denominator = rate?.[1];
+      const fps = numerator && denominator ? numerator / denominator : undefined;
+      const result = {
+        ...base,
+        ...(video?.width && { width: video.width, height: video.height }),
+        ...(displayAspect && { displayAspect }),
+        ...(probe.duration > 0 && { durationMs: Math.round(probe.duration * 1000) }),
+        ...(video?.codec_name && { videoCodec: video.codec_name }),
+        ...(audio?.codec_name && { audioCodec: audio.codec_name }),
+        hasAudio: !!audio,
+        ...(fps && Number.isFinite(fps) && { frameRate: fps }),
+        ...(audio?.sample_rate && { sampleRate: Number(audio.sample_rate) }),
+        ...(audio?.channels && { channels: audio.channels }),
+        formatName: probe.formatName,
+      };
+      if (this.inspectionCache.size >= 128) {
+        const oldest = this.inspectionCache.keys().next().value;
+        if (oldest !== undefined) this.inspectionCache.delete(oldest);
+      }
+      this.inspectionCache.set(asset.sha256, result);
+      return result;
+    } catch (cause) {
+      if (cause instanceof ProjectError) throw cause;
+      throw new ProjectError("ASSET_READ_FAILED", "媒体内容无法探测", { cause });
+    } finally {
+      await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
   constructor(
     private readonly files: AssetFiles,
     private readonly assets: AssetService,
