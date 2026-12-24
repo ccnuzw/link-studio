@@ -1,7 +1,7 @@
 /**
  * SunoAPI 歌词生成插件（内置，契约 v1）。
  *
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/sunoapi/1.1.0，按 video-canvas 协议插件契约 v1 重写。
+ * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/sunoapi/1.1.0，按 Link Studio Provider Plugin 契约 v1 重写。
  *
  * 对接 Suno-API 项目（https://github.com/Suno-API/Suno-API，非官方）以及兼容它 /suno 路径的网关（如 New API）：
  *   - text（歌词）：POST /suno/submit/LYRICS 提交，POST /suno/fetch（body {ids:[task_id]}）轮询，异步出歌词文本。

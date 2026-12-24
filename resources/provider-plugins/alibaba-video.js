@@ -1,6 +1,6 @@
 /**
  * 阿里云百炼（DashScope）视频插件（内置，契约 v1）：万相视频（文生 / 图生 / 首尾帧 / 数字人）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/alibaba/1.4.2，按 video-canvas 协议插件契约 v1 重写。
+ * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/alibaba/1.4.2，按 Link Studio Provider Plugin 契约 v1 重写。
  *
  * 渠道 base_url：国内站 https://dashscope.aliyuncs.com ，国际站 https://dashscope-intl.aliyuncs.com 。
  * 鉴权：Authorization: Bearer <百炼 API Key>，由宿主按渠道 Key 注入（渠道 Key 直接填 sk- 开头的百炼 Key）。

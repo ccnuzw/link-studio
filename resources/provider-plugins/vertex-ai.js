@@ -1,7 +1,7 @@
 /**
  * Google Veo 视频插件，Vertex AI 版（内置，契约 v1）。
  *
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/vertex-ai/1.0.2，按 video-canvas 协议插件契约 v1 重写。
+ * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/vertex-ai/1.0.2，按 Link Studio Provider Plugin 契约 v1 重写。
  *
  * 真实上游接口（Vertex AI，长任务 Operation 模式）：
  *   - 换 token：POST https://oauth2.googleapis.com/token（grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer，

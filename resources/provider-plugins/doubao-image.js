@@ -1,6 +1,6 @@
 /**
  * 火山引擎豆包 · 图片（方舟 Ark Seedream）插件（内置，契约 v1）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/doubao/1.3.0，按 video-canvas 协议插件契约 v1 重写。
+ * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/doubao/1.3.0，按 Link Studio Provider Plugin 契约 v1 重写。
  *
  * 直连方舟的公开 HTTP 接口（渠道 base_url 填 https://ark.cn-beijing.volces.com，路径带 /api/v3）：
  *   POST /api/v3/images/generations，同步出图（data[].url；组图时 data 里可有多张，失败的成员只带 error）。

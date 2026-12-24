@@ -1,7 +1,7 @@
 /**
  * 音潮 Incho 音乐生成插件（内置，契约 v1）。
  *
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/incho/1.0.2，按 video-canvas 协议插件契约 v1 重写。
+ * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/incho/1.0.2，按 Link Studio Provider Plugin 契约 v1 重写。
  *
  * 对接 Incho 开放平台（文档 https://platform.yinchaoyongxian.com/docs ），只做“提示词生成歌曲”：
  *   - audio：POST /api/v1/song/generate 提交（task_type 固定 normal），GET /api/v1/task/query?task_id=<id> 轮询，异步出歌。

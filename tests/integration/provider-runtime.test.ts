@@ -346,7 +346,9 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
       const path = `resources/provider-plugins/${name}.js`;
       const original = provenance.sha256[path];
       expect(original).toMatch(/^[a-f0-9]{64}$/);
-      expect(sourceHash(source)).toBe(original);
+      const expected = provenance.localPatches?.[path]?.sha256 ?? original;
+      expect(expected).toMatch(/^[a-f0-9]{64}$/);
+      expect(sourceHash(source)).toBe(expected);
       const plugin = await inspectPlugin(runner, source);
       expect(plugin.key).toBe(name);
       expect(plugin.hooks).toContain("buildSubmitRequest");

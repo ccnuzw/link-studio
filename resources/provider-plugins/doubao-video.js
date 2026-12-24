@@ -1,6 +1,6 @@
 /**
  * 火山引擎豆包 · 视频（方舟 Ark Seedance）插件（内置，契约 v1）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/doubao/1.3.0，按 video-canvas 协议插件契约 v1 重写。
+ * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/doubao/1.3.0，按 Link Studio Provider Plugin 契约 v1 重写。
  *
  * 直连方舟的公开 HTTP 接口（渠道 base_url 填 https://ark.cn-beijing.volces.com，路径带 /api/v3）：
  *   POST /api/v3/contents/generations/tasks 提交（返回 {id}），GET /api/v3/contents/generations/tasks/{id} 轮询，异步出片；

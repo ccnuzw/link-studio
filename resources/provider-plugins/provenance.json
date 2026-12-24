@@ -28,5 +28,66 @@
     "resources/provider-plugins/xai.js": "a5d7d1ad88fd6e49329f458331b4d61ad9870a03e5528085432114699817c9a3",
     "resources/provider-plugins/UPSTREAM-LICENSE": "8bb70702420ee56a5842b67f89aab6df1275a5fb9f68537c682c9c70f9a3d3cf"
   },
-  "localPatches": {}
+  "localPatches": {
+    "resources/provider-plugins/alibaba-image.js": {
+      "sha256": "d52b030e55759b07d4429dea32b6aefeafe4d56c225fb38608135b07b2bdc7bb",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/alibaba-video.js": {
+      "sha256": "4dc1542cb6cfcbe8a4bbd603e4dd2479999721e13f87e670fce70068a2fb764f",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/doubao-image.js": {
+      "sha256": "74894ad4694274dfd3db517b02fafdff94f9f4c746816df0e50fce7b1908c7ae",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/doubao-video.js": {
+      "sha256": "f5201dc17e7e07a65c77ec3e815e99ce01f890bc44b58bf7ee74d01bf8880a62",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/google.js": {
+      "sha256": "cf53d32a7fbd16f49eeafb84f9dc3af84bc5c7cded4334657d779f797679a8fb",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/hailuo.js": {
+      "sha256": "f6e6897b409bb432f58845ce1721105b946fbacc83cbbfdc70b63dbd13c6784c",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/incho.js": {
+      "sha256": "4543e197b8b4e34e072651b3686f27e47ea27aa4fc49fac1f01faea6545480b2",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/jimeng.js": {
+      "sha256": "80fa775ac6108211628a8ff5c1c609965feeabc53b401bcc0fddb24cf941b8bd",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/kling.js": {
+      "sha256": "40e46c5706d078b4d07d2a8f3d5a20bdfc5754de754b90109e41f299b690c0ab",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/sora.js": {
+      "sha256": "1433fdde73ea04b600f46e6b288e98f9ac5e78b20525d55e9a1c90b6f1209ea1",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/sunoapi-lyrics.js": {
+      "sha256": "07d3908aab817c2dc377922878ea51709e4cc2ca6126cabbb4d6cdb69690b704",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/sunoapi-music.js": {
+      "sha256": "48106cb3bc23cb50869177dce2e6db805dc25fdb08191e6d0ff3322a8aeafbf4",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/vertex-ai.js": {
+      "sha256": "b92cb525ac04c9d51df8f97c163fbc294f0e75be370fa2b381ca7dd248222b6f",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/vidu.js": {
+      "sha256": "e6a4fafea8c08c8b3175b9d45f25485a161f00fb32a70bb59cddb7d6c662c5c2",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/xai.js": {
+      "sha256": "f13b8e22265325386f016d2c5e8f44c87773c1a8ff2ca7480aadd072061c22b5",
+      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    }
+  }
 }

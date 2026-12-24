@@ -1,6 +1,6 @@
 /**
  * 快手可灵（Kling）视频插件（内置，契约 v1）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/kling/1.1.0，按 video-canvas 协议插件契约 v1 重写。
+ * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/kling/1.1.0，按 Link Studio Provider Plugin 契约 v1 重写。
  *
  * 对接可灵开放平台的原生 HTTP 接口（渠道 base_url 填 https://api-beijing.klingai.com 或 https://api.klingai.com，不带路径）：
  *   - 无参考图：POST /v1/videos/text2video  文生视频
