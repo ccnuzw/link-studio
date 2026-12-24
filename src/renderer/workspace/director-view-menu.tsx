@@ -1,6 +1,7 @@
 import type { DirectorCamera } from "@link-studio/core";
 import { Camera, Check, ChevronDown, Compass } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 
 export const MENU_ATTR = "data-director-menu";
 
@@ -13,6 +14,7 @@ export function ViewModeSwitch({
   viewedId: string | null;
   select: (id: string | null) => void;
 }) {
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -59,14 +61,19 @@ export function ViewModeSwitch({
   return (
     <div ref={rootRef} className="director-view-menu" {...{ [MENU_ATTR]: "" }}>
       {open && (
-        <div role="menu" onKeyDown={onMenuKey} aria-label="视角" className="director-menu-items">
+        <div
+          role="menu"
+          onKeyDown={onMenuKey}
+          aria-label={t("directorTimeline.viewAngle", locale)}
+          className="director-menu-items"
+        >
           <MenuItem
             icon={<Compass />}
-            label="导演视角"
+            label={t("directorTimeline.directorView", locale)}
             checked={!inCamera}
             onClick={() => choose(null)}
           />
-          {cameras.length === 0 && <p>先添加一台机位</p>}
+          {cameras.length === 0 && <p>{t("directorTimeline.addCameraFirst", locale)}</p>}
           {cameras.map((camera) => (
             <MenuItem
               key={camera.id}
@@ -84,12 +91,14 @@ export function ViewModeSwitch({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="切换视角"
+        title={t("directorTimeline.switchView", locale)}
         onClick={() => setOpen((value) => !value)}
         className="director-menu-trigger"
       >
         {inCamera ? <Camera /> : <Compass />}
-        {inCamera ? `机位视角 · ${viewedName ?? ""}` : "导演视角"}
+        {inCamera
+          ? t("directorTimeline.cameraNamed", locale).replace("{name}", viewedName ?? "")
+          : t("directorTimeline.directorView", locale)}
         <ChevronDown className={open ? "rotated" : ""} />
       </button>
     </div>

@@ -1,4 +1,5 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { t, useLocale } from "../i18n";
 
 export function DramaChoiceContent<Key extends string>({
   title,
@@ -17,6 +18,7 @@ export function DramaChoiceContent<Key extends string>({
   select: (key: Key) => void;
   cancel: () => void;
 }) {
+  const locale = useLocale();
   return (
     <>
       <header>
@@ -44,13 +46,17 @@ export function DramaChoiceContent<Key extends string>({
             onClick={() => select(option.key)}
           >
             <span>{option.label}</span>
-            {option.count !== undefined && <small>{option.count} 个</small>}
+            {option.count !== undefined && (
+              <small>
+                {t("dramaInternal.choice.count", locale).replace("{count}", String(option.count))}
+              </small>
+            )}
           </button>
         ))}
       </section>
       <footer>
         <button type="button" onClick={cancel}>
-          取消
+          {t("dramaInternal.choice.cancel", locale)}
         </button>
       </footer>
     </>

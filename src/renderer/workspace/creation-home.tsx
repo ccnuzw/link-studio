@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import brandIcon from "../../../resources/brand/icon.svg";
 import { ChoiceButton } from "../choice-button";
+import { t, useLocale } from "../i18n";
 import { BackdropDialog } from "./backdrop-dialog";
 import { GlobalAssets } from "./global-assets";
 import { homeAssetRoute, navigateHomeAssets } from "./home-asset-route";
@@ -40,6 +41,7 @@ export function CreationHome({
   remove: (id: string) => Promise<void>;
   settings: () => void;
 }) {
+  const locale = useLocale();
   const [section, setSection] = useState<"recent" | "assets" | CreationMode>(() =>
     homeAssetRoute() ? "assets" : "recent",
   );
@@ -54,7 +56,7 @@ export function CreationHome({
   const [overviewMode, setOverviewMode] = useState<CreationMode>("canvas");
   const overview = section === "recent";
   const mode = overview || section === "assets" ? overviewMode : section;
-  const category = mode === "canvas" ? "画布" : "短剧";
+  const category = mode === "canvas" ? t("home.canvas", locale) : t("home.drama", locale);
   const visibleProjects = overview
     ? recent
     : recent.filter((project) => (project.projectKind ?? "canvas") === section);
@@ -68,15 +70,15 @@ export function CreationHome({
   const exchangeFile = useRef<HTMLInputElement>(null);
   const ModeIcon = mode === "canvas" ? PanelsTopLeft : Clapperboard;
   const start = (
-    <section className="home-create" aria-label="开始创作">
+    <section className="home-create" aria-label={t("home.start", locale)}>
       <div className="home-heading">
-        <h2>开始创作</h2>
+        <h2>{t("home.start", locale)}</h2>
         {overview && (
-          <div className="desk-segments" role="radiogroup" aria-label="创作方式">
+          <div className="desk-segments" role="radiogroup" aria-label={t("home.mode", locale)}>
             {(
               [
-                ["canvas", "画布"],
-                ["drama", "短剧"],
+                ["canvas", t("home.canvas", locale)],
+                ["drama", t("home.drama", locale)],
               ] as const
             ).map(([value, label]) => (
               <ChoiceButton
@@ -103,10 +105,8 @@ export function CreationHome({
           <ModeIcon size={25} />
         </span>
         <span>
-          <strong>{mode === "canvas" ? "新建画布项目" : "新建短剧项目"}</strong>
-          <small>
-            {mode === "canvas" ? "导入素材，自由编排镜头" : "从剧本开始，组织分集与分镜"}
-          </small>
+          <strong>{t(mode === "canvas" ? "home.newCanvas" : "home.newDrama", locale)}</strong>
+          <small>{t(mode === "canvas" ? "home.canvasSummary" : "home.dramaSummary", locale)}</small>
         </span>
         <Plus size={20} />
       </button>
@@ -119,7 +119,7 @@ export function CreationHome({
             onClick={() => exchangeFile.current?.click()}
           >
             <FileUp size={17} aria-hidden="true" />
-            <span>导入为新画布…</span>
+            <span>{t("home.importCanvas", locale)}</span>
           </button>
           <input
             ref={exchangeFile}
@@ -137,13 +137,17 @@ export function CreationHome({
     </section>
   );
   const recentList = (
-    <section className="home-recent" aria-label="最近打开">
-      <h2>{overview && visibleProjects.length ? "继续上次工作" : "最近打开"}</h2>
+    <section className="home-recent" aria-label={t("home.recent", locale)}>
+      <h2>
+        {overview && visibleProjects.length
+          ? t("home.continueWork", locale)
+          : t("home.recent", locale)}
+      </h2>
       {visibleProjects.length === 0 && (
         <p className="home-muted">
           {overview
-            ? "打开或创建本地项目后，可以从这里继续编辑。"
-            : `还没有最近打开的${category}项目。`}
+            ? t("home.emptyOverview", locale)
+            : t("home.emptyKind", locale).replace("{category}", category)}
         </p>
       )}
       {visibleProjects.map((project) => (
@@ -194,13 +198,13 @@ export function CreationHome({
                   void resume(project.recentEntryId, true);
                 }}
               >
-                作为短剧打开
+                {t("home.openAsDrama", locale)}
               </button>
             )}
             <button
               type="button"
-              title={project.activity ? "任务结束后可移除记录" : "从最近列表移除"}
-              aria-label={`移除${project.displayName}最近记录`}
+              title={t(project.activity ? "home.removeBlocked" : "home.removeRecent", locale)}
+              aria-label={t("home.removeLabel", locale).replace("{project}", project.displayName)}
               disabled={busy || !!project.activity}
               onClick={() => void remove(project.recentEntryId)}
             >
@@ -219,13 +223,13 @@ export function CreationHome({
           <img src={brandIcon} width="32" height="32" alt="" />
           <strong>灵可</strong>
         </div>
-        <nav className="home-nav" aria-label="创作导航">
+        <nav className="home-nav" aria-label={t("home.nav", locale)}>
           {(
             [
-              ["recent", "继续创作", Film],
-              ["assets", "资产", FolderOpen],
-              ["canvas", "画布", PanelsTopLeft],
-              ["drama", "短剧", Clapperboard],
+              ["recent", t("home.continue", locale), Film],
+              ["assets", t("home.assets", locale), FolderOpen],
+              ["canvas", t("home.canvas", locale), PanelsTopLeft],
+              ["drama", t("home.drama", locale), Clapperboard],
             ] as const
           ).map(([value, label, Icon]) => (
             <button
@@ -254,11 +258,11 @@ export function CreationHome({
           disabled={busy}
         >
           <FolderOpen size={17} />
-          打开项目
+          {t("home.openProject", locale)}
         </button>
         <button className="home-settings" type="button" onClick={settings}>
           <Settings2 size={17} />
-          应用设置
+          {t("home.appSettings", locale)}
         </button>
       </aside>
       <div className="home-sheet">
@@ -267,7 +271,11 @@ export function CreationHome({
           <GlobalAssets settings={settings} resume={resume} />
         ) : (
           <div className="home-content">
-            <h1>{overview ? "创作工作台" : `${category}项目`}</h1>
+            <h1>
+              {overview
+                ? t("home.workspace", locale)
+                : t("home.projectTitle", locale).replace("{category}", category)}
+            </h1>
             {overview && recent.length ? (
               <>
                 {recentList}
@@ -306,22 +314,24 @@ export function CreationHome({
               void create(mode, name);
             }}
           >
-            <h2 id="create-title">{mode === "canvas" ? "新建画布项目" : "新建短剧项目"}</h2>
-            <label htmlFor="project-name">新项目名称</label>
+            <h2 id="create-title">
+              {t(mode === "canvas" ? "home.newCanvas" : "home.newDrama", locale)}
+            </h2>
+            <label htmlFor="project-name">{t("home.newName", locale)}</label>
             <input
               id="project-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={100}
-              placeholder="未命名项目"
+              placeholder={t("home.unnamed", locale)}
             />
             {error && <p role="alert">{error}</p>}
             <footer>
               <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>
-                取消
+                {t("home.cancel", locale)}
               </button>
               <button className="desk-primary" type="submit" disabled={busy}>
-                选择保存位置…
+                {t("home.chooseLocation", locale)}
               </button>
             </footer>
           </form>

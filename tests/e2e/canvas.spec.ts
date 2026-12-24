@@ -16,10 +16,11 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32 } from "node:zlib";
 import {
+  isAssetCanvasTransfer,
   mergeCanvasExchange,
   parseCanvasExchange,
   prepareCanvasExchange,
-  prepareVideoCanvasExchange,
+  prepareCanvasImport,
 } from "@link-studio/core";
 import { type ElectronApplication, expect, type Locator, type Page, test } from "@playwright/test";
 import { PerspectiveCamera, Vector3 } from "three";
@@ -82,13 +83,12 @@ async function seedCanvasFixture(
     const inventory = Object.values(store.snapshot.assets).flatMap(({ availability, ...asset }) =>
       availability === "deleted" ? [] : [{ ...asset, availability }],
     );
-    const { document } =
-      input?.format === "video-canvas/canvas"
-        ? prepareVideoCanvasExchange(input, inventory)
-        : prepareCanvasExchange(
-            parseCanvasExchange(input),
-            new Set(inventory.map(({ assetId }) => assetId)),
-          );
+    const { document } = isAssetCanvasTransfer(input)
+      ? prepareCanvasImport(input, inventory)
+      : prepareCanvasExchange(
+          parseCanvasExchange(input),
+          new Set(inventory.map(({ assetId }) => assetId)),
+        );
     const current = await store.readCanvas();
     const operations = canvasDiff(
       current.canvas,
@@ -613,6 +613,7 @@ test("画布通用设置和更多菜单共用主题，旧偏好迁移、重启�
       background: "cross",
       wheelMode: "zoom",
       theme: "dark",
+      locale: "zh-CN",
       showHints: true,
       defaultModels: {},
     });
@@ -678,6 +679,7 @@ test("画布通用设置和更多菜单共用主题，旧偏好迁移、重启�
       background: "dots",
       wheelMode: "pan",
       theme: "dark",
+      locale: "zh-CN",
       showHints: true,
       defaultModels: {},
     });
@@ -1809,7 +1811,7 @@ test("原版画布文件导入后保留主图、手动素材、提示词引用�
       )
       .toBeGreaterThan(0);
     const result = JSON.parse(await readFile(exported, "utf8"));
-    expect(result.format).toBe("video-canvas/canvas");
+    expect(result.format).toBe("link-studio/canvas");
     expect(Object.keys(result.assets)).toHaveLength(2);
     expect(result.canvas.edges).toHaveLength(1);
   } finally {
@@ -4968,6 +4970,11 @@ test("个人资产库跨项目按勾选顺序引入音频与视频，视频封�
       ).toBe(hash);
     await expect(page.getByRole("button", { name: "加入资产库", exact: true })).toHaveCount(0);
     await page.locator(".react-flow__pane").click({ position: { x: 160, y: 180 } });
+    const downloads = join(root, "下载");
+    await mkdir(downloads);
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    }, downloads);
     for (const label of ["外景", "环境"]) {
       await page.locator(".react-flow__node header strong").filter({ hasText: label }).click();
       const strip = page.getByRole("toolbar", { name: `${label} 的功能区` }),
@@ -4989,10 +4996,7 @@ test("个人资产库跨项目按勾选顺序引入音频与视频，视频封�
         await expect(page.locator(".react-flow__node")).toHaveCount(2);
         await expect(page.locator(".react-flow__edge")).toHaveCount(0);
       }
-      const downloaded = join(root, audio ? "下载.wav" : "下载.mp4");
-      await app.evaluate(({ dialog }, path) => {
-        dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
-      }, downloaded);
+      const downloaded = join(downloads, audio ? "环境.wav" : "外景.mp4");
       await strip.getByRole("button", { name: "下载" }).click();
       await expect
         .poll(async () =>
@@ -9264,27 +9268,26 @@ test("从视频输入端上传四张图片，按三列单独放下；重开后�
         .locator(`.react-flow__node[data-id="${node.id}"] header strong`)
         .click({ modifiers: index === 0 ? [] : ["ControlOrMeta"] });
     }
-    const assetCopies = [join(root, "保存一.png"), join(root, "保存二.png")];
-    await application.evaluate(({ dialog }, destinations) => {
-      dialog.showSaveDialog = (async () => ({
-        canceled: false,
-        filePath: destinations.shift(),
-      })) as typeof dialog.showSaveDialog;
-    }, assetCopies);
+    const downloads = join(root, "下载");
+    await mkdir(downloads);
+    await application.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    }, downloads);
     await page
       .getByRole("toolbar", { name: "多选节点操作" })
       .getByRole("button", { name: "下载素材" })
       .click();
     const state = await latestSnapshot(root);
-    for (const [index, node] of selectedImages.entries()) {
+    for (const node of selectedImages) {
       if (node.type !== "creative" || !node.data.assetId) throw new Error("缺少下载来源");
       const asset = state.assets[node.data.assetId];
       if (!asset) throw new Error("素材记录缺失");
       const expected = await readFile(join(root, asset.displayName));
       await expect
         .poll(async () =>
-          (await readFile(assetCopies[index] as string).catch(() => Buffer.alloc(0))).equals(
-            expected,
+          readFile(join(downloads, asset.displayName)).then(
+            (bytes) => bytes.equals(expected),
+            () => false,
           ),
         )
         .toBe(true);

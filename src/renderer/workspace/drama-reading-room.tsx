@@ -1,4 +1,4 @@
-import { type DramaDocument, dramaStyles, requirePresent } from "@link-studio/core";
+import { type AppLocale, type DramaDocument, dramaStyles, requirePresent } from "@link-studio/core";
 import {
   ArrowLeft,
   Check,
@@ -13,24 +13,31 @@ import {
   UserRound,
 } from "lucide-react";
 import { type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
+import { t, useLocale } from "../i18n";
 import { AssistantLauncher } from "./assistant-workspace";
 import { CanvasAccountPill } from "./canvas-account-pill";
 import { CanvasTextMarkdown } from "./canvas-text-markdown";
+import type { AutosaveStatus } from "./drama-autosave";
 import { DramaCommandMenu } from "./drama-command-menu";
 import { EpisodePaper } from "./drama-episode-paper";
 import type { FieldAccess } from "./drama-field-editor";
 import { biographyPassages, cardDisplay, parseCharacters } from "./drama-parse-characters";
 import { DramaProjectTitle } from "./drama-project-title";
+import { localizedPlanningPauseReason } from "./drama-studio-status";
 import { DramaTaskPill, PlanningBar } from "./drama-task-pill";
 import type { Stage } from "./drama-workspace-nav";
 
 type Planning = NonNullable<DramaDocument["planning"]>;
 export type PlanningAction = "resume" | "pause" | "retry-builtin";
 
-function statusText(plan: Planning) {
-  if (plan.phase === "done") return "规划完成";
-  const step = plan.summary ? "分集规划" : "粗读全书";
-  return `${step}${plan.phase === "paused" ? "已暂停" : "中"}`;
+function statusText(plan: Planning, locale: AppLocale) {
+  if (plan.phase === "done") return t("dramaInternal.reading.planDone", locale);
+  const step = plan.summary
+    ? t("dramaInternal.reading.episodePlanning", locale)
+    : t("dramaInternal.reading.readWhole", locale);
+  return plan.phase === "paused"
+    ? t("dramaInternal.reading.planPaused", locale).replace("{step}", step)
+    : t("dramaInternal.reading.planRunning", locale).replace("{step}", step);
 }
 
 function subscribeTheme(change: () => void) {
@@ -61,7 +68,7 @@ export function DramaWorkspaceHeader({
   controls?: {
     access: FieldAccess;
     projectId: string;
-    saveLabel: string;
+    saveStatus: AutosaveStatus;
     breakdown: () => void;
     rewriteScripts?: () => void;
     toggleTheme?: () => void;
@@ -70,15 +77,29 @@ export function DramaWorkspaceHeader({
     tasks: import("./drama-task-pill").TaskControls;
   };
 }) {
+  const locale = useLocale();
   const dark = useSyncExternalStore(
     subscribeTheme,
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
-  const themeLabel = dark ? "切换到浅色" : "切换到深色";
+  const themeLabel = dark
+    ? t("dramaInternal.reading.lightTheme", locale)
+    : t("dramaInternal.reading.darkTheme", locale);
   const style =
     dramaStyles.styles.find((item) => item.key === doc.style_key)?.name ?? doc.style_custom;
   const details = [style, doc.ratio, model].filter(Boolean).join(" · ");
-  const saveProblem = controls?.saveLabel === "保存冲突" || controls?.saveLabel === "保存失败";
+  const saveStatus = controls?.saveStatus ?? "saved";
+  const saveProblem = saveStatus === "conflict" || saveStatus === "error";
+  const saveLabel = t(
+    {
+      conflict: "dramaInternal.studio.saveConflict",
+      error: "dramaInternal.studio.saveFailed",
+      saving: "dramaInternal.studio.saving",
+      dirty: "dramaInternal.studio.unsaved",
+      saved: "dramaInternal.studio.saved",
+    }[saveStatus] as Parameters<typeof t>[0],
+    locale,
+  );
   return (
     <header className="drama-workbar">
       <div className="drama-project-name">
@@ -88,12 +109,12 @@ export function DramaWorkspaceHeader({
         <h1 title={doc.title}>
           {controls ? <DramaProjectTitle title={doc.title} access={controls.access} /> : doc.title}
         </h1>
-        {controls && controls.saveLabel !== "已保存" && (
+        {controls && saveStatus !== "saved" && (
           <span
             className="dp-save-indicator"
             role="status"
-            aria-label={controls.saveLabel}
-            title={controls.saveLabel}
+            aria-label={saveLabel}
+            title={saveLabel}
             data-problem={saveProblem}
           >
             {saveProblem ? (
@@ -101,7 +122,7 @@ export function DramaWorkspaceHeader({
             ) : (
               <LoaderCircle className="drama-reading-spinner" size={14} />
             )}
-            <span>{controls.saveLabel}</span>
+            <span>{saveLabel}</span>
           </span>
         )}
         <DramaTaskPill
@@ -118,21 +139,27 @@ export function DramaWorkspaceHeader({
         {controls?.assistant && (
           <AssistantLauncher
             className="drama-assistant-launcher"
-            title={controls.assistant.open ? "收起小灵" : "打开小灵"}
+            title={
+              controls.assistant.open
+                ? t("dramaInternal.reading.closeAssistant", locale)
+                : t("dramaInternal.reading.openAssistant", locale)
+            }
             aria-expanded={controls.assistant.open}
             onClick={controls.assistant.toggle}
           >
-            小灵
+            {t("dramaInternal.reading.assistant", locale)}
           </AssistantLauncher>
         )}
         <button
           type="button"
           onClick={settings}
-          aria-label="项目设置"
-          title={`项目设置${details ? ` · ${details}` : ""}`}
+          aria-label={t("dramaInternal.reading.projectSettings", locale)}
+          title={`${t("dramaInternal.reading.projectSettings", locale)}${details ? ` · ${details}` : ""}`}
         >
           <SlidersHorizontal size={15} />
-          <span className="drama-settings-summary">{details || "项目设置"}</span>
+          <span className="drama-settings-summary">
+            {details || t("dramaInternal.reading.projectSettings", locale)}
+          </span>
         </button>
         {controls && (
           <DramaCommandMenu
@@ -184,9 +211,13 @@ export function DramaReadingRoom({
   act: (action: PlanningAction) => void;
   settings: () => void;
 }) {
+  const locale = useLocale();
   const plan = doc.planning;
   const text = page === "outline" ? doc.outline_md : doc.characters_md;
-  const title = page === "outline" ? "故事大纲" : "人物传记";
+  const title =
+    page === "outline"
+      ? t("dramaInternal.reading.outline", locale)
+      : t("dramaInternal.reading.biographies", locale);
   const active = plan?.summary ? 1 : 0;
   const paused = plan?.phase === "paused";
   const pending = plan?.pending;
@@ -209,21 +240,33 @@ export function DramaReadingRoom({
         <h2>{title}</h2>
         <div className="dp-tools">
           {!!cards.length && (
-            <fieldset data-ui-group className="dp-view-switch" aria-label="人物视图">
+            <fieldset
+              data-ui-group
+              className="dp-view-switch"
+              aria-label={t("dramaInternal.reading.characterView", locale)}
+            >
               {[false, true].map((next) => (
                 <button
                   key={String(next)}
                   type="button"
                   aria-pressed={raw === next}
-                  title={next ? "编辑原文" : "查看人物卡"}
-                  aria-label={next ? "编辑原文" : "查看人物卡"}
+                  title={
+                    next
+                      ? t("dramaInternal.reading.editRaw", locale)
+                      : t("dramaInternal.reading.viewCards", locale)
+                  }
+                  aria-label={
+                    next
+                      ? t("dramaInternal.reading.editRaw", locale)
+                      : t("dramaInternal.reading.viewCards", locale)
+                  }
                   onClick={async () => {
                     if (next === raw) return;
                     try {
                       await registerFlush.current?.();
                       setRaw(next);
                     } catch {
-                      notify("请先处理保存提示");
+                      notify(t("dramaInternal.reading.handleSaveFirst", locale));
                     }
                   }}
                 >
@@ -235,11 +278,17 @@ export function DramaReadingRoom({
         </div>
       </header>
       {plan && plan.phase !== "done" && (
-        <section className="drama-reading-progress" aria-label="小说规划">
-          <h3 role="status">{statusText(plan)}</h3>
+        <section
+          className="drama-reading-progress"
+          aria-label={t("dramaInternal.reading.novelPlanning", locale)}
+        >
+          <h3 role="status">{statusText(plan, locale)}</h3>
           {plan.phase === "running" && <PlanningBar plan={plan} />}
           <ol>
-            {["粗读全书", "分集规划"].map((label, index) => (
+            {[
+              t("dramaInternal.reading.readWhole", locale),
+              t("dramaInternal.reading.episodePlanning", locale),
+            ].map((label, index) => (
               <li key={label} aria-current={active === index ? "step" : undefined}>
                 <span className="drama-step-icon">
                   {index < active ? (
@@ -260,14 +309,19 @@ export function DramaReadingRoom({
                       {" "}
                       ·{" "}
                       {remaining > 0
-                        ? `预计还需约 ${Math.ceil(remaining / 60)} 分钟`
-                        : "已超过历史用时，仍在处理"}
+                        ? t("dramaInternal.reading.remainingMinutes", locale).replace(
+                            "{minutes}",
+                            String(Math.ceil(remaining / 60)),
+                          )
+                        : t("dramaInternal.reading.overHistoricalTime", locale)}
                     </small>
                   )}
                   <p>
                     {index === 0
-                      ? "抽样阅读开篇与后文，整理人物和故事大纲"
-                      : `按批生成分集目录 · 已处理 ${plan.cursor} / ${plan.end} 个原文单元`}
+                      ? t("dramaInternal.reading.readWholeHint", locale)
+                      : t("dramaInternal.reading.episodePlanningHint", locale)
+                          .replace("{cursor}", String(plan.cursor))
+                          .replace("{end}", String(plan.end))}
                   </p>
                 </div>
               </li>
@@ -275,21 +329,23 @@ export function DramaReadingRoom({
           </ol>
           {paused && (
             <p className="drama-pause-reason" role="status">
-              {plan.pause_reason}
+              {localizedPlanningPauseReason(plan.pause_reason, locale)}
             </p>
           )}
           <div className="drama-reading-actions">
             <button type="button" disabled={busy} onClick={() => act(paused ? "resume" : "pause")}>
-              {paused ? "恢复规划" : "暂停规划"}
+              {paused
+                ? t("dramaInternal.reading.resumePlanning", locale)
+                : t("dramaInternal.reading.pausePlanning", locale)}
             </button>
             {paused && plan.pause_code === "context" && (
               <button type="button" onClick={settings}>
-                更换模型
+                {t("dramaInternal.reading.changeModel", locale)}
               </button>
             )}
             {paused && plan.pause_code === "custom_prompt" && (
               <button type="button" disabled={busy} onClick={() => act("retry-builtin")}>
-                改用内置重试
+                {t("dramaInternal.reading.retryBuiltin", locale)}
               </button>
             )}
           </div>

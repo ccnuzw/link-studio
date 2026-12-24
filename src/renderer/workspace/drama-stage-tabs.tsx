@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { t, useLocale } from "../i18n";
 import { type Stage, stages } from "./drama-workspace-nav";
 
 export function DramaStageTabs({
@@ -10,16 +11,24 @@ export function DramaStageTabs({
   hints: Partial<Record<Stage, "run" | "todo">>;
   go: (stage: Stage) => void;
 }) {
+  const locale = useLocale();
+  const labels: Record<Stage, string> = {
+    overview: t("drama.stageOverview", locale),
+    script: t("drama.stageScript", locale),
+    assets: t("drama.stageAssets", locale),
+    studio: t("drama.stageStudio", locale),
+    final: t("drama.stageFinal", locale),
+  };
   return (
-    <div role="tablist" aria-label="制作工序" className="drama-stage-tabs">
+    <div role="tablist" aria-label={t("drama.stageTabs", locale)} className="drama-stage-tabs">
       {(Object.keys(stages) as Stage[]).map((key, index) => (
         <button
           key={key}
           type="button"
           role="tab"
           aria-selected={stage === key}
-          aria-label={stages[key]}
-          title={`${stages[key]}（${index + 1}）`}
+          aria-label={labels[key]}
+          title={`${labels[key]}（${index + 1}）`}
           onClick={() => go(key)}
         >
           {stage === key && (
@@ -28,7 +37,7 @@ export function DramaStageTabs({
               transition={{ type: "spring", stiffness: 500, damping: 38, mass: 0.8 }}
             />
           )}
-          <span>{stages[key]}</span>
+          <span>{labels[key]}</span>
           {hints[key] && <b aria-hidden="true" data-hint={hints[key]} />}
         </button>
       ))}

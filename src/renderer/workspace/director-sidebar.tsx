@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { PROP_PRESETS } from "./director-prop-presets";
 import type { CameraPose, CharacterPose } from "./director-sample";
 import "./director-sidebar.css";
@@ -44,25 +45,37 @@ type SidebarProps = {
   ) => void;
   add: (kind: DirectorAddKind) => void;
 };
-const FIGURE_LABELS = { male: "男性", female: "女性" };
-const PROP_CATEGORIES = [
-  { id: "geometry", label: "几何体" },
-  { id: "object", label: "物体" },
-];
+const PROP_CATEGORIES = ["geometry", "object"] as const;
 const cn = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" ");
-const POSE_LABELS: Record<PoseId, string> = {
-  stand: "站立",
-  walk: "行走",
-  run: "奔跑",
-  sit: "坐",
-  crouch: "蹲",
-  point: "单手指向",
-  armsCrossed: "双手抱胸",
-  wave: "挥手",
-  talk: "对话",
-  raiseHand: "举手",
-  lookBack: "回头",
-  lying: "倒地",
+const POSE_KEYS: Record<PoseId, Parameters<typeof t>[0]> = {
+  stand: "directorAssets.pose.stand",
+  walk: "directorAssets.pose.walk",
+  run: "directorAssets.pose.run",
+  sit: "directorAssets.pose.sit",
+  crouch: "directorAssets.pose.crouch",
+  point: "directorAssets.pose.point",
+  armsCrossed: "directorAssets.pose.armsCrossed",
+  wave: "directorAssets.pose.wave",
+  talk: "directorAssets.pose.talk",
+  raiseHand: "directorAssets.pose.raiseHand",
+  lookBack: "directorAssets.pose.lookBack",
+  lying: "directorAssets.pose.lying",
+};
+const PROP_LABEL_KEYS: Record<PropShape, Parameters<typeof t>[0]> = {
+  box: "directorAssets.prop.box",
+  cylinder: "directorAssets.prop.cylinder",
+  sphere: "directorAssets.prop.sphere",
+  plane: "directorAssets.prop.plane",
+  table: "directorAssets.prop.table",
+  chair: "directorAssets.prop.chair",
+  sofa: "directorAssets.prop.sofa",
+  bed: "directorAssets.prop.bed",
+  cabinet: "directorAssets.prop.cabinet",
+  door: "directorAssets.prop.door",
+  wall: "directorAssets.prop.wall",
+  stairs: "directorAssets.prop.stairs",
+  car: "directorAssets.prop.car",
+  tree: "directorAssets.prop.tree",
 };
 const LENSES = [24, 35, 50, 85, 135].map((mm) => ({
   mm,
@@ -72,6 +85,7 @@ const LENSES = [24, 35, 50, 85, 135].map((mm) => ({
 const FIELD_CLASS = "ds-field";
 
 export function DirectorSidebar(props: SidebarProps) {
+  const locale = useLocale();
   const [tab, setTab] = useState<"layers" | "props">("layers");
   const { selectedId } = props;
 
@@ -82,15 +96,15 @@ export function DirectorSidebar(props: SidebarProps) {
   }
 
   return (
-    <aside className="ds-sidebar" aria-label="属性栏">
+    <aside className="ds-sidebar" aria-label={t("directorAssets.sidebar.title", locale)}>
       <div className="ds-tabs">
         <TabButton active={tab === "layers"} onClick={() => setTab("layers")}>
           <Layers className="ds-icon" />
-          图层
+          {t("directorAssets.sidebar.layers", locale)}
         </TabButton>
         <TabButton active={tab === "props"} onClick={() => setTab("props")}>
           <SlidersHorizontal className="ds-icon" />
-          属性
+          {t("directorAssets.sidebar.properties", locale)}
         </TabButton>
       </div>
       <div className="ds-scroll">
@@ -124,13 +138,20 @@ function AddBar({ scene, add }: SidebarProps) {
     camera: scene.cameras.length,
   };
   const limits = { character: 8, prop: 30, camera: 6 };
+  const locale = useLocale();
   const button = (kind: DirectorAddKind, label: string) => {
     const allowed = counts[kind] < limits[kind];
     return (
       <button
         type="button"
         disabled={!allowed}
-        title={allowed ? undefined : `最多 ${limits[kind]} 个${label}`}
+        title={
+          allowed
+            ? undefined
+            : t("directorAssets.sidebar.limit", locale)
+                .replace("{count}", String(limits[kind]))
+                .replace("{label}", label)
+        }
         onClick={() => add(kind)}
         className="ds-add"
       >
@@ -140,14 +161,15 @@ function AddBar({ scene, add }: SidebarProps) {
   };
   return (
     <div className="ds-addbar">
-      {button("character", "人物")}
-      {button("prop", "道具")}
-      {button("camera", "机位")}
+      {button("character", t("directorAssets.sidebar.character", locale))}
+      {button("prop", t("directorAssets.sidebar.prop", locale))}
+      {button("camera", t("directorAssets.sidebar.camera", locale))}
     </div>
   );
 }
 
 function LayerList({ scene, selectedId, select, updateObject, removeObject }: SidebarProps) {
+  const locale = useLocale();
   const group = (
     title: string,
     icon: ReactNode,
@@ -183,17 +205,28 @@ function LayerList({ scene, selectedId, select, updateObject, removeObject }: Si
           >
             <span className="ds-swatch" style={{ background: swatch(item) }} />
             <span className="ds-name">{item.name}</span>
-            {keys > 0 && <span className="ds-count">{keys} 帧</span>}
+            {keys > 0 && (
+              <span className="ds-count">
+                {t("directorAssets.sidebar.frames", locale).replace("{count}", String(keys))}
+              </span>
+            )}
             <span className="ds-actions">
               {!("fov" in item) && (
                 <RowAction
-                  title={hidden ? "显示" : "隐藏"}
+                  title={
+                    hidden
+                      ? t("directorAssets.sidebar.show", locale)
+                      : t("directorAssets.sidebar.hide", locale)
+                  }
                   onClick={() => updateObject(item.id, { hidden: !hidden })}
                 >
                   {hidden ? <EyeOff className="ds-icon" /> : <Eye className="ds-icon" />}
                 </RowAction>
               )}
-              <RowAction title="删除" onClick={() => removeObject(item.id)}>
+              <RowAction
+                title={t("directorAssets.common.delete", locale)}
+                onClick={() => removeObject(item.id)}
+              >
                 <X className="ds-icon" />
               </RowAction>
             </span>
@@ -204,12 +237,24 @@ function LayerList({ scene, selectedId, select, updateObject, removeObject }: Si
   );
   return (
     <>
-      {group("人物", <Users className="ds-icon" />, scene.characters, (item) =>
-        "color" in item ? item.color : "",
+      {group(
+        t("directorAssets.sidebar.character", locale),
+        <Users className="ds-icon" />,
+        scene.characters,
+        (item) => ("color" in item ? item.color : ""),
       )}
-      {group("道具", <Box className="ds-icon" />, scene.props, () => "var(--muted-foreground)")}
-      {group("机位", <Video className="ds-icon" />, scene.cameras, (item) =>
-        item.id === scene.activeCameraId ? "var(--foreground)" : "var(--muted-foreground)",
+      {group(
+        t("directorAssets.sidebar.prop", locale),
+        <Box className="ds-icon" />,
+        scene.props,
+        () => "var(--muted-foreground)",
+      )}
+      {group(
+        t("directorAssets.sidebar.camera", locale),
+        <Video className="ds-icon" />,
+        scene.cameras,
+        (item) =>
+          item.id === scene.activeCameraId ? "var(--foreground)" : "var(--muted-foreground)",
       )}
     </>
   );
@@ -244,12 +289,13 @@ function Properties({
   selectedId,
   pose,
   pending,
-  t,
+  t: time,
   updateObject,
   commitTransform,
 }: SidebarProps) {
+  const locale = useLocale();
   if (!selectedId) {
-    return <p className="ds-empty">在视口或图层里选中一个对象，这里显示它的参数。</p>;
+    return <p className="ds-empty">{t("directorAssets.sidebar.selectObjectHint", locale)}</p>;
   }
   const character = scene.characters.find((c) => c.id === selectedId);
   const prop = scene.props.find((p) => p.id === selectedId);
@@ -262,15 +308,17 @@ function Properties({
     <p className={cn("ds-hint", pending ? "ds-running" : "ds-dim")}>
       {keys > 0
         ? pending
-          ? `未记录：按 K 把改动写到 ${t.toFixed(2)}s 的关键帧`
-          : `已有 ${keys} 个关键帧：在这里改是临时姿态，按 K 写到 ${t.toFixed(2)}s`
-        : "没有关键帧：这里改的是静态站位"}
+          ? t("directorAssets.sidebar.pendingKeyHint", locale).replace("{time}", time.toFixed(2))
+          : t("directorAssets.sidebar.existingKeysHint", locale)
+              .replace("{count}", String(keys))
+              .replace("{time}", time.toFixed(2))
+        : t("directorAssets.sidebar.noKeysHint", locale)}
     </p>
   );
 
   return (
     <div className="ds-properties">
-      <Row label="名称">
+      <Row label={t("directorAssets.sidebar.name", locale)}>
         <TextField
           key={item.id}
           value={item.name}
@@ -279,33 +327,38 @@ function Properties({
       </Row>
       {character && (
         <>
-          <Row label="模型">
+          <Row label={t("directorAssets.sidebar.model", locale)}>
             <select
               className={FIELD_CLASS}
               value={character.model ?? "male"}
               onChange={(event) => update({ model: event.target.value as FigureModel })}
             >
-              {(Object.keys(FIGURE_LABELS) as FigureModel[]).map((model) => (
+              {(["male", "female"] as FigureModel[]).map((model) => (
                 <option key={model} value={model}>
-                  {FIGURE_LABELS[model]}
+                  {t(
+                    model === "male"
+                      ? "directorAssets.figure.male"
+                      : "directorAssets.figure.female",
+                    locale,
+                  )}
                 </option>
               ))}
             </select>
           </Row>
-          <Row label="姿势">
+          <Row label={t("directorAssets.sidebar.pose", locale)}>
             <select
               className={FIELD_CLASS}
               value={character.pose}
               onChange={(event) => update({ pose: event.target.value as PoseId })}
             >
-              {(Object.keys(POSE_LABELS) as PoseId[]).map((id) => (
+              {(Object.keys(POSE_KEYS) as PoseId[]).map((id) => (
                 <option key={id} value={id}>
-                  {POSE_LABELS[id]}
+                  {t(POSE_KEYS[id], locale)}
                 </option>
               ))}
             </select>
           </Row>
-          <Row label="颜色">
+          <Row label={t("directorAssets.sidebar.color", locale)}>
             <input
               type="color"
               value={character.color}
@@ -314,53 +367,61 @@ function Properties({
             />
           </Row>
           <NumberRow
-            label="位置 X"
+            label={t("directorAssets.sidebar.positionX", locale)}
             unit="m"
             step={0.05}
             value={(pose as CharacterPose).x}
             onCommit={(x) => commitTransform(item.id, { x })}
           />
           <NumberRow
-            label="位置 Z"
+            label={t("directorAssets.sidebar.positionZ", locale)}
             unit="m"
             step={0.05}
             value={(pose as CharacterPose).z}
             onCommit={(z) => commitTransform(item.id, { z })}
           />
           <NumberRow
-            label="朝向"
+            label={t("directorAssets.sidebar.facing", locale)}
             unit="°"
             step={1}
             value={(pose as CharacterPose).yaw}
             onCommit={(yaw) => commitTransform(item.id, { yaw })}
           />
           <NumberRow
-            label="体型"
+            label={t("directorAssets.sidebar.scale", locale)}
             step={0.05}
             min={0.8}
             max={1.2}
             value={character.scale}
             onCommit={(scale) => update({ scale })}
           />
-          <p className="ds-note">姿势在一段镜头内固定，不进时间轴。</p>
+          <p className="ds-note">{t("directorAssets.sidebar.poseNote", locale)}</p>
           {keyHint(character.keys.length)}
         </>
       )}
       {prop && (
         <>
-          <Row label="形状">
+          <Row label={t("directorAssets.sidebar.shape", locale)}>
             <select
               className={FIELD_CLASS}
               value={prop.shape}
               onChange={(event) => update({ shape: event.target.value as PropShape })}
             >
               {PROP_CATEGORIES.map((category) => (
-                <optgroup key={category.id} label={category.label}>
+                <optgroup
+                  key={category}
+                  label={t(
+                    category === "geometry"
+                      ? "directorAssets.assets.geometry"
+                      : "directorAssets.assets.objects",
+                    locale,
+                  )}
+                >
                   {(Object.keys(PROP_PRESETS) as PropShape[])
-                    .filter((shape) => PROP_PRESETS[shape].category === category.id)
+                    .filter((shape) => PROP_PRESETS[shape].category === category)
                     .map((shape) => (
                       <option key={shape} value={shape}>
-                        {PROP_PRESETS[shape].label}
+                        {t(PROP_LABEL_KEYS[shape], locale)}
                       </option>
                     ))}
                 </optgroup>
@@ -368,28 +429,28 @@ function Properties({
             </select>
           </Row>
           <NumberRow
-            label="位置 X"
+            label={t("directorAssets.sidebar.positionX", locale)}
             unit="m"
             step={0.05}
             value={prop.x}
             onCommit={(x) => commitTransform(prop.id, { x })}
           />
           <NumberRow
-            label="位置 Z"
+            label={t("directorAssets.sidebar.positionZ", locale)}
             unit="m"
             step={0.05}
             value={prop.z}
             onCommit={(z) => commitTransform(prop.id, { z })}
           />
           <NumberRow
-            label="旋转"
+            label={t("directorAssets.sidebar.rotation", locale)}
             unit="°"
             step={1}
             value={prop.yaw}
             onCommit={(yaw) => commitTransform(prop.id, { yaw })}
           />
           <NumberRow
-            label="宽"
+            label={t("directorAssets.sidebar.width", locale)}
             unit="m"
             step={0.1}
             min={0.05}
@@ -398,7 +459,7 @@ function Properties({
             onCommit={(w) => commitTransform(prop.id, { w })}
           />
           <NumberRow
-            label="高"
+            label={t("directorAssets.sidebar.height", locale)}
             unit="m"
             step={0.1}
             min={0.05}
@@ -407,7 +468,7 @@ function Properties({
             onCommit={(h) => commitTransform(prop.id, { h })}
           />
           <NumberRow
-            label="深"
+            label={t("directorAssets.sidebar.depth", locale)}
             unit="m"
             step={0.1}
             min={0.02}
@@ -415,12 +476,12 @@ function Properties({
             value={prop.d}
             onCommit={(d) => commitTransform(prop.id, { d })}
           />
-          <p className="ds-note ds-space">道具不打关键帧。物体的正面朝 -z，旋转可以调整朝向。</p>
+          <p className="ds-note ds-space">{t("directorAssets.sidebar.propNote", locale)}</p>
         </>
       )}
       {camera && (
         <>
-          <Row label="画幅">
+          <Row label={t("directorAssets.sidebar.aspect", locale)}>
             <select
               className={FIELD_CLASS}
               value={camera.aspect}
@@ -433,7 +494,7 @@ function Properties({
               ))}
             </select>
           </Row>
-          <Row label="焦距">
+          <Row label={t("directorAssets.sidebar.focalLength", locale)}>
             <select
               className={FIELD_CLASS}
               value=""
@@ -442,21 +503,23 @@ function Properties({
                 if (fov) commitTransform(camera.id, { fov });
               }}
             >
-              <option value="">选择镜头…</option>
+              <option value="">{t("directorAssets.sidebar.chooseLens", locale)}</option>
               {LENSES.map((lens) => (
                 <option key={lens.mm} value={lens.fov}>
-                  {lens.mm}mm（FOV {lens.fov}°）
+                  {t("directorAssets.sidebar.lensOption", locale)
+                    .replace("{mm}", String(lens.mm))
+                    .replace("{fov}", String(lens.fov))}
                 </option>
               ))}
             </select>
           </Row>
-          <Row label="看向">
+          <Row label={t("directorAssets.sidebar.lookAt", locale)}>
             <select
               className={FIELD_CLASS}
               value={camera.lookAt ?? ""}
               onChange={(event) => update({ lookAt: event.target.value || undefined })}
             >
-              <option value="">无</option>
+              <option value="">{t("directorAssets.sidebar.none", locale)}</option>
               {scene.characters.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -465,7 +528,7 @@ function Properties({
             </select>
           </Row>
           <NumberRow
-            label="FOV"
+            label={t("directorAssets.sidebar.fov", locale)}
             unit="°"
             step={1}
             min={10}
@@ -474,14 +537,14 @@ function Properties({
             onCommit={(fov) => commitTransform(camera.id, { fov })}
           />
           <NumberRow
-            label="位置 X"
+            label={t("directorAssets.sidebar.positionX", locale)}
             unit="m"
             step={0.05}
             value={(pose as CameraPose).x}
             onCommit={(x) => commitTransform(camera.id, { x })}
           />
           <NumberRow
-            label="高度"
+            label={t("directorAssets.sidebar.cameraHeight", locale)}
             unit="m"
             step={0.05}
             min={0.1}
@@ -489,21 +552,21 @@ function Properties({
             onCommit={(y) => commitTransform(camera.id, { y })}
           />
           <NumberRow
-            label="位置 Z"
+            label={t("directorAssets.sidebar.positionZ", locale)}
             unit="m"
             step={0.05}
             value={(pose as CameraPose).z}
             onCommit={(z) => commitTransform(camera.id, { z })}
           />
           <NumberRow
-            label="偏航"
+            label={t("directorAssets.sidebar.yaw", locale)}
             unit="°"
             step={1}
             value={(pose as CameraPose).yaw}
             onCommit={(yaw) => commitTransform(camera.id, { yaw })}
           />
           <NumberRow
-            label="俯仰"
+            label={t("directorAssets.sidebar.pitch", locale)}
             unit="°"
             step={1}
             min={-85}

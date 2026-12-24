@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { getLocale, t, useLocale } from "../i18n";
 import { DramaBatchVideo } from "./drama-batch-video";
 import { boardOf, DramaBoardStage } from "./drama-board-stage";
 import { DramaChoiceContent } from "./drama-choice-content";
@@ -43,13 +44,15 @@ export async function boardSourceHash(prompt: string) {
 }
 
 export async function referenceContext(projectHandle: string, prompt: string) {
+  const locale = getLocale();
   const [graph, assets, jobs, sourceHash] = await Promise.all([
     window.desktop.projects.getCanvas({ projectHandle }),
     window.desktop.projects.listAssets({ projectHandle }),
     window.desktop.projects.listJobs({ projectHandle }),
     boardSourceHash(prompt),
   ]);
-  if (!graph.ok || !assets.ok || !jobs.ok) throw Error("读取片段参考素材失败");
+  if (!graph.ok || !assets.ok || !jobs.ok)
+    throw Error(t("dramaInternal.segmentVideo.readReferencesFailed", locale));
   return { graph: graph.value, assets: assets.value.assets, jobs: jobs.value.jobs, sourceHash };
 }
 
@@ -152,6 +155,7 @@ function SegmentWorkspace({
   locked,
   loadingModels,
 }: VideoProps & { format: "seedance" | "generic" | "h3" }) {
+  const locale = useLocale();
   const [context, setContext] = useState<Awaited<ReturnType<typeof referenceContext>>>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -186,7 +190,7 @@ function SegmentWorkspace({
   const [picked, setPicked] = useState<boolean>();
   const adapted = format !== "seedance" && (picked ?? !!adaptation);
   const draft = adapted ? translated : source;
-  const label = format === "h3" ? "H3" : "通用";
+  const label = format === "h3" ? "H3" : t("dramaInternal.segmentVideo.genericFormat", locale);
   const runId = JSON.stringify([projectHandle, segment.id]);
   const errorKey = JSON.stringify([projectHandle, segment.id, format]);
   const adapting = format !== "seedance" && adaptations.running.has(runId);
@@ -220,12 +224,12 @@ function SegmentWorkspace({
   async function currentSegment() {
     const result = await window.desktop.projects.drama({ projectHandle });
     const latest = result.ok && result.value?.segments?.find((item) => item.id === segment.id);
-    if (!latest) throw Error("读取片段失败");
+    if (!latest) throw Error(t("dramaInternal.segmentVideo.readSegmentFailed", locale));
     return latest;
   }
   async function requestRewrite(latest: Segment) {
-    if (format === "seedance") throw Error("原稿无需转写");
-    if (!latest.prompt.trim()) throw Error("原稿是空的，先写好原稿再转写");
+    if (format === "seedance") throw Error(t("dramaInternal.segmentVideo.noRewriteNeeded", locale));
+    if (!latest.prompt.trim()) throw Error(t("dramaInternal.segmentVideo.emptySource", locale));
     const result = await window.desktop.projects.drama({
       projectHandle,
       adaptSegment: {
@@ -236,9 +240,11 @@ function SegmentWorkspace({
         format,
       },
     });
-    if (!result.ok) throw Error(result.error.message || "转写失败，请稍后重试");
+    if (!result.ok)
+      throw Error(result.error.message || t("dramaInternal.segmentVideo.rewriteFailed", locale));
     const saved = result.value?.segments?.find((item) => item.id === latest.id);
-    if (!saved?.adaptations?.[format]) throw Error("读取转写稿失败");
+    if (!saved?.adaptations?.[format])
+      throw Error(t("dramaInternal.segmentVideo.readRewriteFailed", locale));
     await reload();
     return saved;
   }
@@ -248,7 +254,12 @@ function SegmentWorkspace({
     try {
       return await requestRewrite(latest);
     } catch (problem) {
-      adaptations.fail(key, problem instanceof Error ? problem.message : "转写失败，请稍后重试");
+      adaptations.fail(
+        key,
+        problem instanceof Error
+          ? problem.message
+          : t("dramaInternal.segmentVideo.rewriteFailed", locale),
+      );
       throw problem;
     }
   }
@@ -257,7 +268,7 @@ function SegmentWorkspace({
       await draft.flush();
       setPicked(next);
     } catch {
-      setError("提示词尚未保存");
+      setError(t("dramaInternal.segmentVideo.promptUnsaved", locale));
     }
   }
   async function adapt() {
@@ -273,7 +284,9 @@ function SegmentWorkspace({
     } catch (problem) {
       adaptations.fail(
         errorKey,
-        problem instanceof Error ? problem.message : "转写失败，请稍后重试",
+        problem instanceof Error
+          ? problem.message
+          : t("dramaInternal.segmentVideo.rewriteFailed", locale),
       );
     } finally {
       adaptations.finish(runId);
@@ -290,7 +303,7 @@ function SegmentWorkspace({
       const result = await referenceContext(projectHandle, segment.prompt).catch(() => undefined);
       if (!live) return;
       if (!result) {
-        setError("读取片段参考素材失败");
+        setError(t("dramaInternal.segmentVideo.readReferencesFailed", locale));
         return;
       }
       setContext(result);
@@ -303,7 +316,16 @@ function SegmentWorkspace({
       live = false;
       window.clearTimeout(timer);
     };
-  }, [nodeId, projectHandle, refresh, reload, segment.prompt, canvasVisible, canvasRevision]);
+  }, [
+    nodeId,
+    projectHandle,
+    refresh,
+    reload,
+    segment.prompt,
+    canvasVisible,
+    canvasRevision,
+    locale,
+  ]);
   const planFor = (
     current: Awaited<ReturnType<typeof referenceContext>>,
     prompt: string,
@@ -351,39 +373,42 @@ function SegmentWorkspace({
   const boardNode = context && boardOf(context, segment.id);
   const boardJob =
     boardNode && context?.jobs.find((job) => job.nodeId === boardNode.id && job.kind === "image");
+  // These values are CSS state selectors; keep them stable while localizing their labels below.
   const boardMark =
     boardJob && !jobIsTerminal(boardJob.status)
-      ? "生成中"
+      ? "generating"
       : boardJob?.status === "failed"
-        ? "失败"
+        ? "failed"
         : boardNode?.data.assetId
           ? dramaBoardMeta(boardNode.data)?.sourceHash === context?.sourceHash
-            ? "已就绪"
-            : "已过期"
-          : "待生成";
+            ? "ready"
+            : "stale"
+          : "pending";
+  const boardMarkLabel = t(`dramaInternal.segmentVideo.${boardMark}`, locale);
   const videoMark = running
-    ? "生成中"
+    ? "generating"
     : playable
-      ? "已就绪"
+      ? "ready"
       : jobs[0]?.status === "failed"
-        ? "失败"
-        : "待生成";
+        ? "failed"
+        : "pending";
+  const videoMarkLabel = t(`dramaInternal.segmentVideo.${videoMark}`, locale);
   const reason = running
-    ? "这个片段正在生成"
+    ? t("dramaInternal.segmentVideo.segmentGenerating", locale)
     : adapted && adapting
-      ? "正在转写"
+      ? t("dramaInternal.segmentVideo.rewriting", locale)
       : adapted && !adaptation
-        ? `先把原稿转写为 ${label}`
+        ? t("dramaInternal.segmentVideo.rewriteFirst", locale).replace("{format}", label)
         : busy
-          ? "正在提交"
+          ? t("dramaInternal.segmentVideo.submitting", locale)
           : loadingModels
-            ? "正在加载模型清单"
+            ? t("dramaInternal.segmentVideo.loadingModels", locale)
             : !model
-              ? "没有可用的视频模型（需要支持参考图）"
+              ? t("dramaInternal.segmentVideo.noVideoModelReferences", locale)
               : !locked
-                ? "媒体任务只允许已锁定的集"
+                ? t("dramaInternal.segmentVideo.lockedOnly", locale)
                 : !preview
-                  ? error || "正在读取片段参考素材"
+                  ? error || t("dramaInternal.segmentVideo.readingReferences", locale)
                   : preview.errors[0];
   const params = preview && configuredGenerationInput(model?.config, preview.input);
   const pricing = model?.config?.pricing;
@@ -422,7 +447,10 @@ function SegmentWorkspace({
       if (adapted) {
         let latest = await currentSegment();
         const text = latest.adaptations?.[format];
-        if (!text) throw Error(`先把原稿转写为 ${label}`);
+        if (!text)
+          throw Error(
+            t("dramaInternal.segmentVideo.rewriteFirst", locale).replace("{format}", label),
+          );
         if (text.source_hash !== (await boardSourceHash(latest.prompt))) {
           const choice = await ask({ kind: "stale", edited: !!text.edited });
           if (choice === "cancel") return;
@@ -449,11 +477,11 @@ function SegmentWorkspace({
         return;
       }
       if (!plan || plan.errors.length) {
-        setError(plan?.errors[0] || "还没有片段");
+        setError(plan?.errors[0] || t("dramaInternal.segmentVideo.noSegment", locale));
         return;
       }
       const dead = [
-        ...new Set(plan.refs.filter((ref) => ref.state === "已失效").map((ref) => ref.label)),
+        ...new Set(plan.refs.filter((ref) => ref.stateKey === "invalid").map((ref) => ref.label)),
       ];
       if (dead.length) {
         if ((await ask({ kind: "dead", labels: dead })) !== "keep") return;
@@ -463,7 +491,11 @@ function SegmentWorkspace({
       await reload();
       setRefresh((value) => value + 1);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "生成请求失败");
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : t("dramaInternal.segmentVideo.generateRequestFailed", locale),
+      );
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -474,7 +506,7 @@ function SegmentWorkspace({
     current: Awaited<ReturnType<typeof referenceContext>>,
     plan: ReturnType<typeof dramaVideoInput>,
   ) {
-    if (!model) throw Error("没有可用的视频模型");
+    if (!model) throw Error(t("dramaInternal.segmentVideo.noVideoModel", locale));
     const result = await window.desktop.projects.submitJob({
       projectHandle,
       confirmed: true,
@@ -496,7 +528,8 @@ function SegmentWorkspace({
       projectHandle,
       chooseTake: { taskId, segmentId: segment.id, revision: segment.revision },
     });
-    if (!result.ok) setError(result.error.message ?? "采用片段视频失败");
+    if (!result.ok)
+      setError(result.error.message ?? t("dramaInternal.segmentVideo.chooseVideoFailed", locale));
     await reload();
   }
   const [width = 0, height = 0, extra] = ratio.split(":").map(Number);
@@ -522,7 +555,7 @@ function SegmentWorkspace({
                 window.desktop.projects.listAssets({ projectHandle }),
               ]);
               if (!response.ok || !response.value || !tasks.ok || !assets.ok)
-                throw Error("读取本集片段失败");
+                throw Error(t("dramaInternal.segmentVideo.readEpisodeSegmentsFailed", locale));
               return batchVideoTargets(
                 response.value.segments ?? [],
                 segment.episode_no,
@@ -532,7 +565,8 @@ function SegmentWorkspace({
             }}
             rewrite={async (item) => {
               const id = JSON.stringify([projectHandle, item.id]);
-              if (!adaptations.reserve(id)) throw Error("这个片段正在转写");
+              if (!adaptations.reserve(id))
+                throw Error(t("dramaInternal.segmentVideo.segmentRewriting", locale));
               try {
                 return await rewrite(item);
               } finally {
@@ -540,7 +574,7 @@ function SegmentWorkspace({
               }
             }}
             plan={async (item, prompt) => {
-              if (!options) throw Error("没有可用的视频模型");
+              if (!options) throw Error(t("dramaInternal.segmentVideo.noVideoModel", locale));
               const current = await referenceContext(projectHandle, item.prompt);
               const plan = dramaVideoInput(
                 prompt,
@@ -555,7 +589,7 @@ function SegmentWorkspace({
               );
               if (plan.errors.length) throw Error(plan.errors[0]);
               return {
-                dead: plan.refs.filter((ref) => ref.state === "已失效").map((ref) => ref.label),
+                dead: plan.refs.filter((ref) => ref.stateKey === "invalid").map((ref) => ref.label),
                 submit: () => submitInput(item, current, plan),
               };
             }}
@@ -577,11 +611,22 @@ function SegmentWorkspace({
             >
               {question.kind === "stale" ? (
                 <DramaChoiceContent<Choice>
-                  title="原稿在转写后改过"
-                  description={`当前 ${label} 转写稿是按旧原稿转的${question.edited ? "，并且被你手改过，重新转写会覆盖这些修改" : ""}。`}
+                  title={t("dramaInternal.segmentVideo.staleTitle", locale)}
+                  description={t("dramaInternal.segmentVideo.staleDescription", locale)
+                    .replace("{format}", label)
+                    .replace(
+                      "{edited}",
+                      question.edited ? t("dramaInternal.segmentVideo.editedSuffix", locale) : "",
+                    )}
                   options={[
-                    { key: "adapt", label: "重新转写并生成" },
-                    { key: "keep", label: "仍用当前转写稿生成" },
+                    {
+                      key: "adapt",
+                      label: t("dramaInternal.segmentVideo.rewriteAndGenerate", locale),
+                    },
+                    {
+                      key: "keep",
+                      label: t("dramaInternal.segmentVideo.useCurrentRewrite", locale),
+                    },
                   ]}
                   select={decide}
                   cancel={() => decide("cancel")}
@@ -589,23 +634,35 @@ function SegmentWorkspace({
               ) : (
                 <>
                   <AlertDialog.Title>
-                    {question.kind === "dead" ? "有引用已失效" : "覆盖手改的转写稿？"}
+                    {question.kind === "dead"
+                      ? t("dramaInternal.segmentVideo.deadRefsTitle", locale)
+                      : t("dramaInternal.segmentVideo.overwriteRewriteTitle", locale)}
                   </AlertDialog.Title>
                   <AlertDialog.Description>
                     {question.kind === "dead"
-                      ? `「${question.labels.join("」「")}」对应的资产已被删除，这部分只会按文字提交。要继续生成吗？`
-                      : `这份 ${label} 转写稿被你改过，重新转写会覆盖这些修改。`}
+                      ? t("dramaInternal.segmentVideo.deadRefsDescription", locale).replace(
+                          "{refs}",
+                          question.labels.join(
+                            t("dramaInternal.segmentVideo.refSeparator", locale),
+                          ),
+                        )
+                      : t("dramaInternal.segmentVideo.overwriteRewriteDescription", locale).replace(
+                          "{format}",
+                          label,
+                        )}
                   </AlertDialog.Description>
                   <div>
                     <button type="button" onClick={() => decide("cancel")}>
-                      取消
+                      {t("dramaInternal.common.cancel", locale)}
                     </button>
                     <button
                       type="button"
                       data-primary
                       onClick={() => decide(question.kind === "dead" ? "keep" : "adapt")}
                     >
-                      {question.kind === "dead" ? "继续生成" : "重新转写"}
+                      {question.kind === "dead"
+                        ? t("dramaInternal.segmentVideo.continueGenerate", locale)
+                        : t("dramaInternal.segmentVideo.rewrite", locale)}
                     </button>
                   </div>
                 </>
@@ -638,7 +695,7 @@ function SegmentWorkspace({
         createPortal(
           <section
             className="studio-video-editor"
-            aria-label="片段视频"
+            aria-label={t("dramaInternal.segmentVideo.videoEditor", locale)}
             onKeyDown={(event) => {
               if (
                 (event.metaKey || event.ctrlKey) &&
@@ -661,7 +718,10 @@ function SegmentWorkspace({
             )}
             {format !== "seedance" && (
               <div className="studio-draft-controls">
-                <div role="tablist" aria-label="提示词格式">
+                <div
+                  role="tablist"
+                  aria-label={t("dramaInternal.segmentVideo.promptFormat", locale)}
+                >
                   <button
                     type="button"
                     role="tab"
@@ -669,7 +729,7 @@ function SegmentWorkspace({
                     disabled={busy}
                     onClick={() => void changeTab(false)}
                   >
-                    原稿 · Seedance
+                    {t("dramaInternal.segmentVideo.sourceTab", locale)} · Seedance
                   </button>
                   <button
                     type="button"
@@ -678,16 +738,21 @@ function SegmentWorkspace({
                     disabled={busy}
                     onClick={() => void changeTab(true)}
                   >
-                    转写 · {label}
+                    {t("dramaInternal.segmentVideo.rewriteTab", locale)} · {label}
                     {adapting ? (
                       <Loader2 size={12} className="studio-adapt-spin" />
                     ) : stale ? (
                       <span className="studio-adapt-stale">
                         <i />
-                        已过期
+                        {t("dramaInternal.segmentVideo.stale", locale)}
                       </span>
                     ) : (
-                      adaptation && <i title="最新" aria-hidden="true" />
+                      adaptation && (
+                        <i
+                          title={t("dramaInternal.segmentVideo.latest", locale)}
+                          aria-hidden="true"
+                        />
+                      )
                     )}
                   </button>
                 </div>
@@ -695,7 +760,14 @@ function SegmentWorkspace({
                   type="button"
                   disabled={busy || adapting}
                   title={
-                    adapting ? "正在转写" : adaptation ? `按当前原稿重新转写为 ${label}` : undefined
+                    adapting
+                      ? t("dramaInternal.segmentVideo.rewriting", locale)
+                      : adaptation
+                        ? t("dramaInternal.segmentVideo.rewriteCurrentAs", locale).replace(
+                            "{format}",
+                            label,
+                          )
+                        : undefined
                   }
                   onClick={() => void adapt()}
                 >
@@ -706,7 +778,9 @@ function SegmentWorkspace({
                   ) : (
                     <Languages size={16} />
                   )}{" "}
-                  {adaptation ? "重新转写" : `转写为 ${label}`}
+                  {adaptation
+                    ? t("dramaInternal.segmentVideo.rewrite", locale)
+                    : t("dramaInternal.segmentVideo.rewriteAs", locale).replace("{format}", label)}
                 </button>
               </div>
             )}
@@ -715,16 +789,16 @@ function SegmentWorkspace({
                 <CircleX size={16} aria-hidden />
                 <span>{adaptError}</span>
                 <button type="button" disabled={adapting} onClick={() => void adapt()}>
-                  重试
+                  {t("dramaInternal.common.retry", locale)}
                 </button>
               </div>
             )}
             {adapted && stale && !adapting && (
               <div className="studio-adapt-bar" role="status">
                 <TriangleAlert size={16} aria-hidden />
-                <span>原稿已修改</span>
+                <span>{t("dramaInternal.segmentVideo.sourceModified", locale)}</span>
                 <button type="button" disabled={busy} onClick={() => void adapt()}>
-                  重新转写
+                  {t("dramaInternal.segmentVideo.rewrite", locale)}
                 </button>
               </div>
             )}
@@ -735,10 +809,12 @@ function SegmentWorkspace({
                 ) : (
                   <Languages size={24} />
                 )}
-                {adapting ? `正在转写为 ${label}` : `还没有 ${label} 转写稿`}
+                {adapting
+                  ? t("dramaInternal.segmentVideo.rewritingAs", locale).replace("{format}", label)
+                  : t("dramaInternal.segmentVideo.noRewrite", locale).replace("{format}", label)}
                 {!adapting && (
                   <button type="button" onClick={() => void adapt()}>
-                    转写为 {label}
+                    {t("dramaInternal.segmentVideo.rewriteAs", locale).replace("{format}", label)}
                   </button>
                 )}
               </div>
@@ -778,22 +854,27 @@ function SegmentWorkspace({
         createPortal(
           <>
             {previewHost && (
-              <fieldset data-ui-group className="drama-preview-switch" aria-label="预览">
+              <fieldset
+                data-ui-group
+                className="drama-preview-switch"
+                aria-label={t("dramaInternal.segmentVideo.preview", locale)}
+              >
                 <button
                   type="button"
                   aria-pressed={view === "board"}
                   onClick={() => setView("board")}
                 >
-                  <Grid2X2 size={14} aria-hidden /> 故事板{" "}
-                  <i title={boardMark} data-preview-mark={boardMark} />
+                  <Grid2X2 size={14} aria-hidden />{" "}
+                  {t("dramaInternal.segmentVideo.storyboard", locale)}{" "}
+                  <i title={boardMarkLabel} data-preview-mark={boardMark} />
                 </button>
                 <button
                   type="button"
                   aria-pressed={view === "video"}
                   onClick={() => setView("video")}
                 >
-                  <Film size={14} aria-hidden /> 视频{" "}
-                  <i title={videoMark} data-preview-mark={videoMark} />
+                  <Film size={14} aria-hidden /> {t("dramaInternal.segmentVideo.video", locale)}{" "}
+                  <i title={videoMarkLabel} data-preview-mark={videoMark} />
                 </button>
               </fieldset>
             )}
@@ -814,7 +895,8 @@ function SegmentWorkspace({
                 prepareSegments={async () => {
                   await source.flush();
                   const response = await window.desktop.projects.drama({ projectHandle });
-                  if (!response.ok || !response.value) throw Error("读取已保存分镜失败");
+                  if (!response.ok || !response.value)
+                    throw Error(t("dramaInternal.segmentVideo.readSavedStoryboardFailed", locale));
                   return response.value.segments ?? [];
                 }}
                 read={(prompt = segment.prompt) => referenceContext(projectHandle, prompt)}
@@ -837,11 +919,20 @@ function SegmentWorkspace({
                     style={{ "--video-aspect": aspect } as CSSProperties}
                   >
                     <div className="studio-video-slate">
-                      <strong title={`第 ${segment.seq + 1} 段`}>
+                      <strong
+                        title={t("dramaInternal.segmentVideo.segmentTitle", locale).replace(
+                          "{segment}",
+                          String(segment.seq + 1),
+                        )}
+                      >
                         {String(segment.seq + 1).padStart(2, "0")}
                       </strong>
                       <Clapperboard size={20} aria-hidden="true" />
-                      <span>{running || busy ? "正在生成视频…" : "还没有生成内容"}</span>
+                      <span>
+                        {running || busy
+                          ? t("dramaInternal.segmentVideo.generatingVideo", locale)
+                          : t("dramaInternal.segmentVideo.noGeneratedContent", locale)}
+                      </span>
                     </div>
                   </div>
                 )}

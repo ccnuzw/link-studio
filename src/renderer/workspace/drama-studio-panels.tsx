@@ -1,5 +1,6 @@
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
+import { t, useLocale } from "../i18n";
 import "./drama-studio-panels.css";
 
 const breakpoints = [1024, 1280];
@@ -26,6 +27,7 @@ export function StudioPanels({
   children: ReactNode;
   hidden: boolean;
 }) {
+  const locale = useLocale();
   const count = useSyncExternalStore(subscribe, columnCount);
   const columns = ["library", "preview", "editor"].slice(3 - count);
   const rowsLayout = useDefaultLayout({ id: "drama-studio-rows", panelIds: ["main", "clips"] });
@@ -49,7 +51,7 @@ export function StudioPanels({
                 <Panel id="library" defaultSize={224} minSize={180} maxSize="35%">
                   {library}
                 </Panel>
-                <Separator aria-label="调整资产库宽度" />
+                <Separator aria-label={t("dramaInternal.studioPanels.resizeLibrary", locale)} />
               </>
             )}
             {count >= 2 && (
@@ -57,7 +59,7 @@ export function StudioPanels({
                 <Panel id="preview" minSize={280}>
                   {preview}
                 </Panel>
-                <Separator aria-label="调整编辑区宽度" />
+                <Separator aria-label={t("dramaInternal.studioPanels.resizeEditor", locale)} />
               </>
             )}
             <Panel id="editor" defaultSize={400} minSize={320}>
@@ -65,7 +67,7 @@ export function StudioPanels({
             </Panel>
           </Group>
         </Panel>
-        <Separator aria-label="调整时间线高度" />
+        <Separator aria-label={t("dramaInternal.studioPanels.resizeTimeline", locale)} />
         <Panel id="clips" defaultSize={152} minSize={140} maxSize="60%">
           {children}
         </Panel>

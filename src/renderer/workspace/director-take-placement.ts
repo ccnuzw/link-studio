@@ -16,15 +16,17 @@ export function positionDirectorTakes(
   names: Iterable<string>,
   title: string,
   takes: DirectorTake[],
+  firstFrameLabel: string,
 ) {
   const taken = [...occupied],
     labels = new Set(names);
   return takes.flatMap((take) =>
     take.assets.map((asset) => {
-      const base = `${title}·${take.cameraName}${asset.mediaType === "image" ? "·首帧" : ""}`.slice(
-        0,
-        248,
-      );
+      const base =
+        `${title}·${take.cameraName}${asset.mediaType === "image" ? `·${firstFrameLabel}` : ""}`.slice(
+          0,
+          248,
+        );
       let label = base;
       for (let index = 2; labels.has(label); index++) label = `${base} ${index}`;
       labels.add(label);

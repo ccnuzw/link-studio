@@ -1,5 +1,6 @@
 import type { DirectorCamera, DirectorScene } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
+import { t } from "../i18n";
 import type { CameraPose } from "./director-sample";
 
 type CameraKey = DirectorCamera["keys"][number];
@@ -39,8 +40,12 @@ export type CameraPreset = {
 export const CAMERA_PRESETS: readonly CameraPreset[] = [
   {
     id: "fixed",
-    label: "固定",
-    description: "清空关键帧，机位全程不动",
+    get label() {
+      return t("directorAssets.presets.fixedLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.fixedDescription");
+    },
     unit: "",
     defaultStrength: 0,
     min: 0,
@@ -49,8 +54,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "dollyIn",
-    label: "推近",
-    description: "沿视线向目标前进，距离 = 到目标距离 × 强度",
+    get label() {
+      return t("directorAssets.presets.dollyInLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.dollyInDescription");
+    },
     unit: "%",
     defaultStrength: 40,
     min: 10,
@@ -59,8 +68,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "dollyOut",
-    label: "拉远",
-    description: "沿视线后退，距离 = 到目标距离 × 强度",
+    get label() {
+      return t("directorAssets.presets.dollyOutLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.dollyOutDescription");
+    },
     unit: "%",
     defaultStrength: 40,
     min: 10,
@@ -69,8 +82,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "panLeft",
-    label: "左摇",
-    description: "机位不动，原地向左转",
+    get label() {
+      return t("directorAssets.presets.panLeftLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.panLeftDescription");
+    },
     unit: "°",
     defaultStrength: 30,
     min: 5,
@@ -79,8 +96,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "panRight",
-    label: "右摇",
-    description: "机位不动，原地向右转",
+    get label() {
+      return t("directorAssets.presets.panRightLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.panRightDescription");
+    },
     unit: "°",
     defaultStrength: 30,
     min: 5,
@@ -89,8 +110,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "tiltUp",
-    label: "上摇",
-    description: "机位不动，原地抬头",
+    get label() {
+      return t("directorAssets.presets.tiltUpLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.tiltUpDescription");
+    },
     unit: "°",
     defaultStrength: 15,
     min: 5,
@@ -99,8 +124,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "tiltDown",
-    label: "下摇",
-    description: "机位不动，原地低头",
+    get label() {
+      return t("directorAssets.presets.tiltDownLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.tiltDownDescription");
+    },
     unit: "°",
     defaultStrength: 15,
     min: 5,
@@ -109,8 +138,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "truckLeft",
-    label: "左移",
-    description: "机位向左平移，朝向不变",
+    get label() {
+      return t("directorAssets.presets.truckLeftLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.truckLeftDescription");
+    },
     unit: "m",
     defaultStrength: 2,
     min: 0.5,
@@ -119,8 +152,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "truckRight",
-    label: "右移",
-    description: "机位向右平移，朝向不变",
+    get label() {
+      return t("directorAssets.presets.truckRightLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.truckRightDescription");
+    },
     unit: "m",
     defaultStrength: 2,
     min: 0.5,
@@ -129,8 +166,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "craneUp",
-    label: "升",
-    description: "竖直升高，同时保持看向目标",
+    get label() {
+      return t("directorAssets.presets.craneUpLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.craneUpDescription");
+    },
     unit: "m",
     defaultStrength: 1.5,
     min: 0.5,
@@ -139,8 +180,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "craneDown",
-    label: "降",
-    description: "竖直降低（不低于 0.2 米），保持看向目标",
+    get label() {
+      return t("directorAssets.presets.craneDownLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.craneDownDescription");
+    },
     unit: "m",
     defaultStrength: 1.5,
     min: 0.5,
@@ -149,8 +194,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "orbit",
-    label: "环绕",
-    description: "绕目标水平旋转，每 0.5 秒烘焙一帧",
+    get label() {
+      return t("directorAssets.presets.orbitLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.orbitDescription");
+    },
     unit: "°",
     defaultStrength: 90,
     min: 15,
@@ -159,8 +208,12 @@ export const CAMERA_PRESETS: readonly CameraPreset[] = [
   },
   {
     id: "follow",
-    label: "跟拍",
-    description: "保持起点时与目标人物的相对位置，按人物走位每 0.5 秒烘焙一帧",
+    get label() {
+      return t("directorAssets.presets.followLabel");
+    },
+    get description() {
+      return t("directorAssets.presets.followDescription");
+    },
     unit: "",
     defaultStrength: 0,
     min: 0,
@@ -311,7 +364,7 @@ function presetKeys(
       if (!character) {
         return {
           keys: [key(0, start, "smooth")],
-          warning: "没有可跟随的人物：请在机位属性里设置「看向」",
+          warning: t("directorAssets.presets.followNoTarget"),
         };
       }
       const origin = sampleCharacter(character, 0);
@@ -325,7 +378,7 @@ function presetKeys(
       });
       const warning =
         character.keys.length < 2
-          ? `「${character.name}」还没有走位关键帧，跟拍效果等同固定机位；先给人物打走位关键帧`
+          ? t("directorAssets.presets.followNoMovement").replace("{name}", character.name)
           : undefined;
       return { keys, warning };
     }

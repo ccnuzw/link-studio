@@ -2,6 +2,7 @@ import { Popover } from "@base-ui/react/popover";
 import { dramaStyles } from "@link-studio/core";
 import { Check, ChevronDown, Pencil } from "lucide-react";
 import { type ReactNode, type RefObject, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { DramaNotice } from "./drama-studio-status";
 
 const posters = import.meta.glob<string>("./drama-style-assets/*.webp", {
@@ -35,6 +36,7 @@ export function FieldMenu({
   changed?: (open: boolean) => void;
   children: (close: () => void) => ReactNode;
 }) {
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   function toggle(next: boolean) {
     if (next !== open) changed?.(next);
@@ -46,9 +48,11 @@ export function FieldMenu({
         type="button"
         className="drama-field-trigger"
         aria-label={label}
-        data-unconfirmed={(kind === "source" && value === "请选择") || undefined}
+        data-unconfirmed={
+          (kind === "source" && value === t("dramaInternal.startStyle.choose", locale)) || undefined
+        }
         disabled={locked}
-        title={locked ? "剧本按原分集" : title}
+        title={locked ? t("dramaInternal.startStyle.originalEpisodes", locale) : title}
       >
         {icon}
         <span>{value}</span>
@@ -102,6 +106,7 @@ export function DramaStartStyle({
   onCustom: (value: string) => void;
   onSeconds: (value: string) => void;
 }) {
+  const locale = useLocale();
   const [draft, setDraft] = useState(seconds);
   const [input, setInput] = useState(seconds);
   const valid = (value: string) =>
@@ -112,13 +117,16 @@ export function DramaStartStyle({
   }
   return (
     <div className="drama-start-field">
-      <span>风格</span>
+      <span>{t("dramaInternal.startStyle.style", locale)}</span>
       <div className="drama-start-chips">
         <FieldMenu
           container={container}
-          label="题材"
+          label={t("dramaInternal.startStyle.genre", locale)}
           kind="genre"
-          value={dramaStyles.genres.find((item) => item.key === genre)?.name ?? "题材"}
+          value={
+            dramaStyles.genres.find((item) => item.key === genre)?.name ??
+            t("dramaInternal.startStyle.genre", locale)
+          }
         >
           {(close) => (
             <>
@@ -147,19 +155,20 @@ export function DramaStartStyle({
                   close();
                 }}
               >
-                不指定
+                {t("dramaInternal.startStyle.unspecified", locale)}
               </button>
             </>
           )}
         </FieldMenu>
         <FieldMenu
           container={container}
-          label="画风"
+          label={t("dramaInternal.startStyle.visualStyle", locale)}
           kind="style"
           value={
             styleKey === "custom"
-              ? "自定义画风"
-              : (dramaStyles.styles.find((item) => item.key === styleKey)?.name ?? "画风")
+              ? t("dramaInternal.startStyle.customVisualStyle", locale)
+              : (dramaStyles.styles.find((item) => item.key === styleKey)?.name ??
+                t("dramaInternal.startStyle.visualStyle", locale))
           }
         >
           {() => (
@@ -176,7 +185,10 @@ export function DramaStartStyle({
                     <div className="drama-style-poster">
                       <img
                         src={posters[`./drama-style-assets/${item.key}.webp`]}
-                        alt={`${item.name}风格预览`}
+                        alt={t("dramaInternal.startStyle.previewAlt", locale).replace(
+                          "{name}",
+                          item.name,
+                        )}
                         width={640}
                         height={400}
                         loading="lazy"
@@ -194,14 +206,14 @@ export function DramaStartStyle({
                   <i>
                     <Pencil size={16} />
                   </i>
-                  <span>自定义</span>
+                  <span>{t("dramaInternal.startStyle.custom", locale)}</span>
                 </button>
               </div>
               {styleKey === "custom" && (
                 <textarea
-                  aria-label="自定义画风"
+                  aria-label={t("dramaInternal.startStyle.customVisualStyle", locale)}
                   maxLength={500}
-                  placeholder="描述你想要的画风，如：黏土定格，暖色，微缩景观感"
+                  placeholder={t("dramaInternal.startStyle.customPlaceholder", locale)}
                   value={custom}
                   onChange={(event) => onCustom(event.currentTarget.value)}
                 />
@@ -211,13 +223,21 @@ export function DramaStartStyle({
         </FieldMenu>
         <FieldMenu
           container={container}
-          label="单集时长"
+          label={t("dramaInternal.startStyle.episodeDuration", locale)}
           kind="seconds"
           locked={lockedUnits !== undefined}
           value={
             lockedUnits !== undefined
-              ? `按原分集 · ${lockedUnits} 集`
-              : `${seconds}s/集${script ? "（参考）" : ""}`
+              ? t("dramaInternal.startStyle.lockedDuration", locale).replace(
+                  "{count}",
+                  String(lockedUnits),
+                )
+              : t("dramaInternal.startStyle.durationValue", locale)
+                  .replace("{seconds}", seconds)
+                  .replace(
+                    "{reference}",
+                    script ? t("dramaInternal.startStyle.referenceSuffix", locale) : "",
+                  )
           }
           changed={(open) => {
             if (open) {
@@ -237,16 +257,20 @@ export function DramaStartStyle({
                     key={value}
                     onClick={() => pickSeconds(String(value))}
                   >
-                    {value} 秒 / 集{Number(draft) === value && <Check size={16} />}
+                    {t("dramaInternal.startStyle.secondsPerEpisode", locale).replace(
+                      "{seconds}",
+                      String(value),
+                    )}
+                    {Number(draft) === value && <Check size={16} />}
                   </button>
                 ))}
               </div>
               <label className="drama-custom-seconds">
-                自定义时长　30–180 秒
+                {t("dramaInternal.startStyle.customDuration", locale)}
                 <span>
                   <input
                     type="number"
-                    aria-label="自定义单集时长（秒）"
+                    aria-label={t("dramaInternal.startStyle.customDurationAria", locale)}
                     min={30}
                     max={180}
                     step={1}
@@ -254,11 +278,13 @@ export function DramaStartStyle({
                     value={input}
                     onChange={(event) => pickSeconds(event.currentTarget.value)}
                   />{" "}
-                  秒 / 集
+                  {t("dramaInternal.startStyle.secondsPerEpisodeSuffix", locale)}
                 </span>
               </label>
               {!!input && !valid(input) && (
-                <DramaNotice tone="error">请输入 30–180 的整数</DramaNotice>
+                <DramaNotice tone="error">
+                  {t("dramaInternal.startStyle.durationInvalid", locale)}
+                </DramaNotice>
               )}
             </>
           )}

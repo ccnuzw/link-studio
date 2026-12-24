@@ -3,6 +3,7 @@ import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Vector3 } from "three";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { t, useLocale } from "../i18n";
 import { directorAspectRatio } from "./director-frame-size";
 import { attachFreeCamera } from "./director-free-camera";
 import { fitFrame } from "./director-layout";
@@ -55,6 +56,7 @@ export function DirectorView({
   pending: PendingPoses;
   disabled: boolean;
 }) {
+  const locale = useLocale();
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<ReturnType<typeof createDirectorRenderer>>(null);
   const [failed, setFailed] = useState(false);
@@ -245,13 +247,21 @@ export function DirectorView({
       if (actor.hidden) continue;
       const pose = pending.characters.get(actor.id) ?? sampleCharacter(actor, time);
       if (labels) tag(actor.id, actor.name, pose.x, 1.95 * (actor.scale || 1), pose.z);
-      if (pending.characters.has(actor.id)) tag(actor.id, "未记录 · 按 K", pose.x, 0, pose.z, true);
+      if (pending.characters.has(actor.id))
+        tag(actor.id, t("directorTimeline.unrecordedShort", locale), pose.x, 0, pose.z, true);
     }
     for (const camera of scene.cameras) {
       const pose = pending.cameras.get(camera.id) ?? sampleCamera(camera, time);
       if (labels) tag(camera.id, camera.name, pose.x, pose.y + 0.3, pose.z);
       if (pending.cameras.has(camera.id))
-        tag(camera.id, "未记录 · 按 K", pose.x, pose.y + 0.3, pose.z, true);
+        tag(
+          camera.id,
+          t("directorTimeline.unrecordedShort", locale),
+          pose.x,
+          pose.y + 0.3,
+          pose.z,
+          true,
+        );
     }
     setTags(next);
   }, [
@@ -269,21 +279,26 @@ export function DirectorView({
     disabled,
     labels,
     figureStatus,
+    locale,
   ]);
   const start = useRef<[number, number] | null>(null),
     frame = fitFrame(Math.round(box.width), Math.round(box.height), directorAspectRatio(ratio));
   const hint = cameraView
-    ? "机位视角 · 左键按住拖动调整朝向 · 滚轮上下摇 · Ctrl / Alt + 滚轮变焦 · WASD / 方向键平移机位 · 要摆人物请切回导演视角"
-    : "导演视角 · 左键按住拖动 · 右键按住平移 · 滚轮上下摇 · Ctrl / Alt + 滚轮变焦 · WASD / 方向键平移 · 点选对象后拖动彩色轴";
+    ? t("directorTimeline.cameraGestureHint", locale)
+    : t("directorTimeline.directorGestureHint", locale);
   return (
     <div className="director-primary-view" ref={host}>
       {failed ? (
-        <p role="status">此设备暂时无法开启 3D 预览，场景仍可编辑和保存。</p>
+        <p role="status">{t("directorTimeline.previewUnavailable", locale)}</p>
       ) : (
         <canvas
           ref={canvas}
           role="img"
-          aria-label={cameraView ? "机位预览" : "场景预览"}
+          aria-label={
+            cameraView
+              ? t("directorTimeline.cameraPreview", locale)
+              : t("directorTimeline.scenePreview", locale)
+          }
           aria-describedby="director-scene-gestures"
           data-figure-status={figureStatus}
           tabIndex={0}
@@ -323,9 +338,14 @@ export function DirectorView({
       {cameraView && active && pose && frame.width > 0 && (
         <div className="director-film-frame" data-camera-frame style={frame}>
           <span>
-            {active.name} · {ratio} · FOV {Math.round(pose.fov)}°
+            {t("directorTimeline.cameraFrameInfo", locale)
+              .replace("{name}", active.name)
+              .replace("{ratio}", ratio)
+              .replace("{fov}", String(Math.round(pose.fov)))}
           </span>
-          {pending.cameras.has(active.id) && <span>未记录 · 按 K 记录关键帧</span>}
+          {pending.cameras.has(active.id) && (
+            <span>{t("directorTimeline.unrecordedKeyframe", locale)}</span>
+          )}
         </div>
       )}
       <span id="director-scene-gestures" title={hint}>
@@ -334,14 +354,14 @@ export function DirectorView({
       {figureStatus === "simplified" && (
         <div role="status" className="director-model-warning">
           <TriangleAlert />
-          人物模型加载失败，已用简化形体代替（导出仍可用）
+          {t("directorTimeline.modelFallback", locale)}
           <button type="button" onClick={models.retry}>
-            重试
+            {t("directorTimeline.retry", locale)}
           </button>
         </div>
       )}
       {!scene.characters.length && !scene.cameras.length && !scene.props.length && (
-        <p className="director-empty-stage">添加人物或机位开始摆位</p>
+        <p className="director-empty-stage">{t("directorTimeline.emptyStage", locale)}</p>
       )}
     </div>
   );

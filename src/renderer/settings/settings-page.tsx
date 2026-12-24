@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { CardJump } from "../assistant/info-card";
 import { ChoiceButton } from "../choice-button";
+import { errorMessage, getLocale, t, useLocale } from "../i18n";
 import { SkillsPage } from "../skills/skills-page";
 import { AdapterManager } from "./adapter-manager";
 import { ChannelWorkspace } from "./channel-workspace";
@@ -26,7 +27,7 @@ function subscribeScheme(change: () => void) {
   return () => query.removeEventListener("change", change);
 }
 
-const errors: Record<string, string> = {
+const errors = {
   DRAMA_EPISODE_LOCKED: "本集已拆解，剧本和梗概已锁定。",
   FILING_STORAGE_REQUIRED: "请先在虚拟人像库配置图片对象存储，方舟无法读取本机文件地址。",
   FILING_STORAGE_INVALID: "请检查公网 HTTPS 存储端点、区域、桶名称和公开地址。",
@@ -121,8 +122,148 @@ const errors: Record<string, string> = {
   AGENT_ARGUMENT_INVALID: "消息过长或为空，请调整后重试。",
 };
 
-export function settingsError(code: string) {
-  return errors[code] ?? `操作失败（${code}）。`;
+const englishErrors: Record<keyof typeof errors, string> = {
+  DRAMA_EPISODE_LOCKED: "Assets have been broken down. The script and synopsis are locked.",
+  FILING_STORAGE_REQUIRED:
+    "Set up image storage in the Virtual Portrait Library. Ark cannot read local files.",
+  FILING_STORAGE_INVALID:
+    "Check the public HTTPS storage endpoint, region, bucket name, and public URL.",
+  FILING_STORAGE_KEYS_REQUIRED: "Enter the object storage access key and secret key.",
+  FILING_STORAGE_UPLOAD_FAILED: "Image upload failed. Check the bucket and write permissions.",
+  DRAMA_APPROVAL_INTERRUPTED:
+    "The save was interrupted. Reload the drama before requesting the change again.",
+  CHANNEL_HEADERS_INVALID: "A header name or value is invalid or conflicts with a system header.",
+  CHANNEL_REFERENCED: "Remove the models from this channel first.",
+  CHANNEL_FILING_INVALID: "Enter an asset group ID and use an official Ark or BytePlus endpoint.",
+  CHANNEL_FILING_IN_USE:
+    "Another channel uses the Virtual Portrait Library. Only one can use it at a time.",
+  CHANNEL_FILING_KEYS_INVALID: "Enter both the access key and the secret key for registration.",
+  CHANNEL_FILING_INVALID_MEDIA: "Enter a name and a publicly accessible image URL.",
+  CHANNEL_FILING_FAILED:
+    "Ark registration failed. Check the credentials, project, and asset group.",
+  CHANNEL_FILING_DUPLICATE: "This image is already in the portrait library.",
+  CHANNEL_FILING_RETRY_INVALID:
+    "Only failed registrations with the original image URL can be retried.",
+  CHANNEL_FILING_HUMAN_MISSING: "This person was removed. Select another person.",
+  CHANNEL_FILING_LAST_IMAGE: "This is the person's only image. Use Remove Person instead.",
+  CHANNEL_FILING_IMAGE_IN_USE:
+    "A character card uses this image. Replace or remove it there first.",
+  CHANNEL_FILING_HUMAN_FULL: "Each person can have up to 5 images.",
+  CHANNEL_FILING_HUMAN_LIMIT:
+    "Names must be 1–30 characters. The library can hold up to 200 people.",
+  CHANNEL_NOT_FOUND: "The channel was deleted or does not exist. Reopen Model Settings.",
+  CHANNEL_TARGET_UNAVAILABLE: "The channel is disabled. Enable it before loading models.",
+  MODEL_CAPABILITIES_INVALID:
+    "The protocol or model does not support the selected capabilities or parameters.",
+  MODEL_PRICING_INVALID:
+    "The pricing method or conditions do not match the model. Adjust the pricing.",
+  MODEL_PRICING_PENDING: "Confirm pricing before enabling this draft.",
+  MODEL_ENDPOINT_APPROVAL_REQUIRED:
+    "The Vertex AI credential endpoint changed. Confirm it before saving.",
+  MODEL_AUTH_APPROVAL_REQUIRED:
+    "Credential authorization changed. Open the model editor and authorize the target protocol again.",
+  MODEL_PENDING: "Set the model capabilities and protocol first.",
+  MODEL_DOCUMENT_INVALID: "The model configuration is invalid. Fix and save it first.",
+  MODEL_DOCUMENT_REQUIRED:
+    "This model has a saved draft. Open the editor to update it without overwriting the original.",
+  MODEL_DRAFT_UNAVAILABLE: "Could not read the model configuration draft.",
+  MODEL_TRIAL_INPUT_INVALID:
+    "Check that the prompt, generation mode, references, and parameters match the model's capabilities.",
+  MODEL_TRIAL_BUSY: "This channel has reached its concurrent generation limit.",
+  MODEL_TRIAL_TIMEOUT: "The model trial timed out.",
+  MODEL_TRIAL_DOWNLOAD_FAILED:
+    "Generation completed, but the trial result could not be downloaded.",
+  JOB_OUTPUT_INVALID: "The trial result is empty, invalid, or unsupported by the preview.",
+  PROVIDER_TEST_FAILED: "The model trial failed.",
+  PROVIDER_SECRET_STORE_UNAVAILABLE:
+    "System secure storage is unavailable. Credentials were not saved.",
+  PROVIDER_SECRET_MISSING: "Enter credentials for this service first.",
+  PROVIDER_CHECK_UNSUPPORTED: "This protocol does not support a read-only connection check.",
+  PROVIDER_CHECK_FAILED:
+    "The connection check failed. Check the endpoint, credentials, and permissions.",
+  PROVIDER_CATALOG_AUTH_FAILED:
+    "The service denied access to the model list. Check your credentials and permissions.",
+  PROVIDER_CATALOG_UNSUPPORTED:
+    "This endpoint does not offer a compatible model catalog. Add models manually.",
+  PROVIDER_CATALOG_INVALID: "The model catalog format is not supported. Add models manually.",
+  PROVIDER_CATALOG_TOO_LARGE: "The model catalog exceeds 4 MiB or 2,000 models.",
+  PROVIDER_CATALOG_HTTP_FAILED:
+    "Could not load the model list. Try again later or add models manually.",
+  PROVIDER_CATALOG_NETWORK_FAILED:
+    "Could not reach the model catalog. Check your network and the service endpoint.",
+  PROVIDER_RESPONSE_LIMIT: "The response is too large. Add the models you need manually.",
+  PROVIDER_SHARED_CONNECTION:
+    "Edit the connection and credentials in the provider's main settings.",
+  PROVIDER_SHARED_ADAPTER:
+    "A provider with multiple models can only switch to an adapter of the same type.",
+  PROVIDER_DUPLICATE_MODEL: "This model is already in the provider.",
+  PROVIDER_DISABLED: "The target channel is disabled. Enable it first.",
+  CHANNEL_ACTIVE_JOBS: "Active jobs use this channel. Wait for them to finish before deleting it.",
+  PLUGIN_DISABLED: "This adapter is disabled. Enable it in Adapters.",
+  PLUGIN_ACTIVE_REFERENCES: "Disable the models that use this adapter first.",
+  PLUGIN_REFERENCED: "Models still use this version. It cannot be removed.",
+  PLUGIN_JOB_REFERENCED:
+    "Generation jobs still use this version. Wait for them to finish before removing it.",
+  PLUGIN_BUILTIN_LOCKED: "Built-in adapters cannot be removed.",
+  PLUGIN_BUILTIN_KEY_RESERVED:
+    "A built-in adapter uses this key. Change meta.key before uploading.",
+  PLUGIN_HOOKS_INVALID: "The adapter is missing required hooks or a hook pair is incomplete.",
+  PLUGIN_MANIFEST_INVALID:
+    "The adapter declaration is invalid. Check its capabilities, authentication, and required hooks.",
+  PLUGIN_SOURCE_LIMIT: "The adapter source exceeds 512 KiB.",
+  PLUGIN_VERSION_DUPLICATE: "A version with this source already exists.",
+  PLUGIN_VERSION_LIMIT: "The patch version reached its limit. Increase the major or minor version.",
+  PLUGIN_UPGRADE_INCOMPATIBLE:
+    "The target version has incompatible capabilities, authentication, or a service endpoint.",
+  PROVIDER_ENDPOINT_BLOCKED:
+    "The endpoint is not authorized. Check the protocol, address, and local network permissions.",
+  SETTINGS_REVISION_CONFLICT: "The configuration changed. Reload it before saving.",
+  PLUGIN_APPROVAL_REQUIRED: "Check the endpoint and adapter version before enabling it.",
+  AGENT_MODEL_INCOMPATIBLE:
+    "This operation does not support the model or response format. Check the Agent gateway settings. Legacy local connections support only the built-in OpenAI adapter.",
+  AGENT_TEST_AUTH_FAILED:
+    "The provider rejected the request. Check the credentials and model permissions.",
+  AGENT_TEST_RATE_LIMITED: "The provider limited request rate or usage. Check your account status.",
+  AGENT_TEST_HTTP_FAILED:
+    "The provider returned an error. Check the endpoint, API type, and model name.",
+  AGENT_TEST_NETWORK_FAILED:
+    "Could not reach the provider. Check your network and the service endpoint.",
+  AGENT_TEST_INVALID_STREAM:
+    "The text stream was incomplete. Check that the model supports streaming.",
+  AGENT_TEST_TIMEOUT:
+    "The streaming response timed out. Check your network or the provider status.",
+  AGENT_TEST_BUSY: "A connection check for this model is already running.",
+  PROVIDER_OUTCOME_UNKNOWN: "The request outcome is unknown. Check the provider dashboard.",
+  AGENT_APPROVAL_STALE: "The approval was handled or expired. Check the latest conversation state.",
+  DRAMA_ASSISTANT_CONTEXT_STALE:
+    "The episode, segment, or asset references changed. Select them again before sending.",
+  AGENT_RUN_BUSY:
+    "A conversation is already running. Return to it or wait for it to finish before sending.",
+  AGENT_RUN_STATE_INVALID:
+    "The run state changed. Check the latest conversation state before continuing.",
+  AGENT_OVER_BUDGET:
+    "This exceeds the credit budget for this run. Select fewer items or decline generation.",
+  AGENT_GENERATION_PRICE_UNKNOWN:
+    "The selected model has no price. It cannot be approved within a fixed budget.",
+  AGENT_STATE_UNAVAILABLE: "Could not read the conversation. Refresh it and try again.",
+  AGENT_REQUEST_UNCERTAIN:
+    "Could not confirm the outcome. Check the message or approval status before retrying.",
+  AGENT_REQUEST_TIMEOUT:
+    "The request timed out. Check the latest conversation state before retrying.",
+  AGENT_CANVAS_SAVE_REQUIRED:
+    "The canvas is not saved. Finish editing and resolve save conflicts before continuing.",
+  AGENT_MODEL_BINDING_STALE:
+    "The model configuration changed during this run. Send a new message to start another run.",
+  AGENT_REFERENCE_UNAVAILABLE:
+    "Could not read the reference. Use a public HTTPS URL for plain text or Markdown.",
+  AGENT_REFERENCE_CHANGED:
+    "The link content changed after preview. Preview it again or remove the link.",
+  AGENT_ARGUMENT_INVALID: "The message is empty or too long. Adjust it and try again.",
+};
+
+export function settingsError(code: string, locale = getLocale()) {
+  const localized: Partial<Record<string, string>> = locale === "en-US" ? englishErrors : errors;
+  return errorMessage(code, Object.hasOwn(localized, code) ? localized[code] : undefined, locale);
 }
 
 export function SettingsPage({
@@ -142,6 +283,7 @@ export function SettingsPage({
   diagnostic: ReactNode;
   renderFilingPicker?: RenderFilingPicker;
 }) {
+  const locale = useLocale();
   const [data, setData] = useState<SettingsValues["list"]>({ providers: [], plugins: [] });
   const [error, setError] = useState("");
   const [catalogState, setCatalogState] = useState<"loading" | "error" | "ready">("loading");
@@ -254,7 +396,7 @@ export function SettingsPage({
       ref={trigger}
       type="button"
       className="desk-assistant-trigger"
-      aria-label="设置小灵"
+      aria-label={t("settings.assistant", locale)}
       aria-keyshortcuts="Control+J Meta+J"
       aria-expanded={assistant}
       onClick={toggle}
@@ -267,11 +409,12 @@ export function SettingsPage({
   return (
     <main
       className="model-settings desk-settings"
-      aria-label="应用设置"
+      lang={locale}
+      aria-label={t("settings.apply", locale)}
       data-assistant-open={assistant}
     >
       <div className="settings-page-content">
-        <nav className="desk-settings-nav" aria-label="设置分类">
+        <nav className="desk-settings-nav" aria-label={t("settings.categories", locale)}>
           <button
             type="button"
             className="desk-return"
@@ -283,11 +426,11 @@ export function SettingsPage({
           </button>
           {(
             [
-              ["channels", "模型与渠道"],
-              ["appearance", "通用与外观"],
-              ["adapters", "适配器管理"],
-              ["skills", "技能管理"],
-              ["diagnostic", "诊断"],
+              ["channels", t("settings.channels", locale)],
+              ["appearance", t("settings.general", locale)],
+              ["adapters", t("settings.adapters", locale)],
+              ["skills", t("settings.skills", locale)],
+              ["diagnostic", t("settings.diagnostics", locale)],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -307,8 +450,8 @@ export function SettingsPage({
           {assistantButton}
           <button
             type="button"
-            title={dark ? "切换到浅色" : "切换到深色"}
-            aria-label={dark ? "切换到浅色" : "切换到深色"}
+            title={t(dark ? "settings.themeToggleLight" : "settings.themeToggleDark", locale)}
+            aria-label={t(dark ? "settings.themeToggleLight" : "settings.themeToggleDark", locale)}
             onClick={() => changePreferences({ theme: dark ? "light" : "dark" })}
           >
             {dark ? <Sun size={16} /> : <Moon size={16} />}
@@ -322,15 +465,19 @@ export function SettingsPage({
         <div className="channel-settings-body" data-assistant-open={assistant}>
           {section === "appearance" ? (
             <section className="desk-settings-pane">
-              <h2>通用与外观</h2>
+              <h2>{t("settings.general", locale)}</h2>
               <div className="home-heading">
-                <span>应用主题</span>
-                <div className="desk-segments" role="radiogroup" aria-label="应用主题">
+                <span>{t("settings.theme", locale)}</span>
+                <div
+                  className="desk-segments"
+                  role="radiogroup"
+                  aria-label={t("settings.theme", locale)}
+                >
                   {(
                     [
-                      ["system", "跟随系统"],
-                      ["light", "浅色"],
-                      ["dark", "深色"],
+                      ["system", t("settings.themeSystem", locale)],
+                      ["light", t("settings.themeLight", locale)],
+                      ["dark", t("settings.themeDark", locale)],
                     ] as const
                   ).map(([value, label]) => (
                     <ChoiceButton
@@ -344,7 +491,32 @@ export function SettingsPage({
                   ))}
                 </div>
               </div>
-              {preferenceError && <p role="alert">主题偏好保存失败，请重试。</p>}
+              <div className="settings-language">
+                <span>{t("settings.language", locale)}</span>
+                <div
+                  className="desk-segments"
+                  role="radiogroup"
+                  aria-label={t("settings.language", locale)}
+                >
+                  {(
+                    [
+                      ["zh-CN", t("settings.languageChinese", locale)],
+                      ["en-US", t("settings.languageEnglish", locale)],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <ChoiceButton
+                      key={value}
+                      aria-checked={locale === value}
+                      tabIndex={locale === value ? 0 : -1}
+                      onClick={() => changePreferences({ locale: value })}
+                    >
+                      {label}
+                    </ChoiceButton>
+                  ))}
+                </div>
+              </div>
+              <p className="muted">{t("settings.languageHelp", locale)}</p>
+              {preferenceError && <p role="alert">{t("settings.preferenceSaveFailed", locale)}</p>}
             </section>
           ) : section === "skills" ? (
             <SkillsPage visit={skillsVisit} />
@@ -408,10 +580,11 @@ export function SettingsPage({
           }}
         >
           <ArrowLeft size={16} />
-          收起设置小灵
+          {t("settings.assistantClose", locale)}
         </button>
         <SettingsAssistant
           loadingModels={!hasCatalog && catalogState === "loading"}
+          replyLocale={locale}
           close={toggle}
           resolveJump={resolveJump}
           route={

@@ -14,6 +14,7 @@ import { DirectorMonitor, useDirectorPanels } from "./director-workbench";
 import { useDirectorModels } from "./use-director-models";
 import "./director-workbench.css";
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { disposeThumbRenderer } from "./director-asset-thumbs";
 import { type AssetTab, DirectorAssets } from "./director-assets";
 import { frameTime } from "./director-camera-move";
@@ -30,6 +31,22 @@ import { useDirectorCameraMove } from "./use-director-camera-move";
 
 const toolPrefs = { labels: true, snap: true, rotate: false, assetTab: "character" as AssetTab };
 const emptyPoses: PendingPoses = { characters: new Map(), cameras: new Map() };
+const PROP_NAME_KEYS: Record<DirectorScene["props"][number]["shape"], Parameters<typeof t>[0]> = {
+  box: "directorAssets.prop.box",
+  cylinder: "directorAssets.prop.cylinder",
+  sphere: "directorAssets.prop.sphere",
+  plane: "directorAssets.prop.plane",
+  table: "directorAssets.prop.table",
+  chair: "directorAssets.prop.chair",
+  sofa: "directorAssets.prop.sofa",
+  bed: "directorAssets.prop.bed",
+  cabinet: "directorAssets.prop.cabinet",
+  door: "directorAssets.prop.door",
+  wall: "directorAssets.prop.wall",
+  stairs: "directorAssets.prop.stairs",
+  car: "directorAssets.prop.car",
+  tree: "directorAssets.prop.tree",
+};
 
 function nextName(prefix: string, items: { name: string }[]) {
   let number = 1;
@@ -54,6 +71,7 @@ export function DirectorDialog({
   write: (scene: DirectorScene) => void;
   finish: (scene: DirectorScene, changed: boolean) => void;
 }) {
+  const locale = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const [history, dispatch] = useReducer(directorHistory, initial, initDirectorHistory);
   const { scene } = history;
@@ -66,12 +84,16 @@ export function DirectorDialog({
     writer = useRef(write);
   latest.current = scene;
   writer.current = write;
-  const [saveStatus, setSaveStatus] = useState("已保存到节点");
+  const [saveStatus, setSaveStatus] = useState(() => t("directorAssets.status.saved", locale));
   function flush() {
     if (saved.current === latest.current) return true;
     const bytes = new TextEncoder().encode(JSON.stringify(latest.current)).length;
     if (bytes > MAX_DIRECTOR_SCENE_BYTES) {
-      setSaveStatus(`场景数据过大（${Math.ceil(bytes / 1024)}KB，上限 256KB），请删减关键帧或对象`);
+      setSaveStatus(
+        t("directorAssets.status.sceneTooLarge", locale)
+          .replace("{size}", String(Math.ceil(bytes / 1024)))
+          .replace("{limit}", "256"),
+      );
       return false;
     }
     writer.current(latest.current);
@@ -81,15 +103,15 @@ export function DirectorDialog({
   const flushPending = useEffectEvent(flush);
   useEffect(() => {
     if (scene === saved.current) {
-      setSaveStatus("已保存到节点");
+      setSaveStatus(t("directorAssets.status.saved", locale));
       return;
     }
-    setSaveStatus("保存中…");
+    setSaveStatus(t("directorAssets.status.saving", locale));
     const timer = setTimeout(() => {
-      if (flushPending()) setSaveStatus("已保存到节点");
+      if (flushPending()) setSaveStatus(t("directorAssets.status.saved", locale));
     }, 500);
     return () => clearTimeout(timer);
-  }, [scene]);
+  }, [scene, locale]);
   useEffect(
     () => () => {
       if (
@@ -432,7 +454,7 @@ export function DirectorDialog({
         ...current.cameras,
         {
           id,
-          name: nextName("机位", current.cameras),
+          name: nextName(t("directorAssets.names.cameraPrefix", locale), current.cameras),
           aspect: "16:9",
           x: 3,
           y: 1.6,
@@ -457,7 +479,7 @@ export function DirectorDialog({
         ...current.characters,
         {
           id,
-          name: `角色${[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((letter) => !current.characters.some((actor) => actor.name === `角色${letter}`)) ?? current.characters.length + 1}`,
+          name: `${t("directorAssets.names.characterPrefix", locale)}${[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((letter) => !current.characters.some((actor) => actor.name === `${t("directorAssets.names.characterPrefix", locale)}${letter}`)) ?? current.characters.length + 1}`,
           color:
             [
               "#d4d4d8",
@@ -496,7 +518,7 @@ export function DirectorDialog({
         ...current.props,
         {
           id,
-          name: nextName(assetLabel ?? preset.label, current.props),
+          name: nextName(assetLabel ?? t(PROP_NAME_KEYS[shape], locale), current.props),
           shape,
           x: 2 + (current.props.length % 4) * 1.5,
           z: -1.5 - Math.floor(current.props.length / 4) * 1.5,
@@ -521,7 +543,7 @@ export function DirectorDialog({
       style={{
         gridTemplateRows: `${HEADER_HEIGHT}px minmax(0,1fr) ${panels.compact ? 44 : sizes.timeline}px`,
       }}
-      aria-label={`导演台：${label}`}
+      aria-label={t("directorAssets.dialog.label", locale).replace("{label}", label)}
       onCancel={(event) => {
         event.preventDefault();
         if (!exporting) close();
@@ -541,11 +563,11 @@ export function DirectorDialog({
         close={close}
         blocked={
           move.config && !move.shot
-            ? "需要两台不同机位才能导出 A→B 运镜"
+            ? t("directorAssets.export.needTwoCameras", locale)
             : !scene.cameras.length
-              ? "没有机位，先添加一台机位"
+              ? t("directorAssets.export.noCamera", locale)
               : supported === false
-                ? "当前浏览器不支持 H.264 视频编码，请用新版 Chrome / Edge 导出"
+                ? t("directorAssets.export.unsupportedCodec", locale)
                 : null
         }
         onExport={() => setExportOpen(true)}
@@ -560,16 +582,16 @@ export function DirectorDialog({
               }),
         }}
       >
-        <nav aria-label="工具" className="director-tool-rail">
+        <nav aria-label={t("directorAssets.tools.label", locale)} className="director-tool-rail">
           <DirectorTool
             title={
               panels.compact
                 ? compactAssetsOpen
-                  ? "关闭资产面板"
-                  : "打开资产面板"
+                  ? t("directorAssets.panels.closeAssets", locale)
+                  : t("directorAssets.panels.openAssets", locale)
                 : panels.assets
-                  ? "折叠资产面板"
-                  : "展开资产面板（添加人物、物体、机位）"
+                  ? t("directorAssets.panels.collapseAssets", locale)
+                  : t("directorAssets.panels.expandAssets", locale)
             }
             active={panels.compact ? compactAssetsOpen : panels.assets}
             onClick={
@@ -580,7 +602,11 @@ export function DirectorDialog({
           </DirectorTool>
           {panels.compact && (
             <DirectorTool
-              title={compactSidebarOpen ? "关闭属性栏" : "打开属性栏"}
+              title={
+                compactSidebarOpen
+                  ? t("directorAssets.panels.closeSidebar", locale)
+                  : t("directorAssets.panels.openSidebar", locale)
+              }
               active={compactSidebarOpen}
               onClick={() => setCompactSidebarOpen((open) => !open)}
             >
@@ -588,22 +614,30 @@ export function DirectorDialog({
             </DirectorTool>
           )}
           <i />
-          <DirectorTool title="移动（1）" active={!rotate} onClick={() => setRotate(false)}>
+          <DirectorTool
+            title={t("directorAssets.tools.move", locale)}
+            active={!rotate}
+            onClick={() => setRotate(false)}
+          >
             <Move />
           </DirectorTool>
-          <DirectorTool title="旋转（2）" active={rotate} onClick={() => setRotate(true)}>
+          <DirectorTool
+            title={t("directorAssets.tools.rotate", locale)}
+            active={rotate}
+            onClick={() => setRotate(true)}
+          >
             <RotateCw />
           </DirectorTool>
           <i />
           <DirectorTool
-            title="聚焦选中（F）"
+            title={t("directorAssets.tools.focus", locale)}
             disabled={!selectedObject}
             onClick={() => focusRef.current?.()}
           >
             <Scan />
           </DirectorTool>
           <DirectorTool
-            title="删除选中（Delete）"
+            title={t("directorAssets.tools.delete", locale)}
             disabled={!selectedObject}
             onClick={removeSelected}
           >
@@ -622,7 +656,7 @@ export function DirectorDialog({
               }}
               scene={scene}
               addCharacter={addCharacter}
-              addProp={(shape) => addProp(shape, PROP_PRESETS[shape].label)}
+              addProp={(shape) => addProp(shape, t(PROP_NAME_KEYS[shape], locale))}
               addCamera={addCamera}
             />
           </div>
@@ -677,7 +711,7 @@ export function DirectorDialog({
             canAdd={!move.config}
           />
           {panels.split &&
-            divider("split", "机位画面宽度", {
+            divider("split", t("directorAssets.resize.cameraViewWidth", locale), {
               top: 0,
               bottom: 0,
               left: `${(1 - sizes.split) * 100}%`,
@@ -686,14 +720,14 @@ export function DirectorDialog({
             })}
         </main>
         {panels.dockAssets &&
-          divider("assets", "资产面板宽度", {
+          divider("assets", t("directorAssets.resize.assetsWidth", locale), {
             left: NAV_WIDTH + sizes.assets - 4,
             top: 0,
             bottom: 0,
             width: 8,
           })}
         {panels.dockSidebar &&
-          divider("sidebar", "属性栏宽度", {
+          divider("sidebar", t("directorAssets.resize.sidebarWidth", locale), {
             right: sizes.sidebar - 4,
             top: 0,
             bottom: 0,
@@ -798,7 +832,7 @@ export function DirectorDialog({
         }}
       />
       {!panels.compact &&
-        divider("timeline", "时间轴高度", {
+        divider("timeline", t("directorAssets.resize.timelineHeight", locale), {
           left: 0,
           right: 0,
           bottom: sizes.timeline - 4,

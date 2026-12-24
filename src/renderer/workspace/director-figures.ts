@@ -12,6 +12,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
+import { t } from "../i18n";
 import femaleAsset from "./director-assets/female.glb?inline";
 import maleAsset from "./director-assets/male.glb?inline";
 import { applyBoneRotations, captureRest } from "./director-pose";
@@ -33,7 +34,7 @@ function findSkin(root: Object3D) {
   root.traverse((node) => {
     if (node instanceof SkinnedMesh) mesh ??= node;
   });
-  if (!mesh) throw new Error("人物模型缺少骨骼网格");
+  if (!mesh) throw new Error(t("directorAssets.figure.missingSkinnedMesh"));
   return mesh;
 }
 

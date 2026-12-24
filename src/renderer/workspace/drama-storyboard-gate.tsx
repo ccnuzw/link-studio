@@ -2,7 +2,6 @@ import { AlertDialog } from "@base-ui/react/alert-dialog";
 import {
   type DramaDocument,
   type DramaJobRecord,
-  dramaBusyReason,
   dramaVideoModelIssue,
   modelGenerationOptions,
   type PluginView,
@@ -12,8 +11,9 @@ import {
 import { Clapperboard, Loader2, RotateCw } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { dramaJobFeedback } from "./drama-job-feedback";
-import { DramaNotice } from "./drama-studio-status";
+import { DramaNotice, localizedDramaBusyReason } from "./drama-studio-status";
 
 export function studioVideoSelection(
   local: string,
@@ -61,12 +61,20 @@ export function StoryboardGateContent({
   start: () => void;
   cancel: () => void;
 }) {
+  const locale = useLocale();
   return (
-    <section className="drama-studio-gate" aria-label="分镜脚本">
+    <section
+      className="drama-studio-gate"
+      aria-label={t("dramaInternal.storyboardGate.label", locale)}
+    >
       <span>
         <Clapperboard className={generating ? "drama-storyboard-pulse" : undefined} />
       </span>
-      <h3>{generating ? `正在生成第 ${no} 集的分镜脚本…` : `第 ${no} 集还没有分镜`}</h3>
+      <h3>
+        {generating
+          ? t("dramaInternal.storyboardGate.generatingTitle", locale).replace("{no}", String(no))
+          : t("dramaInternal.storyboardGate.emptyTitle", locale).replace("{no}", String(no))}
+      </h3>
       {generating ? (
         job && (
           <div role="status" className="drama-storyboard-progress">
@@ -80,11 +88,11 @@ export function StoryboardGateContent({
             <small>
               <span>
                 {job.status === "queued"
-                  ? "排队中"
-                  : `${dramaJobFeedback(job).detail ?? "进行中"}${job.progress ? ` · ${job.progress}%` : ""}`}
+                  ? t("dramaInternal.storyboardGate.queued", locale)
+                  : `${dramaJobFeedback(job).detail ?? t("dramaInternal.storyboardGate.running", locale)}${job.progress ? ` · ${job.progress}%` : ""}`}
               </span>
               <button type="button" disabled={busy} onClick={cancel}>
-                取消
+                {t("dramaInternal.storyboardGate.cancel", locale)}
               </button>
             </small>
           </div>
@@ -98,7 +106,10 @@ export function StoryboardGateContent({
           title={blocked || problem}
           onClick={start}
         >
-          {busy && <Loader2 size={16} />} {failed ? "重新生成脚本" : "生成脚本"}
+          {busy && <Loader2 size={16} />}{" "}
+          {failed
+            ? t("dramaInternal.storyboardGate.regenerate", locale)
+            : t("dramaInternal.storyboardGate.generate", locale)}
           {credits !== undefined && (
             <>
               <span aria-hidden>·</span>
@@ -128,6 +139,7 @@ export function DramaStoryboardGate({
   saved: (doc: DramaDocument) => void;
   toolbar?: boolean;
 }) {
+  const locale = useLocale();
   const no = episode.episode_no,
     generating = episode.storyboard_status === "generating",
     order = doc.episode_order ?? 0;
@@ -139,7 +151,7 @@ export function DramaStoryboardGate({
           (!job.episodes.length || job.episodes.includes(no)),
       ) ?? [],
     job = active.find((entry) => entry.step === "storyboard");
-  const blocked = dramaBusyReason({ ...doc, jobs: active });
+  const blocked = localizedDramaBusyReason({ ...doc, jobs: active }, locale);
   const [quote, setQuote] = useState<{ credits?: number; problem?: string }>({}),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -199,7 +211,8 @@ export function DramaStoryboardGate({
     });
     if (!live.current) return;
     if (!result.ok) throw Error(result.error.message ?? result.error.code);
-    if (!result.value.clearHash) throw Error("请重新获取片段确认信息");
+    if (!result.value.clearHash)
+      throw Error(t("dramaInternal.storyboardGate.refreshConfirmation", locale));
     setPreview({ credits: result.value.credits, clearHash: result.value.clearHash });
   }
   async function submit(cancel: boolean, confirm = false) {
@@ -252,7 +265,8 @@ export function DramaStoryboardGate({
               const credits = await load();
               if (live.current) setQuote({ credits });
             } catch {
-              if (live.current) setQuote({ problem: "估算失败" });
+              if (live.current)
+                setQuote({ problem: t("dramaInternal.storyboardGate.estimateFailed", locale) });
             }
           }
         }
@@ -291,8 +305,8 @@ export function DramaStoryboardGate({
         <button
           type="button"
           className="drama-storyboard-redo"
-          aria-label="重新生成分镜脚本"
-          title={blocked || "重新生成分镜脚本（已有出视频的片段会先确认）"}
+          aria-label={t("dramaInternal.storyboardGate.regenerateLabel", locale)}
+          title={blocked || t("dramaInternal.storyboardGate.regenerateHint", locale)}
           disabled={!!blocked || busy || generating}
           onClick={() => void submit(false)}
         >
@@ -324,21 +338,23 @@ export function DramaStoryboardGate({
             <AlertDialog.Backdrop className="shot-confirm-backdrop" />
             <AlertDialog.Popup className="shot-confirm drama-delete-confirm">
               <AlertDialog.Title render={(props) => <h3 {...props}>{props.children}</h3>}>
-                重新生成第 {no} 集的分镜脚本？
+                {t("dramaInternal.storyboardGate.confirmTitle", locale).replace("{no}", String(no))}
               </AlertDialog.Title>
               <AlertDialog.Description>
-                这一集已经有生成结果，重新生成会清空已有片段（片段提示词和采用状态）。已生成的视频文件不会被删除。
+                {t("dramaInternal.storyboardGate.confirmDescription", locale)}
               </AlertDialog.Description>
               {error && <DramaNotice tone="error">{error}</DramaNotice>}
               <div>
-                <AlertDialog.Close disabled={busy}>取消</AlertDialog.Close>
+                <AlertDialog.Close disabled={busy}>
+                  {t("dramaInternal.storyboardGate.cancel", locale)}
+                </AlertDialog.Close>
                 <button
                   type="button"
                   data-destructive
                   disabled={!!blocked || busy}
                   onClick={() => void submit(false, true)}
                 >
-                  清空并重新生成
+                  {t("dramaInternal.storyboardGate.clearRegenerate", locale)}
                 </button>
               </div>
             </AlertDialog.Popup>

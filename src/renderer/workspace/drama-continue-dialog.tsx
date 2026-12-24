@@ -2,6 +2,7 @@ import type { DramaDocument } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
 import { Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { BackdropDialog } from "./backdrop-dialog";
 import { DramaNotice } from "./drama-studio-status";
 
@@ -16,11 +17,18 @@ export function DramaContinueDialog({
   close: () => void;
   saved: (doc: DramaDocument) => void;
 }) {
+  const locale = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const { end: previousEnd } = requirePresent(doc.planning, "doc.planning");
   const { total, chars, kind } = requirePresent(doc.source, "doc.source");
   const word =
-    ({ chapter: "章", episode: "集", scene: "场" } as Record<string, string>)[kind] ?? "段";
+    (
+      {
+        chapter: t("dramaInternal.continueDialog.unitChapter", locale),
+        episode: t("dramaInternal.continueDialog.unitEpisode", locale),
+        scene: t("dramaInternal.continueDialog.unitScene", locale),
+      } as Record<string, string>
+    )[kind] ?? t("dramaInternal.continueDialog.unitSection", locale);
   const from = previousEnd + 1;
   const [all, setAll] = useState(true);
   const [draft, setDraft] = useState(String(Math.min(total, previousEnd + 120)));
@@ -51,18 +59,19 @@ export function DramaContinueDialog({
               : { rangeEnd, error: result.error.message ?? result.error.code },
           );
       } catch {
-        if (active) setQuote({ rangeEnd, error: "估算失败" });
+        if (active)
+          setQuote({ rangeEnd, error: t("dramaInternal.continueDialog.estimateFailed", locale) });
       }
     }, 300);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [projectHandle, rangeEnd]);
+  }, [projectHandle, rangeEnd, locale]);
   const current = quote?.rangeEnd === rangeEnd ? quote : undefined;
   const estimate = current?.value;
   const size = Math.round((chars / total) * (end - previousEnd));
-  const digits = (value: number) => value.toLocaleString("en-US");
+  const digits = (value: number) => value.toLocaleString(locale);
   const episodeLabel =
     estimate &&
     (estimate.episodeMax === estimate.episodeMin
@@ -71,8 +80,14 @@ export function DramaContinueDialog({
   const durationLabel =
     estimate &&
     (estimate.minutes < 60
-      ? `${Math.max(1, Math.round(estimate.minutes))} 分钟`
-      : `${(estimate.minutes / 60).toFixed(1).replace(/\.0$/, "")} 小时`);
+      ? t("dramaInternal.continueDialog.minutes", locale).replace(
+          "{count}",
+          String(Math.max(1, Math.round(estimate.minutes))),
+        )
+      : t("dramaInternal.continueDialog.hours", locale).replace(
+          "{count}",
+          (estimate.minutes / 60).toFixed(1).replace(/\.0$/, ""),
+        ));
   async function submit() {
     if (busy) return;
     setBusy(true);
@@ -83,11 +98,19 @@ export function DramaContinueDialog({
         extendPlanning: { rangeEnd, previousEnd },
       });
       if (!result.ok || !result.value)
-        throw Error(result.ok ? "未创建短剧" : (result.error.message ?? result.error.code));
+        throw Error(
+          result.ok
+            ? t("dramaInternal.continueDialog.notCreated", locale)
+            : (result.error.message ?? result.error.code),
+        );
       saved(result.value);
       close();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "开始失败，请稍后重试");
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : t("dramaInternal.continueDialog.startFailed", locale),
+      );
       setBusy(false);
     }
   }
@@ -95,28 +118,31 @@ export function DramaContinueDialog({
     <BackdropDialog
       ref={dialog}
       className="drama-scripts-dialog drama-continue-dialog"
-      aria-label="继续规划"
+      aria-label={t("dramaInternal.continueDialog.title", locale)}
       onClose={close}
       onCancel={(event) => {
         if (busy) event.preventDefault();
       }}
       dismiss={busy ? undefined : close}
     >
-      <h2>继续规划</h2>
-      <div role="tablist" aria-label="规划范围">
+      <h2>{t("dramaInternal.continueDialog.title", locale)}</h2>
+      <div role="tablist" aria-label={t("dramaInternal.continueDialog.rangeLabel", locale)}>
         <button type="button" role="tab" aria-selected={all} onClick={() => setAll(true)}>
-          全部剩余
+          {t("dramaInternal.continueDialog.allRemaining", locale)}
         </button>
         <button type="button" role="tab" aria-selected={!all} onClick={() => setAll(false)}>
-          规划到第 N {word}
+          {t("dramaInternal.continueDialog.planToN", locale).replace("{unit}", word)}
         </button>
       </div>
       {!all && (
         <div className="continue-end">
-          规划到第{" "}
+          {t("dramaInternal.continueDialog.planToPrefix", locale)}{" "}
           <input
             type="number"
-            aria-label={`规划到第几${word}`}
+            aria-label={t("dramaInternal.continueDialog.planToAria", locale).replace(
+              "{unit}",
+              word,
+            )}
             min={from}
             max={total}
             value={draft}
@@ -127,40 +153,53 @@ export function DramaContinueDialog({
       )}
       <div className="script-estimate continue-estimate">
         <span>
-          第 {digits(from)}–{digits(end)} {word} · 约{" "}
+          {t("dramaInternal.continueDialog.rangeSummary", locale)
+            .replace("{from}", digits(from))
+            .replace("{to}", digits(end))
+            .replace("{unit}", word)}{" "}
           {size >= 10000
-            ? `${(size / 10000).toFixed(1).replace(/\.0$/, "")} 万字`
-            : `${digits(size)} 字`}
+            ? t("dramaInternal.continueDialog.tenThousandChars", locale).replace(
+                "{count}",
+                (size / 10000).toFixed(1).replace(/\.0$/, ""),
+              )
+            : t("dramaInternal.continueDialog.chars", locale).replace("{count}", digits(size))}
           {estimate && (
             <>
               {" "}
-              · 预计约 {episodeLabel} 集 · 约 {durationLabel}
+              {t("dramaInternal.continueDialog.estimateSummary", locale)
+                .replace("{episodes}", episodeLabel ?? "")
+                .replace("{duration}", durationLabel ?? "")}
             </>
           )}
         </span>
         <small>
           {estimate ? (
             <>
-              约 <b>{digits(estimate.credits)}</b> 积分
+              {t("dramaInternal.continueDialog.creditsPrefix", locale)}{" "}
+              <b>{digits(estimate.credits)}</b>{" "}
+              {t("dramaInternal.continueDialog.creditsUnit", locale)}
             </>
           ) : (
-            <span data-error={!!current?.error}>{current?.error || "估算中…"}</span>
+            <span data-error={!!current?.error}>
+              {current?.error || t("dramaInternal.continueDialog.estimating", locale)}
+            </span>
           )}
         </small>
       </div>
       {error && <DramaNotice tone="error">{error}</DramaNotice>}
       <footer>
         <button type="button" onClick={close} disabled={busy}>
-          取消
+          {t("dramaInternal.common.cancel", locale)}
         </button>
         <button type="button" disabled={busy} onClick={() => void submit()}>
-          {busy && <Loader2 size={16} />}开始规划
+          {busy && <Loader2 size={16} />}
+          {t("dramaInternal.continueDialog.startPlanning", locale)}
         </button>
       </footer>
       <button
         type="button"
         className="script-close"
-        aria-label="关闭"
+        aria-label={t("dramaInternal.common.close", locale)}
         onClick={close}
         disabled={busy}
       >

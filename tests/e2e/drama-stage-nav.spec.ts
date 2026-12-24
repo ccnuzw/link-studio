@@ -105,7 +105,7 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
     await expect(assetList.getByRole("heading")).toHaveText("资产管理 · 第 2 集");
     await expect(assetList.locator(".drama-asset-caption")).toHaveText(["收信人", "讲述者"]);
     const view = assetList.getByRole("group", { name: "视图" }),
-      canvasArea = assetList.getByRole("main", { name: "创作画布" });
+      canvasArea = assetList.getByRole("main", { name: "画布" });
     await assetList.getByRole("button", { name: "在画布中打开 收信人" }).click();
     await expect(view.getByRole("button", { name: "画布" })).toHaveAttribute(
       "aria-pressed",
@@ -265,6 +265,55 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
     await expect(newProp.locator(".drama-asset-badges")).toHaveText("全集");
     await rail.getByRole("button", { name: /^第 1 集 ·/ }).click();
     await expect(newProp.locator(".drama-asset-badges")).toHaveText("全集");
+  } finally {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("短剧工作台语言切换后命令面板与分集导航使用英文", async () => {
+  test.setTimeout(60_000);
+  const root = await mkdtemp(join(tmpdir(), "link-drama-locale-"));
+  const store = await ProjectStore.create(root, "Two Letters", { projectKind: "drama" });
+  const directory = store.directory;
+  try {
+    await createDrama(store, {
+      title: "Two Letters",
+      script: "第一集 送信\n门口响了三声。\n第二集 回信\n雨停了。",
+    });
+  } finally {
+    await store.close();
+  }
+  const env = { ...process.env, LINK_STUDIO_TEST_USER_DATA: root };
+  delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE;
+  const executablePath = process.env.LINK_STUDIO_E2E_EXECUTABLE;
+  const app = await electron.launch({
+    ...(executablePath
+      ? { executablePath, args: [] }
+      : { args: [process.env.LINK_STUDIO_E2E_APP ?? "."] }),
+    env,
+  });
+  try {
+    const page = await app.firstWindow();
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+    }, directory);
+    await page.evaluate(async () => {
+      const result = await window.desktop.settings.canvasView({ locale: "en-US" });
+      if (!result.ok) throw new Error(result.code);
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Open project", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Command palette" })).toBeVisible();
+    await page.getByRole("button", { name: "Command palette" }).click();
+    const commands = page.getByRole("dialog", { name: "Command palette" });
+    await expect(commands.getByRole("combobox", { name: "Search commands" })).toBeVisible();
+    await expect(commands.getByRole("listbox", { name: "Matching commands" })).toBeVisible();
+    await commands.press("Escape");
+    await page.getByRole("tab", { name: "Scripts", exact: true }).click();
+    const rail = page.getByRole("navigation", { name: "Episodes" });
+    await expect(rail.getByRole("button", { name: "Story outline" })).toBeVisible();
+    await expect(rail.getByRole("button", { name: "Character biographies" })).toBeVisible();
   } finally {
     await app.close();
     await rm(root, { recursive: true, force: true });

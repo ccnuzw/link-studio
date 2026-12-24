@@ -4,6 +4,7 @@ import {
   pendingDramaPromptIds,
   requirePresent,
 } from "@link-studio/core";
+import { getLocale, t } from "../i18n";
 
 export function failureRecovery(
   doc: DramaDocument,
@@ -55,8 +56,14 @@ export function failureRecovery(
 
 export function episodeScope(episodes: number[]) {
   if (!episodes.length) return;
+  const locale = getLocale();
   const consecutive = episodes.every(
     (no, index) => !index || no === requirePresent(episodes[index - 1], "episodes[index - 1]") + 1,
   );
-  return `第 ${consecutive && episodes.length > 1 ? `${episodes[0]}–${episodes.at(-1)}` : episodes.join("、")} 集`;
+  return t("dramaInternal.taskRecovery.episodeScope", locale).replace(
+    "{episodes}",
+    consecutive && episodes.length > 1
+      ? `${episodes[0]}–${episodes.at(-1)}`
+      : episodes.join(t("dramaInternal.common.listSeparator", locale)),
+  );
 }

@@ -660,7 +660,12 @@ export class SettingsAgent {
       }
       case "agentRemove": {
         const { sessionId } = input as SettingsInput<"agentRemove">;
-        return client.request<SettingsValues["agentRemove"]>("removeSession", { scope, sessionId });
+        const result = await client.request<SettingsValues["agentRemove"]>("removeSession", {
+          scope,
+          sessionId,
+        });
+        if (result.removed) this.registry.forgetAgentReplyLocale(sessionId);
+        return result;
       }
       case "agentState": {
         const { sessionId, after, before } = input as SettingsInput<"agentState">;
@@ -673,8 +678,17 @@ export class SettingsAgent {
         return this.liveState(sessionId, state);
       }
       case "agentSend": {
-        const { sessionId, providerId, contextId, channelId, pluginHash, route, message, runId } =
-          input as SettingsInput<"agentSend">;
+        const {
+          sessionId,
+          providerId,
+          contextId,
+          channelId,
+          pluginHash,
+          route,
+          message,
+          runId,
+          replyLocale,
+        } = input as SettingsInput<"agentSend">;
         const clean = this.registry.redact(message.trim());
         if (!clean) throw new ProviderError("AGENT_ARGUMENT_INVALID");
         if (runId) await client.request("interject", { scope, sessionId, runId, message: clean });
@@ -717,12 +731,16 @@ export class SettingsAgent {
             Object.values(pageContext).some((key) => this.registry.redact(key) !== key)
           )
             throw new ProviderError("AGENT_ARGUMENT_INVALID");
+          const sessionLocale = this.registry.agentReplyLocale(sessionId, replyLocale ?? "zh-CN");
           await client.request("start", {
             scope,
             sessionId,
             message: clean,
             modelKey,
-            pageContext,
+            pageContext: {
+              ...(pageContext && typeof pageContext === "object" ? pageContext : {}),
+              reply_locale: sessionLocale,
+            },
           });
         }
         return { sent: true };

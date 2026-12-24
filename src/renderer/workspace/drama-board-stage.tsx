@@ -12,6 +12,7 @@ import {
 import { CircleX, Grid2X2, LoaderCircle, PanelsTopLeft, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { t, useLocale } from "../i18n";
 import { composeLinkedPrompt } from "./compose-canvas-prompt";
 import { boardSourceHash, type referenceContext } from "./drama-segment-video";
 import { DramaNotice } from "./drama-studio-status";
@@ -97,6 +98,7 @@ export function DramaBoardStage({
   settings: DramaDocument["board_settings"];
   settingsRevision: number;
 }) {
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [targets, setTargets] = useState<Segment[]>([]);
@@ -207,21 +209,44 @@ export function DramaBoardStage({
         for (let item = queue.shift(); item; item = queue.shift()) {
           try {
             const current = byId.get(item.id);
-            if (!current) throw Error("片段已移除");
+            if (!current) throw Error(t("dramaInternal.boardStage.segmentRemoved", locale));
             await submit(current, provider, fill);
           } catch (failure) {
             failures.push(
-              `第 ${item.seq + 1} 段：${failure instanceof Error ? failure.message : "生成故事板失败"}`,
+              t("dramaInternal.boardStage.segmentFailure", locale)
+                .replace("{segment}", String(item.seq + 1))
+                .replace(
+                  "{error}",
+                  failure instanceof Error
+                    ? failure.message
+                    : t("dramaInternal.boardStage.generateFailed", locale),
+                ),
             );
           }
         }
       }
       await Promise.all(Array.from({ length: Math.min(3, list.length) }, () => worker(model)));
       if (failures.length)
-        setError(`${list.length > 1 ? `${failures.length} 张` : ""}没能开始生成：${failures[0]}`);
+        setError(
+          t("dramaInternal.boardStage.startFailed", locale)
+            .replace(
+              "{count}",
+              list.length > 1
+                ? t("dramaInternal.boardStage.imageCount", locale).replace(
+                    "{count}",
+                    String(failures.length),
+                  )
+                : "",
+            )
+            .replace("{error}", failures[0] ?? ""),
+        );
       refresh();
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : "读取分镜原稿失败");
+      setError(
+        issue instanceof Error
+          ? issue.message
+          : t("dramaInternal.boardStage.readSourceFailed", locale),
+      );
     } finally {
       setBusy(false);
     }
@@ -234,7 +259,8 @@ export function DramaBoardStage({
       const current = await read();
       const target = boardOf(current, segment.id);
       const output = target?.data.outputs?.find((item) => item.id === id && item.kind === "image");
-      if (!target || !output?.assetId) throw Error("故事板版本已变更");
+      if (!target || !output?.assetId)
+        throw Error(t("dramaInternal.boardStage.versionChanged", locale));
       const result = await window.desktop.projects.applyCanvasOperations({
         projectHandle,
         operationId: crypto.randomUUID(),
@@ -252,7 +278,11 @@ export function DramaBoardStage({
       if (!result.ok) throw Error(result.error.message);
       refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "选择故事板版本失败");
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : t("dramaInternal.boardStage.chooseVersionFailed", locale),
+      );
     } finally {
       setBusy(false);
     }
@@ -260,9 +290,19 @@ export function DramaBoardStage({
   const step = (delta: number) => void choose(outputs[index + delta]?.id);
   return (
     <>
-      <section className="drama-board-stage" aria-label="故事板预览" hidden={hidden}>
+      <section
+        className="drama-board-stage"
+        aria-label={t("dramaInternal.boardStage.preview", locale)}
+        hidden={hidden}
+      >
         <fieldset
-          aria-label={outputs.length > 1 ? `故事板版本 ${index + 1} / ${outputs.length}` : "故事板"}
+          aria-label={
+            outputs.length > 1
+              ? t("dramaInternal.boardStage.versionLabel", locale)
+                  .replace("{current}", String(index + 1))
+                  .replace("{total}", String(outputs.length))
+              : t("dramaInternal.boardStage.storyboard", locale)
+          }
           // biome-ignore lint/a11y/noNoninteractiveTabindex: Arrow keys on the focused preview switch storyboard versions.
           tabIndex={0}
           onKeyDown={(event) => {
@@ -308,7 +348,9 @@ export function DramaBoardStage({
               <div className="drama-board-placeholder" role="status">
                 <LoaderCircle aria-hidden />
                 <strong>
-                  {latest.status === "queued" ? "故事板排队中" : "故事板生成中"}
+                  {latest.status === "queued"
+                    ? t("dramaInternal.boardStage.queued", locale)
+                    : t("dramaInternal.boardStage.generating", locale)}
                   {latest.progress > 0 && ` · ${latest.progress}%`}
                 </strong>
               </div>
@@ -316,16 +358,25 @@ export function DramaBoardStage({
               <BoardImage
                 projectHandle={projectHandle}
                 assetId={node.data.assetId}
-                alt={`片段 ${segment.seq + 1} 的故事板`}
+                alt={t("dramaInternal.boardStage.segmentAlt", locale).replace(
+                  "{segment}",
+                  String(segment.seq + 1),
+                )}
               />
             ) : (
               <div className="drama-board-placeholder">
                 {latest?.status === "failed" ? <CircleX aria-hidden /> : <Grid2X2 aria-hidden />}
-                <strong>{latest?.status === "failed" ? "故事板生成失败" : "还没有故事板"}</strong>
+                <strong>
+                  {latest?.status === "failed"
+                    ? t("dramaInternal.boardStage.failed", locale)
+                    : t("dramaInternal.boardStage.empty", locale)}
+                </strong>
               </div>
             )}
             {!running && node?.data.assetId && meta?.sourceHash !== context.sourceHash && (
-              <small className="drama-board-stale">原稿已改</small>
+              <small className="drama-board-stale">
+                {t("dramaInternal.boardStage.sourceChanged", locale)}
+              </small>
             )}
           </div>
           <div className="drama-board-strip">
@@ -334,7 +385,10 @@ export function DramaBoardStage({
                 <button
                   type="button"
                   key={output.id}
-                  aria-label={`故事板版本 ${output.id}`}
+                  aria-label={t("dramaInternal.boardStage.versionAria", locale).replace(
+                    "{id}",
+                    output.id,
+                  )}
                   aria-current={output.id === node?.data.activeOutputId || undefined}
                   onClick={() => void choose(output.id)}
                 >
@@ -350,14 +404,23 @@ export function DramaBoardStage({
         <div className="drama-board-actions">
           {node?.data.assetId && meta && meta.shotCount > 0 && (
             <small>
-              {meta.shotCount} 镜 · {meta.layout.replace("x", "×")} · 16:9
+              {t("dramaInternal.boardStage.shotCount", locale).replace(
+                "{count}",
+                String(meta.shotCount),
+              )}{" "}
+              · {meta.layout.replace("x", "×")} · 16:9
             </small>
           )}
           {!running && (
             <button
               type="button"
               disabled={!model || busy || !segment.prompt.trim()}
-              title={[model?.config?.name ?? model?.label ?? "请先配置故事板图片模型", built.notice]
+              title={[
+                model?.config?.name ??
+                  model?.label ??
+                  t("dramaInternal.boardStage.configureImageModel", locale),
+                built.notice,
+              ]
                 .filter(Boolean)
                 .join(" · ")}
               onClick={() => void generate([segment], false)}
@@ -365,12 +428,12 @@ export function DramaBoardStage({
               {node?.data.assetId || latest?.status === "failed" ? (
                 <>
                   <RotateCw size={15} />
-                  重新生成
+                  {t("dramaInternal.boardStage.regenerate", locale)}
                 </>
               ) : (
                 <>
                   <Grid2X2 size={15} />
-                  生成故事板
+                  {t("dramaInternal.boardStage.generate", locale)}
                 </>
               )}
             </button>
@@ -378,7 +441,7 @@ export function DramaBoardStage({
           {node && (
             <button type="button" onClick={() => openBoard(node.id)}>
               <PanelsTopLeft size={15} />
-              进入画布查看
+              {t("dramaInternal.boardStage.openCanvas", locale)}
             </button>
           )}
         </div>
@@ -406,14 +469,18 @@ export function DramaBoardStage({
               dialog.current?.showModal();
             }}
           >
-            批量生成故事板{targets.length > 0 && ` · ${targets.length}`}
+            {t("dramaInternal.boardStage.batchGenerate", locale)}
+            {targets.length > 0 && ` · ${targets.length}`}
           </button>,
           batchHost,
         )}
       <dialog
         ref={dialog}
         className="drama-start-dialog"
-        aria-label={`生成 ${confirmedList.length} 张故事板？`}
+        aria-label={t("dramaInternal.boardStage.confirmTitle", locale).replace(
+          "{count}",
+          String(confirmedList.length),
+        )}
       >
         <form
           method="dialog"
@@ -423,16 +490,30 @@ export function DramaBoardStage({
             void generate(confirmedList, true);
           }}
         >
-          <h2>生成 {confirmedList.length} 张故事板？</h2>
+          <h2>
+            {t("dramaInternal.boardStage.confirmTitle", locale).replace(
+              "{count}",
+              String(confirmedList.length),
+            )}
+          </h2>
           <p>
-            片段 {confirmedList.map((item) => String(item.seq + 1).padStart(2, "0")).join("、")}
-            {credits > 0 && `，约 ${credits * confirmedList.length} 积分起`}
+            {t("dramaInternal.boardStage.confirmSegments", locale).replace(
+              "{segments}",
+              confirmedList
+                .map((item) => String(item.seq + 1).padStart(2, "0"))
+                .join(t("dramaInternal.common.listSeparator", locale)),
+            )}
+            {credits > 0 &&
+              t("dramaInternal.boardStage.estimatedCredits", locale).replace(
+                "{credits}",
+                String(credits * confirmedList.length),
+              )}
           </p>
           <footer>
             <button type="button" onClick={() => dialog.current?.close()}>
-              取消
+              {t("dramaInternal.common.cancel", locale)}
             </button>
-            <button type="submit">开始生成</button>
+            <button type="submit">{t("dramaInternal.boardStage.startGenerate", locale)}</button>
           </footer>
         </form>
       </dialog>

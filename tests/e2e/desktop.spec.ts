@@ -296,6 +296,7 @@ test("桌面启动、画布交互与受限 IPC", async () => {
         .filter({ has: reopenedPage.locator("header strong").filter({ hasText: /^e2e$/ }) });
       await expect(imageNode.getByRole("button", { name: "解除素材引用" })).toBeVisible();
       await reopenedPage.getByRole("button", { name: "预览e2e.png" }).click();
+      await expect(reopenedPage.getByLabel("媒体信息")).toContainText("3 × 2");
       await expect
         .poll(() =>
           reopenedPage
@@ -306,6 +307,8 @@ test("桌面启动、画布交互与受限 IPC", async () => {
         .toBe(3);
       await reopenedPage.getByRole("button", { name: "关闭预览" }).click();
       await reopenedPage.getByRole("button", { name: "预览e2e.wav" }).click();
+      await expect(reopenedPage.getByLabel("媒体信息")).toContainText("pcm_s16le");
+      await expect(reopenedPage.getByLabel("媒体信息")).toContainText("8 kHz");
       await expect
         .poll(() =>
           reopenedPage

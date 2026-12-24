@@ -1,9 +1,11 @@
 import { Popover } from "@base-ui/react/popover";
-import type { DramaDocument } from "@link-studio/core";
+import type { AppLocale, DramaDocument } from "@link-studio/core";
 import { ChevronDown, CircleAlert, FileCheck2, Pause } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { EpisodeProgress } from "./drama-episode-rail";
 import { dramaJobFeedback } from "./drama-job-feedback";
+import { localizedPlanningPauseReason } from "./drama-studio-status";
 import { episodeScope, failureRecovery } from "./drama-task-recovery";
 import type { Stage } from "./drama-workspace-nav";
 
@@ -30,19 +32,19 @@ type Task = {
   open: () => void;
 };
 const steps = {
-  scripts: ["分集剧本", "script"],
-  breakdown: ["资产拆解", "assets"],
-  asset_prompts: ["资产补词", "assets"],
-  storyboard: ["分镜", "studio"],
-  compose: ["成片合成", "final"],
+  scripts: ["dramaInternal.task.scripts", "script"],
+  breakdown: ["dramaInternal.task.breakdown", "assets"],
+  asset_prompts: ["dramaInternal.task.assetPrompts", "assets"],
+  storyboard: ["dramaInternal.task.storyboard", "studio"],
+  compose: ["dramaInternal.task.compose", "final"],
 } as const;
 const states = {
-  running: "进行中",
-  queued: "排队中",
-  paused: "已暂停",
-  failed: "失败",
-  pendingPrompts: "待补词",
-};
+  running: "dramaInternal.task.running",
+  queued: "dramaInternal.task.queued",
+  paused: "dramaInternal.task.paused",
+  failed: "dramaInternal.task.failed",
+  pendingPrompts: "dramaInternal.task.pendingPrompts",
+} as const;
 
 function percent(done: number, total: number) {
   return Math.min(100, Math.round((100 * done) / total));
@@ -70,12 +72,24 @@ function ProgressBar({ value, label }: { value: number | null; label: string }) 
 }
 
 export function PlanningBar({ plan }: { plan: Plan }) {
+  const locale = useLocale();
   return (
-    <ProgressBar value={planningPercent(plan)} label={plan.summary ? "分集规划" : "粗读全书"} />
+    <ProgressBar
+      value={planningPercent(plan)}
+      label={
+        plan.summary
+          ? t("dramaInternal.task.episodePlanning", locale)
+          : t("dramaInternal.task.readWhole", locale)
+      }
+    />
   );
 }
 
-function jobTask(job: Job, go: (stage: Stage, episode?: number) => void): Task | undefined {
+function jobTask(
+  job: Job,
+  go: (stage: Stage, episode?: number) => void,
+  locale: AppLocale,
+): Task | undefined {
   if (
     job.status === "canceled" ||
     (job.status === "succeeded" && !(job.step === "breakdown" && job.deferred_nodes?.length))
@@ -85,7 +99,7 @@ function jobTask(job: Job, go: (stage: Stage, episode?: number) => void): Task |
   const { progress: value, detail } = dramaJobFeedback(job);
   return {
     id: job.id,
-    name,
+    name: t(name, locale),
     state: job.status === "succeeded" ? "pendingPrompts" : job.status,
     scope: episodeScope(job.episodes),
     percent: value,
@@ -115,6 +129,7 @@ function Mark({ state, value }: { state: Task["state"]; value: number | null }) 
 }
 
 function TaskRow({ task }: { task: Task }) {
+  const locale = useLocale();
   const running = task.state === "running";
   return (
     <div>
@@ -129,21 +144,21 @@ function TaskRow({ task }: { task: Task }) {
         </span>
         <small className={task.state === "failed" && !task.kept ? "dp-task-error" : undefined}>
           {task.kept
-            ? "原版可用"
+            ? t("dramaInternal.task.originalAvailable", locale)
             : running && task.percent !== null
               ? `${task.percent}%`
-              : states[task.state]}
+              : t(states[task.state], locale)}
         </small>
         {running && <ProgressBar value={task.percent} label={task.name} />}
         {task.detail && <small className="dp-task-detail">{task.detail}</small>}
       </Popover.Close>
       {(task.state === "failed" || (task.state === "pendingPrompts" && task.diagnostic)) && (
         <details className="dp-task-id">
-          <summary>技术详情</summary>
+          <summary>{t("dramaInternal.task.technicalDetails", locale)}</summary>
           <small>
             {task.diagnostic}
             <br />
-            任务 ID · {task.id}
+            {t("dramaInternal.task.taskId", locale)} · {task.id}
           </small>
         </details>
       )}
@@ -166,6 +181,7 @@ function TaskRow({ task }: { task: Task }) {
 }
 
 function TaskGroup({ tasks }: { tasks: Task[] }) {
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(true);
   const first = tasks[0];
   if (!first) return null;
@@ -192,7 +208,10 @@ function TaskGroup({ tasks }: { tasks: Task[] }) {
           value={value}
         />
         <span>
-          {first.name} <small>{tasks.length} 项</small>
+          {first.name}{" "}
+          <small>
+            {t("dramaInternal.task.groupCount", locale).replace("{count}", String(tasks.length))}
+          </small>
         </span>
         <small>
           {value !== null && `${value}% `}
@@ -223,6 +242,7 @@ export function DramaTaskPill({
   controls?: TaskControls;
   projectId?: string;
 }) {
+  const locale = useLocale();
   const key = `drama-tasks:${projectId}:dismissed`;
   const [dismissed, setDismissed] = useState<string[]>(() => {
     try {
@@ -249,7 +269,11 @@ export function DramaTaskPill({
     try {
       await action();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "操作失败，请重试");
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : t("dramaInternal.task.operationFailed", locale),
+      );
     } finally {
       lock.current = false;
       setBusy(false);
@@ -265,17 +289,26 @@ export function DramaTaskPill({
   if (plan && plan.phase !== "done")
     tasks.push({
       id: "planning",
-      name: plan.summary ? "分集规划" : "粗读全书",
+      name: plan.summary
+        ? t("dramaInternal.task.episodePlanning", locale)
+        : t("dramaInternal.task.readWhole", locale),
       state: plan.phase,
       percent: planningPercent(plan),
       detail:
-        plan.pause_reason ||
-        (plan.summary ? `${plan.cursor}/${plan.end} 个原文单元` : "正在阅读原文"),
+        localizedPlanningPauseReason(plan.pause_reason, locale) ||
+        (plan.summary
+          ? t("dramaInternal.task.unitsProcessed", locale)
+              .replace("{cursor}", String(plan.cursor))
+              .replace("{end}", String(plan.end))
+          : t("dramaInternal.task.readingSource", locale)),
       open: openPlanning,
       actions: controls
         ? [
             {
-              label: plan.phase === "paused" ? "继续" : "暂停",
+              label:
+                plan.phase === "paused"
+                  ? t("dramaInternal.task.resume", locale)
+                  : t("dramaInternal.task.pause", locale),
               disabled: busy,
               run: () =>
                 void perform(() => controls.plan(plan.phase === "paused" ? "resume" : "pause")),
@@ -283,7 +316,7 @@ export function DramaTaskPill({
             ...(plan.phase === "paused" && plan.pause_code === "custom_prompt"
               ? [
                   {
-                    label: "改用内置重试",
+                    label: t("dramaInternal.task.retryBuiltin", locale),
                     disabled: busy,
                     run: () => void perform(() => controls.plan("retry-builtin")),
                   },
@@ -296,7 +329,7 @@ export function DramaTaskPill({
   const activeJobs = jobs.filter((job) => job.status === "running" || job.status === "queued");
   for (const [index, job] of jobs.entries()) {
     if (dismissed.includes(job.id)) continue;
-    const task = jobTask(job, go);
+    const task = jobTask(job, go, locale);
     if (!task) continue;
     if (job.status === "failed" || task.state === "pendingPrompts") {
       const recovery = failureRecovery(doc, job, controls?.blank);
@@ -319,24 +352,32 @@ export function DramaTaskPill({
       task.diagnostic = job.error_message ?? job.prompt_error;
       const reason =
         job.error_message === "AGENT_TEST_NETWORK_FAILED"
-          ? "模型连接中断"
+          ? t("dramaInternal.task.networkInterrupted", locale)
           : job.error_message === "AGENT_TEST_HTTP_FAILED"
-            ? "模型服务返回错误"
-            : "生成未完成";
+            ? t("dramaInternal.task.serviceError", locale)
+            : t("dramaInternal.task.generationIncomplete", locale);
       const remaining = recovery.remaining.map((ep) => ep.episode_no);
       const remainingScope = episodeScope(remaining);
       task.detail = recovery.kept
-        ? `重新生成未完成，原有 ${recovery.kept} 段分镜已保留。`
+        ? t("dramaInternal.task.keptStoryboard", locale).replace("{count}", String(recovery.kept))
         : [
             reason,
-            recovery.missing.length && `${recovery.missing.length} 个资产待补词`,
-            job.step === "breakdown" && remainingScope && `${remainingScope}待拆解`,
+            recovery.missing.length &&
+              t("dramaInternal.task.missingPrompts", locale).replace(
+                "{count}",
+                String(recovery.missing.length),
+              ),
+            job.step === "breakdown" &&
+              remainingScope &&
+              t("dramaInternal.task.remainingBreakdown", locale).replace("{scope}", remainingScope),
           ]
             .filter(Boolean)
             .join(" · ");
       task.kept = !!recovery.kept;
       if (task.state === "pendingPrompts")
-        task.detail = `已拆解 ${job.done_episodes?.length ?? 0} 集，卡片可用 · ${recovery.missing.length} 个资产待补词`;
+        task.detail = t("dramaInternal.task.breakdownDone", locale)
+          .replace("{episodes}", String(job.done_episodes?.length ?? 0))
+          .replace("{count}", String(recovery.missing.length));
       if (controls) {
         const quoteKey = JSON.stringify([job.id, doc.episode_order, recovery.missing]);
         const prepare = controls.quotePrompts;
@@ -345,13 +386,22 @@ export function DramaTaskPill({
           {
             label: fill
               ? quote?.key === quoteKey
-                ? `确认补写 · 约 ${quote.estimate} 积分`
-                : `补写 ${recovery.missing.length} 个提示词`
+                ? t("dramaInternal.task.confirmRepair", locale).replace(
+                    "{credits}",
+                    String(quote.estimate),
+                  )
+                : t("dramaInternal.task.repairPrompts", locale).replace(
+                    "{count}",
+                    String(recovery.missing.length),
+                  )
               : recovery.kept
-                ? "使用已有分镜"
+                ? t("dramaInternal.task.useExistingStoryboard", locale)
                 : job.step === "breakdown" && remaining.length
-                  ? `继续拆解 ${remaining.length} 集`
-                  : `查看${task.name}`,
+                  ? t("dramaInternal.task.continueBreakdown", locale).replace(
+                      "{count}",
+                      String(remaining.length),
+                    )
+                  : t("dramaInternal.task.viewTask", locale).replace("{name}", task.name),
             disabled:
               busy ||
               (!!fill &&
@@ -372,13 +422,17 @@ export function DramaTaskPill({
                 setOpen(false);
               }),
           },
-          { label: "不再提醒", disabled: busy, run: () => dismiss(job.id) },
+          {
+            label: t("dramaInternal.task.dismiss", locale),
+            disabled: busy,
+            run: () => dismiss(job.id),
+          },
         ];
       }
     } else if (controls)
       task.actions = [
         {
-          label: "取消任务",
+          label: t("dramaInternal.task.cancelTask", locale),
           disabled: busy,
           run: () => void perform(() => controls.cancel(job.id)),
         },
@@ -401,8 +455,12 @@ export function DramaTaskPill({
   const state = tasks.find((task) => task.state === "running")?.state ?? first.state;
   const label =
     tasks.length > 1
-      ? `${tasks.length} 项任务`
-      : `${first.name}${first.state === "running" ? "中" : states[first.state]}`;
+      ? t("dramaInternal.task.taskCount", locale).replace("{count}", String(tasks.length))
+      : first.state === "running"
+        ? t("dramaInternal.task.inProgressTask", locale).replace("{name}", first.name)
+        : t("dramaInternal.task.singleTask", locale)
+            .replace("{name}", first.name)
+            .replace("{state}", t(states[first.state], locale));
   return (
     <Popover.Root
       open={open}
@@ -418,7 +476,11 @@ export function DramaTaskPill({
         {tasks.length > 1 &&
           state !== "failed" &&
           tasks.some((task) => task.state === "failed" && !task.kept) && (
-            <CircleAlert size={13} aria-label="有失败任务" className="dp-task-error" />
+            <CircleAlert
+              size={13}
+              aria-label={t("dramaInternal.task.failedTasks", locale)}
+              className="dp-task-error"
+            />
           )}
       </Popover.Trigger>
       <Popover.Portal>
@@ -428,9 +490,12 @@ export function DramaTaskPill({
           sideOffset={8}
           collisionPadding={12}
         >
-          <Popover.Popup className="dp-task-menu" aria-label="本项目任务">
+          <Popover.Popup
+            className="dp-task-menu"
+            aria-label={t("dramaInternal.task.projectTasks", locale)}
+          >
             <div className="dp-task-heading">
-              <b>任务</b>
+              <b>{t("dramaInternal.task.tasks", locale)}</b>
               <small>{tasks.length}</small>
               {controls && activeJobs.length > 1 && (
                 <button
@@ -446,7 +511,7 @@ export function DramaTaskPill({
                     })
                   }
                 >
-                  取消全部任务
+                  {t("dramaInternal.task.cancelAll", locale)}
                 </button>
               )}
             </div>

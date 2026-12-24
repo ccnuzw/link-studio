@@ -1,6 +1,7 @@
 import type { DramaImageParams, dramaImageFields } from "@link-studio/core";
 import type { RefObject } from "react";
 import { ChoiceButton } from "../choice-button";
+import { t, useLocale } from "../i18n";
 import { FieldMenu } from "./drama-start-style";
 
 import { RatioIcon } from "./ratio-icon";
@@ -20,20 +21,29 @@ export function DramaStartParams({
   params: Picks;
   onPick: (change: Picks) => void;
 }) {
+  const locale = useLocale();
   if (!fields.ratios.length && !fields.resolutions.length) return null;
   return (
     <FieldMenu
       container={container}
       kind="params"
-      label={`${label}图片参数`}
+      label={t("dramaInternal.startParams.imageParams", locale).replace("{label}", label)}
       value={[params.aspectRatio, params.resolution].filter(Boolean).join(" · ")}
       icon={params.aspectRatio && <RatioIcon ratio={params.aspectRatio} />}
     >
       {() =>
         (
           [
-            ["aspectRatio", fields.ratioLabel ?? "比例", fields.ratios],
-            ["resolution", fields.resolutionLabel ?? "分辨率", fields.resolutions],
+            [
+              "aspectRatio",
+              fields.ratioLabel ?? t("dramaInternal.startParams.ratio", locale),
+              fields.ratios,
+            ],
+            [
+              "resolution",
+              fields.resolutionLabel ?? t("dramaInternal.startParams.resolution", locale),
+              fields.resolutions,
+            ],
           ] as const
         ).map(
           ([key, title, values]) =>
@@ -46,7 +56,9 @@ export function DramaStartParams({
                     value={params[key] ?? ""}
                     onChange={(event) => onPick({ [key]: event.target.value })}
                   >
-                    {!params[key] && <option value="">请选择</option>}
+                    {!params[key] && (
+                      <option value="">{t("dramaInternal.startParams.choose", locale)}</option>
+                    )}
                     {values.map((value) => (
                       <option key={value} value={value}>
                         {value}

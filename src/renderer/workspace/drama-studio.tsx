@@ -1,4 +1,5 @@
 import type {
+  AppLocale,
   DramaDocument,
   DramaImageParams,
   DramaSourcePreview,
@@ -22,6 +23,7 @@ import {
 import { ArrowUp, Clapperboard, FileText, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAssistantAction } from "../assistant/use-assistant-session";
+import { t, useLocale } from "../i18n";
 import { keyedItems } from "../occurrence-keys";
 import { settingsError } from "../settings/settings-page";
 import { DramaStartModel } from "./drama-start-model";
@@ -67,6 +69,59 @@ import { StudioVideoModel } from "./drama-studio-video-model";
 import "./drama-production-pages.css";
 import { type Stage, stages, useDramaNav } from "./drama-workspace-nav";
 
+function sourceSignals(signals: string, locale: AppLocale) {
+  const match = /找到 (\d+) 个分集标记、(\d+) 个章节标题、(\d+) 个场次头；对白行占 (\d+)%$/u.exec(
+    signals,
+  );
+  if (!match) return signals;
+  const [, episodes, chapters, scenes, percent] = match;
+  const rules = t("dramaInternal.studio.signalsRules", locale)
+    .replace("{episodes}", episodes ?? "")
+    .replace("{chapters}", chapters ?? "")
+    .replace("{scenes}", scenes ?? "")
+    .replace("{percent}", percent ?? "");
+  const guess = /^AI 判断为(剧本|小说)(?:（([\s\S]*)）)?；规则统计：/u.exec(signals);
+  if (!guess) return rules;
+  return t("dramaInternal.studio.signalsAi", locale)
+    .replace(
+      "{kind}",
+      t(guess[1] === "剧本" ? "dramaInternal.studio.script" : "dramaInternal.studio.novel", locale),
+    )
+    .replace("{rules}", () => rules)
+    .replace("{reason}", () =>
+      guess[2]
+        ? t("dramaInternal.studio.signalsAiReason", locale).replace(
+            "{reason}",
+            () => guess[2] ?? "",
+          )
+        : "",
+    );
+}
+
+function sourceIssue(
+  { kind, count, message }: DramaSourcePreview["issues"][number],
+  locale: AppLocale,
+) {
+  switch (kind) {
+    case "noise_removed":
+      return t("dramaInternal.studio.issueNoiseRemoved", locale).replace("{count}", String(count));
+    case "empty":
+      return t("dramaInternal.studio.issueEmpty", locale);
+    case "duplicate":
+      return t("dramaInternal.studio.issueDuplicate", locale).replace("{title}", () =>
+        message.replace(/^连续重复标题：/u, ""),
+      );
+    case "split_long":
+      return t("dramaInternal.studio.issueSplitLong", locale).replace("{title}", () =>
+        message.replace(/^超长章节已按段落拆分：/u, ""),
+      );
+    case "episode_too_long":
+      return t("dramaInternal.studio.issueEpisodeTooLong", locale).replace("{title}", () =>
+        message.replace(/超过 4 万字$/u, ""),
+      );
+  }
+}
+
 export function DramaStudio({
   projectTabs,
   activeRecentId,
@@ -104,6 +159,7 @@ export function DramaStudio({
   close: () => void;
   makeIndependentCanvas?: () => void;
 }) {
+  const locale = useLocale();
   const [doc, setDoc] = useState<DramaDocument | null>();
   const switching = useRef(false);
   async function visitTab(entry: RecentProject, remove: boolean) {
@@ -131,15 +187,15 @@ export function DramaStudio({
     [],
   );
   const saveStates = Object.values(statuses);
-  const saveLabel = saveStates.includes("conflict")
-    ? "保存冲突"
+  const saveStatus = saveStates.includes("conflict")
+    ? "conflict"
     : saveStates.includes("error")
-      ? "保存失败"
+      ? "error"
       : saveStates.includes("saving")
-        ? "保存中"
+        ? "saving"
         : saveStates.includes("dirty")
-          ? "待保存"
-          : "已保存";
+          ? "dirty"
+          : "saved";
   const flushPaper = useRef<(() => Promise<void>) | null>(null);
   const [writers] = useState(() => new Set<() => Promise<void>>());
   const nav = useDramaNav(doc, projectId),
@@ -207,11 +263,11 @@ export function DramaStudio({
         );
       else if (assetEditor.ready && !assetEditor.graph.nodes.some((node) => node.id === target)) {
         setStudioFace(undefined);
-        setNotice("故事板节点已移除");
+        setNotice(t("dramaInternal.studio.boardRemoved", locale));
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [studioFace, showStudioCanvas, assetEditor]);
+  }, [studioFace, showStudioCanvas, assetEditor, locale]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [scriptSelection, setScriptSelection] = useState<number[]>();
   const [breakdownSelection, setBreakdownSelection] = useState<number[]>();
@@ -279,7 +335,7 @@ export function DramaStudio({
   const field =
     options && !options.hiddenParameters.includes("resolution") && options.resolutions.length
       ? {
-          label: options.parameterLabels.resolution || "分辨率",
+          label: options.parameterLabels.resolution || t("dramaInternal.studio.resolution", locale),
           choices: options.resolutions,
           defaultValue: studioModel?.config?.params?.resolution?.default,
         }
@@ -310,7 +366,17 @@ export function DramaStudio({
       assetEditor.assets,
     );
   const videoIssues = new Map(
-    videoModels.map((model) => [model.id, dramaVideoModelIssue(model, plugins)]),
+    videoModels.map((model) => {
+      const issue = dramaVideoModelIssue(model, plugins);
+      return [
+        model.id,
+        issue === "不支持参考图，片段里的 @ 资产会失效"
+          ? t("dramaInternal.videoModel.noReferences", locale)
+          : issue === "只支持文生视频，没有图生 / 参考图方式"
+            ? t("dramaInternal.videoModel.textOnly", locale)
+            : issue,
+      ];
+    }),
   );
   const dialog = useRef<HTMLDialogElement>(null);
   const openSetup = useRef<HTMLButtonElement>(null);
@@ -322,22 +388,23 @@ export function DramaStudio({
   const [draggingFile, setDraggingFile] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const filename = sourceTab === "file" ? (file?.name ?? "") : "source.txt";
-  const title = filename.replace(/\.[^.]*$/u, "").trim() || "未命名短剧";
+  const title =
+    filename.replace(/\.[^.]*$/u, "").trim() || t("dramaInternal.studio.untitled", locale);
   const pasteProblem =
     sourceTab !== "paste" || !paste
       ? ""
       : !paste.trim()
-        ? "内容为空，先粘贴剧本或小说正文"
+        ? t("dramaInternal.studio.pasteEmpty", locale)
         : paste.length > 5_000_000
-          ? "内容超过 500 万字，请删减后再试"
+          ? t("dramaInternal.studio.pasteTooLong", locale)
           : "";
   function selectFile(picked: File) {
     const problem = /\.pdf$/iu.test(picked.name)
-      ? "PDF 暂不支持，请转成 txt / md / docx 后再上传"
+      ? t("dramaInternal.studio.pdfUnsupported", locale)
       : !/\.(txt|md|docx)$/iu.test(picked.name)
-        ? "仅支持 txt / md / docx 文件"
+        ? t("dramaInternal.studio.fileFormat", locale)
         : picked.size > 32 * 1024 * 1024
-          ? "文件超过 32 MiB"
+          ? t("dramaInternal.studio.fileTooLarge", locale)
           : "";
     changeSource(() => setFile(problem ? null : picked));
     setSourceProblem(problem);
@@ -366,7 +433,11 @@ export function DramaStudio({
     const fields = dramaImageFields(model, plugins);
     return {
       slot,
-      label: { character: "人物", scene: "场景", prop: "物品" }[slot],
+      label: {
+        character: t("dramaInternal.studio.character", locale),
+        scene: t("dramaInternal.studio.scene", locale),
+        prop: t("dramaInternal.studio.prop", locale),
+      }[slot],
       fields,
       params: settleDramaImageParams(fields, slot, paramPicks[slot]),
     };
@@ -410,24 +481,31 @@ export function DramaStudio({
   const sourceUnits = currentPreview?.value ?? preview?.value ?? preflight;
   const modelBlocked = currentPreview?.code === "DRAMA_CONTEXT";
   const startBlock = !textModels.length
-    ? "请在模型与渠道中启用可用的 Agent 模型"
+    ? t("dramaInternal.studio.agentRequired", locale)
     : !sourceKind
-      ? "先确认是剧本还是小说"
+      ? t("dramaInternal.studio.kindRequired", locale)
       : !styleKey
-        ? "先选一个画风"
+        ? t("dramaInternal.studio.styleRequired", locale)
         : modelBlocked
-          ? "所选模型装不下原文，请换一个"
+          ? t("dramaInternal.studio.contextBlocked", locale)
           : undefined;
+  const [creditsBefore, creditsAfter] = t("dramaInternal.studio.creditEstimate", locale).split(
+    "{credits}",
+  );
   const previousEstimate = sourceUnits;
   const planning = previousEstimate?.planning;
   const countLabel =
-    previousEstimate?.exactEpisodes?.toLocaleString("en-US") ??
+    previousEstimate?.exactEpisodes?.toLocaleString(locale) ??
     (planning &&
-      `${planning.episodeMin.toLocaleString("en-US")}${planning.episodeMax === planning.episodeMin ? "" : `–${planning.episodeMax.toLocaleString("en-US")}`}`);
+      `${planning.episodeMin.toLocaleString(locale)}${planning.episodeMax === planning.episodeMin ? "" : `–${planning.episodeMax.toLocaleString(locale)}`}`);
   const unitWord =
-    ({ chapter: "章", episode: "集", scene: "场" } as Record<string, string>)[
-      sourceUnits?.kind ?? ""
-    ] ?? "段";
+    (
+      {
+        chapter: t("dramaInternal.studio.chapter", locale),
+        episode: t("dramaInternal.studio.episodeUnit", locale),
+        scene: t("dramaInternal.studio.sceneUnit", locale),
+      } as Record<string, string>
+    )[sourceUnits?.kind ?? ""] ?? t("dramaInternal.studio.sectionUnit", locale);
   const hasCurrentPreview = !!currentPreview;
   useEffect(() => {
     if (
@@ -467,7 +545,7 @@ export function DramaStudio({
           setPreview((previous) => ({
             key: previewKey,
             value: previous?.value,
-            error: "无法读取预估",
+            error: t("dramaInternal.studio.estimateFailed", locale),
           }));
       }
     }, 300);
@@ -485,6 +563,7 @@ export function DramaStudio({
     sourceKind,
     rangeEnd,
     previewKey,
+    locale,
   ]);
   const [error, setError] = useState("");
   const { busy, run } = useAssistantAction(setError);
@@ -512,12 +591,16 @@ export function DramaStudio({
       try {
         await flushPaper.current?.();
       } catch {
-        setNotice("当前剧本尚未保存，请先处理保存提示");
+        setNotice(t("dramaInternal.studio.scriptNotSaved", locale));
         return;
       }
       const latest = await window.desktop.projects.drama({ projectHandle });
       if (!latest.ok || !latest.value) {
-        setError(latest.ok ? "短剧不存在" : (latest.error.message ?? latest.error.code));
+        setError(
+          latest.ok
+            ? t("dramaInternal.studio.missing", locale)
+            : (latest.error.message ?? latest.error.code),
+        );
         return;
       }
       const step = scriptNextStep(latest.value);
@@ -533,10 +616,10 @@ export function DramaStudio({
       for (const write of writers) await write();
       return true;
     } catch {
-      setNotice("当前编辑尚未保存，请先处理保存提示");
+      setNotice(t("dramaInternal.studio.editNotSaved", locale));
       return false;
     }
-  }, [writers]);
+  }, [writers, locale]);
   useEffect(() => {
     flushBeforeClose.current = flushDrafts;
     return () => {
@@ -549,7 +632,7 @@ export function DramaStudio({
       try {
         if (await assetEditor.save()) return true;
       } catch {}
-      setNotice("画布尚未保存，请检查保存状态后重试");
+      setNotice(t("dramaInternal.studio.canvasNotSaved", locale));
       return false;
     }
     return true;
@@ -611,20 +694,28 @@ export function DramaStudio({
   async function planTask(action: PlanningAction) {
     const result = await window.desktop.projects.drama({ projectHandle, planningAction: action });
     if (!result.ok || !result.value)
-      throw Error(result.ok ? "短剧不存在" : (result.error.message ?? result.error.code));
+      throw Error(
+        result.ok
+          ? t("dramaInternal.studio.missing", locale)
+          : (result.error.message ?? result.error.code),
+      );
     acceptDocument(result.value);
   }
   async function recoverTask(job: NonNullable<DramaDocument["jobs"]>[number]) {
-    if (!(await flushNavigation())) throw Error("请先保存当前编辑");
+    if (!(await flushNavigation())) throw Error(t("dramaInternal.studio.saveFirst", locale));
     const result = await window.desktop.projects.drama({ projectHandle });
     if (!result.ok || !result.value)
-      throw Error(result.ok ? "短剧不存在" : (result.error.message ?? result.error.code));
+      throw Error(
+        result.ok
+          ? t("dramaInternal.studio.missing", locale)
+          : (result.error.message ?? result.error.code),
+      );
     const latest = result.value;
     acceptDocument(latest);
     if ((job.episode_order ?? 0) !== (latest.episode_order ?? 0))
-      throw Error("分集顺序已变化，请从当前分集重新选择任务");
+      throw Error(t("dramaInternal.studio.orderChangedTask", locale));
     const episodes = latest.episodes.filter((ep) => job.episodes.includes(ep.episode_no));
-    if (!episodes.length) throw Error("任务涉及的分集已移除");
+    if (!episodes.length) throw Error(t("dramaInternal.studio.taskEpisodesRemoved", locale));
     const available = episodes.filter(
       (ep) => !ep.locked && !job.done_episodes?.includes(ep.episode_no),
     );
@@ -645,9 +736,10 @@ export function DramaStudio({
       );
   }
   async function quoteTaskPrompts(job: NonNullable<DramaDocument["jobs"]>[number]) {
-    if (!(await flushNavigation()) || !(await assetEditor.save())) throw Error("请先保存当前编辑");
+    if (!(await flushNavigation()) || !(await assetEditor.save()))
+      throw Error(t("dramaInternal.studio.saveFirst", locale));
     if ((job.episode_order ?? 0) !== (doc?.episode_order ?? 0))
-      throw Error("分集顺序已变化，请重新选择分集");
+      throw Error(t("dramaInternal.studio.orderChanged", locale));
     const quote = await window.desktop.projects.estimateDramaBreakdown({
       projectHandle,
       episodes: job.episodes,
@@ -668,7 +760,11 @@ export function DramaStudio({
           repairPrompts: request,
         });
         if (!result.ok || !result.value)
-          throw Error(result.ok ? "短剧不存在" : (result.error.message ?? result.error.code));
+          throw Error(
+            result.ok
+              ? t("dramaInternal.studio.missing", locale)
+              : (result.error.message ?? result.error.code),
+          );
         acceptDocument(result.value);
       },
     };
@@ -684,9 +780,12 @@ export function DramaStudio({
   return (
     <DramaFlushers.Provider value={writers}>
       <DramaSaveStatus.Provider value={reportSave}>
-        <main className="drama-studio" aria-label="短剧工作室">
+        <main className="drama-studio" aria-label={t("dramaInternal.studio.label", locale)}>
           {projectTabs && projectTabs.length > 1 && (
-            <nav className="drama-project-tabs" aria-label="打开的短剧项目">
+            <nav
+              className="drama-project-tabs"
+              aria-label={t("dramaInternal.studio.openProjects", locale)}
+            >
               {projectTabs.map((entry) => (
                 <div
                   key={entry.recentEntryId}
@@ -704,8 +803,11 @@ export function DramaStudio({
                   </button>
                   <button
                     type="button"
-                    aria-label={`关闭${entry.displayName}标签`}
-                    title="关闭标签，保留后台任务"
+                    aria-label={t("dramaInternal.studio.closeTab", locale).replace(
+                      "{title}",
+                      () => entry.displayName,
+                    )}
+                    title={t("dramaInternal.studio.closeTabHint", locale)}
                     onClick={() => void visitTab(entry, true)}
                   >
                     <X size={13} />
@@ -719,7 +821,7 @@ export function DramaStudio({
               doc={doc}
               controls={{
                 projectId,
-                saveLabel,
+                saveStatus,
                 access: {
                   projectHandle,
                   saved: acceptDocument,
@@ -753,7 +855,9 @@ export function DramaStudio({
                     });
                     if (!result.ok || !result.value)
                       throw Error(
-                        result.ok ? "短剧不存在" : (result.error.message ?? result.error.code),
+                        result.ok
+                          ? t("dramaInternal.studio.missing", locale)
+                          : (result.error.message ?? result.error.code),
                       );
                     acceptDocument(result.value);
                   },
@@ -779,7 +883,7 @@ export function DramaStudio({
               <button type="button" onClick={close}>
                 {returnLabel}
               </button>
-              <h1>短剧工作室</h1>
+              <h1>{t("dramaInternal.studio.label", locale)}</h1>
             </header>
           )}
           {doc && settingsOpen && (
@@ -844,15 +948,18 @@ export function DramaStudio({
             error ? (
               <DramaWorkspaceState
                 kind="error"
-                title="短剧读取失败"
+                title={t("dramaInternal.studio.loadFailed", locale)}
                 description={settingsError(error)}
-                action={{ label: "重试读取", onClick: () => void read() }}
+                action={{
+                  label: t("dramaInternal.studio.retryLoad", locale),
+                  onClick: () => void read(),
+                }}
               />
             ) : (
               <DramaWorkspaceState
                 kind="loading"
-                title="正在读取短剧"
-                description="正在准备片场、分集和制作状态。"
+                title={t("dramaInternal.studio.loading", locale)}
+                description={t("dramaInternal.studio.loadingHint", locale)}
               />
             )
           ) : doc === null ? (
@@ -860,31 +967,31 @@ export function DramaStudio({
               <div className="drama-source-intro">
                 <span className="drama-source-kicker">
                   <Clapperboard size={14} aria-hidden="true" />
-                  灵可短剧工作室 · 开拍入口
+                  {t("dramaInternal.studio.introLabel", locale)}
                 </span>
-                <h2>把剧本交给灵可</h2>
-                <p>从一页灵感，到一部可以开拍的短剧。</p>
+                <h2>{t("dramaInternal.studio.introTitle", locale)}</h2>
+                <p>{t("dramaInternal.studio.introHint", locale)}</p>
                 <div className="drama-source-notes">
-                  <span>自动拆分分集</span>
-                  <span>智能识别场景</span>
-                  <span>一键生成分镜</span>
+                  <span>{t("dramaInternal.studio.autoEpisodes", locale)}</span>
+                  <span>{t("dramaInternal.studio.smartScenes", locale)}</span>
+                  <span>{t("dramaInternal.studio.oneClickStoryboard", locale)}</span>
                 </div>
               </div>
               <fieldset disabled={busy}>
                 <div className="drama-source-panel-head">
                   <div>
-                    <strong>先交给我原文</strong>
-                    <small>上传文件，或直接粘贴剧本 / 小说正文</small>
+                    <strong>{t("dramaInternal.studio.sourceTitle", locale)}</strong>
+                    <small>{t("dramaInternal.studio.sourceHint", locale)}</small>
                   </div>
                   <span className="drama-source-step">01 / 03</span>
                 </div>
-                <fieldset data-ui-group aria-label="剧本来源">
+                <fieldset data-ui-group aria-label={t("dramaInternal.studio.sourceLabel", locale)}>
                   <button
                     type="button"
                     aria-pressed={sourceTab === "file"}
                     onClick={() => sourceTab !== "file" && changeSource(() => setSourceTab("file"))}
                   >
-                    上传剧本 / 小说
+                    {t("dramaInternal.studio.uploadSource", locale)}
                   </button>
                   <button
                     type="button"
@@ -893,7 +1000,7 @@ export function DramaStudio({
                       sourceTab !== "paste" && changeSource(() => setSourceTab("paste"))
                     }
                   >
-                    粘贴正文
+                    {t("dramaInternal.studio.pasteLabel", locale)}
                   </button>
                 </fieldset>
                 {sourceTab === "file" ? (
@@ -901,7 +1008,7 @@ export function DramaStudio({
                     data-ui-group
                     className="drama-file-drop"
                     data-dragging={draggingFile || undefined}
-                    aria-label="剧本文件"
+                    aria-label={t("dramaInternal.studio.scriptFile", locale)}
                     onDragOver={(event) => {
                       event.preventDefault();
                       if (!busy && event.dataTransfer.types.includes("Files"))
@@ -921,7 +1028,7 @@ export function DramaStudio({
                     <input
                       type="file"
                       accept=".txt,.md,.docx"
-                      aria-label="剧本文件"
+                      aria-label={t("dramaInternal.studio.scriptFile", locale)}
                       ref={fileInput}
                       hidden
                       onChange={(event) => {
@@ -931,7 +1038,7 @@ export function DramaStudio({
                       }}
                     />
                     <FileText size={26} aria-hidden="true" />
-                    <span>{file?.name ?? "拖入剧本或小说"}</span>
+                    <span>{file?.name ?? t("dramaInternal.studio.dropSource", locale)}</span>
                     {file && (
                       <small>
                         {file.size >= 1024 * 1024
@@ -944,11 +1051,13 @@ export function DramaStudio({
                       className="drama-file-pick"
                       onClick={() => fileInput.current?.click()}
                     >
-                      {file ? "更换" : "选择文件"}
+                      {file
+                        ? t("dramaInternal.studio.replaceFile", locale)
+                        : t("dramaInternal.studio.chooseFile", locale)}
                     </button>
                     {file && (
                       <button type="button" onClick={() => changeSource(() => setFile(null))}>
-                        移除
+                        {t("dramaInternal.studio.removeFile", locale)}
                       </button>
                     )}
                   </fieldset>
@@ -957,25 +1066,27 @@ export function DramaStudio({
                     <textarea
                       rows={12}
                       required
-                      aria-label="粘贴正文"
-                      placeholder="粘贴剧本或小说正文"
+                      aria-label={t("dramaInternal.studio.pasteLabel", locale)}
+                      placeholder={t("dramaInternal.studio.pastePlaceholder", locale)}
                       value={paste}
                       onChange={(event) => changeSource(() => setPaste(event.target.value))}
                     />
                     {paste.length > 0 && (
                       <small>
-                        {paste.length.toLocaleString()} / {Number(5_000_000).toLocaleString()} 字
+                        {t("dramaInternal.studio.characterCount", locale)
+                          .replace("{count}", paste.length.toLocaleString(locale))
+                          .replace("{max}", (5_000_000).toLocaleString(locale))}
                       </small>
                     )}
                   </label>
                 )}
                 <footer>
-                  <span>txt · md · docx　500 万字以内</span>
+                  <span>{t("dramaInternal.studio.sourceLimits", locale)}</span>
                   <button
                     ref={openSetup}
                     type="button"
-                    aria-label="开始"
-                    title="预检原文并设置开拍；规则认不出体裁时，会将原文采样交给当前文本模型判断"
+                    aria-label={t("dramaInternal.studio.start", locale)}
+                    title={t("dramaInternal.studio.preflightHint", locale)}
                     disabled={busy || (sourceTab === "file" ? !file : !paste || !!pasteProblem)}
                     onClick={() =>
                       void run(async () => {
@@ -1021,7 +1132,9 @@ export function DramaStudio({
                                 });
                         if (!result.ok) {
                           setSourceProblem(
-                            result.error.message ?? settingsError(result.error.code),
+                            result.error.message === "没有可读取的剧本正文"
+                              ? t("dramaInternal.studio.noReadableScript", locale)
+                              : (result.error.message ?? settingsError(result.error.code)),
                           );
                           return;
                         }
@@ -1055,7 +1168,7 @@ export function DramaStudio({
               )}
               <dialog
                 ref={dialog}
-                aria-label="开拍设置"
+                aria-label={t("dramaInternal.studio.setup", locale)}
                 className="drama-start-dialog"
                 onClose={() => {
                   setSetupOpen(false);
@@ -1122,13 +1235,15 @@ export function DramaStudio({
                             setPreflight(undefined);
                           }
                           setSourceProblem(
-                            result.error.message ?? settingsError(result.error.code),
+                            result.error.message === "没有可读取的剧本正文"
+                              ? t("dramaInternal.studio.noReadableScript", locale)
+                              : (result.error.message ?? settingsError(result.error.code)),
                           );
                         }
                       });
                     }}
                   >
-                    <h2>开拍设置</h2>
+                    <h2>{t("dramaInternal.studio.setup", locale)}</h2>
                     <div className="drama-start-file">
                       <span aria-hidden="true">
                         <FileText size={20} />
@@ -1137,31 +1252,45 @@ export function DramaStudio({
                         <strong>{filename}</strong>
                         {sourceUnits && (
                           <small>
-                            {sourceUnits.chars >= 10000
-                              ? `${(sourceUnits.chars / 10000).toFixed(1).replace(/\.0$/, "")} 万字`
-                              : `${sourceUnits.chars.toLocaleString("en-US")} 字`}{" "}
-                            · {sourceUnits.units.toLocaleString("en-US")} {unitWord}
+                            {locale === "zh-CN" && sourceUnits.chars >= 10000
+                              ? t("dramaInternal.studio.charactersTenThousands", locale).replace(
+                                  "{count}",
+                                  (sourceUnits.chars / 10000).toFixed(1).replace(/\.0$/, ""),
+                                )
+                              : t("dramaInternal.studio.characters", locale).replace(
+                                  "{count}",
+                                  sourceUnits.chars.toLocaleString(locale),
+                                )}{" "}
+                            · {sourceUnits.units.toLocaleString(locale)} {unitWord}
                           </small>
                         )}
                       </div>
                       <FieldMenu
                         container={dialog}
-                        label="原文类型"
+                        label={t("dramaInternal.studio.sourceType", locale)}
                         kind="source"
                         value={
                           sourceKind === "novel"
-                            ? "小说"
+                            ? t("dramaInternal.studio.novel", locale)
                             : sourceKind === "script"
-                              ? "剧本"
-                              : "请选择"
+                              ? t("dramaInternal.studio.script", locale)
+                              : t("dramaInternal.studio.chooseSource", locale)
                         }
                       >
                         {(close) => (
                           <>
                             {(
                               [
-                                ["novel", "小说", "先改编成剧本"],
-                                ["script", "剧本", "直接导入，不改编"],
+                                [
+                                  "novel",
+                                  t("dramaInternal.studio.novel", locale),
+                                  t("dramaInternal.studio.novelAction", locale),
+                                ],
+                                [
+                                  "script",
+                                  t("dramaInternal.studio.script", locale),
+                                  t("dramaInternal.studio.scriptAction", locale),
+                                ],
                               ] as const
                             ).map(([key, name, note]) => (
                               <button
@@ -1188,21 +1317,29 @@ export function DramaStudio({
                     {preflight && (
                       <>
                         <div className="drama-start-basis">
-                          依据：{preflight.kindSignals}
+                          {t("dramaInternal.studio.detectionBasis", locale).replace(
+                            "{signals}",
+                            () => sourceSignals(preflight.kindSignals, locale),
+                          )}
                           {sourceKind &&
-                            ` · ${sourceKind === "novel" ? "先改编成剧本" : sourceUnits?.kind === "episode" ? "按原分集直接导入" : "未找到分集标记，将按场次切集"}`}
+                            ` · ${sourceKind === "novel" ? t("dramaInternal.studio.novelAction", locale) : sourceUnits?.kind === "episode" ? t("dramaInternal.studio.importEpisodes", locale) : t("dramaInternal.studio.splitScenes", locale)}`}
                           {preflight.issues.length > 0 && (
                             <>
                               {" "}
                               ·{" "}
                               <details>
-                                <summary>已处理 {preflight.issues.length} 处</summary>
+                                <summary>
+                                  {t("dramaInternal.studio.issuesHandled", locale).replace(
+                                    "{count}",
+                                    String(preflight.issues.length),
+                                  )}
+                                </summary>
                                 <ul>
                                   {keyedItems(
                                     preflight.issues,
                                     (issue) => issue.kind + issue.message,
                                   ).map(({ item: issue, key }) => (
-                                    <li key={key}>{issue.message}</li>
+                                    <li key={key}>{sourceIssue(issue, locale)}</li>
                                   ))}
                                 </ul>
                               </details>
@@ -1211,18 +1348,27 @@ export function DramaStudio({
                         </div>
                         <div className="drama-start-divider" />
                         <div className="drama-start-field">
-                          <span>规划范围</span>
+                          <span>{t("dramaInternal.studio.planningRange", locale)}</span>
                           {sourceKind === "script" ? (
                             <span className="drama-start-episodes">
-                              剧本一次切完 · {countLabel} 集
+                              {t("dramaInternal.studio.scriptEpisodeCount", locale).replace(
+                                "{count}",
+                                countLabel ?? "",
+                              )}
                             </span>
                           ) : (
                             <div className="drama-start-chips">
                               <FieldMenu
                                 container={dialog}
-                                label="规划范围"
+                                label={t("dramaInternal.studio.planningRange", locale)}
                                 kind="range"
-                                value={rangeEnd ? `规划到第 ${rangeEnd} ${unitWord}` : "全部"}
+                                value={
+                                  rangeEnd
+                                    ? t("dramaInternal.studio.rangeThrough", locale)
+                                        .replace("{end}", String(rangeEnd))
+                                        .replace("{unit}", unitWord)
+                                    : t("dramaInternal.studio.allUnits", locale)
+                                }
                               >
                                 {(close) => (
                                   <>
@@ -1240,15 +1386,22 @@ export function DramaStudio({
                                           }}
                                         >
                                           {end
-                                            ? `规划到第 ${end} ${unitWord}`
-                                            : `全部（${sourceUnits?.units} ${unitWord}）`}
+                                            ? t("dramaInternal.studio.rangeThrough", locale)
+                                                .replace("{end}", String(end))
+                                                .replace("{unit}", unitWord)
+                                            : t("dramaInternal.studio.allUnitCount", locale)
+                                                .replace("{count}", String(sourceUnits?.units))
+                                                .replace("{unit}", unitWord)}
                                         </button>
                                       ))}
                                     <label>
-                                      第{" "}
+                                      {t("dramaInternal.studio.rangeInputPrefix", locale)}{" "}
                                       <input
                                         type="number"
-                                        aria-label={`规划到第几${unitWord}`}
+                                        aria-label={t(
+                                          "dramaInternal.studio.rangeInputLabel",
+                                          locale,
+                                        ).replace("{unit}", unitWord)}
                                         min={1}
                                         max={sourceUnits?.units}
                                         defaultValue={
@@ -1278,29 +1431,37 @@ export function DramaStudio({
                               {planning && !currentPreview?.error && (
                                 <div className="drama-range-estimate" aria-busy={!currentPreview}>
                                   <span>
-                                    预计约 {planning.episodeMin.toLocaleString("en-US")}
-                                    {planning.episodeMax !== planning.episodeMin &&
-                                      `–${planning.episodeMax.toLocaleString("en-US")}`}{" "}
-                                    集
+                                    {t("dramaInternal.studio.episodeEstimate", locale).replace(
+                                      "{count}",
+                                      planning.episodeMin.toLocaleString(locale) +
+                                        (planning.episodeMax === planning.episodeMin
+                                          ? ""
+                                          : `–${planning.episodeMax.toLocaleString(locale)}`),
+                                    )}
                                   </span>
                                   <i aria-hidden="true">·</i>
                                   <span>
                                     {previousEstimate.priceUnavailable ? (
-                                      "未配置价格，暂无法估价"
+                                      t("dramaInternal.studio.priceMissing", locale)
                                     ) : (
                                       <>
-                                        研读与规划约{" "}
-                                        <em>{previousEstimate.credits.toLocaleString("en-US")}</em>{" "}
-                                        积分
+                                        {creditsBefore}
+                                        <em>{previousEstimate.credits.toLocaleString(locale)}</em>
+                                        {creditsAfter}
                                       </>
                                     )}
                                   </span>
                                   <i aria-hidden="true">·</i>
                                   <span>
-                                    约{" "}
                                     {planning.minutes < 60
-                                      ? `${Math.max(1, planning.minutes)} 分钟`
-                                      : `${(planning.minutes / 60).toFixed(1).replace(/\.0$/, "")} 小时`}
+                                      ? t("dramaInternal.studio.minuteEstimate", locale).replace(
+                                          "{count}",
+                                          String(Math.max(1, planning.minutes)),
+                                        )
+                                      : t("dramaInternal.studio.hourEstimate", locale).replace(
+                                          "{count}",
+                                          (planning.minutes / 60).toFixed(1).replace(/\.0$/, ""),
+                                        )}
                                   </span>
                                 </div>
                               )}
@@ -1310,7 +1471,7 @@ export function DramaStudio({
                       </>
                     )}
                     <fieldset className="drama-ratio">
-                      <legend>画幅</legend>
+                      <legend>{t("dramaInternal.studio.aspectRatio", locale)}</legend>
                       <div>
                         {(
                           [
@@ -1349,10 +1510,10 @@ export function DramaStudio({
                       onSeconds={setSeconds}
                     />
                     <div className="drama-start-field">
-                      <span>文本模型</span>
+                      <span>{t("dramaInternal.studio.textModel", locale)}</span>
                       <DramaStartModel
                         container={dialog}
-                        kind="文本"
+                        kind="text"
                         models={textModels}
                         plugins={plugins}
                         loading={loadingModels}
@@ -1367,10 +1528,10 @@ export function DramaStudio({
                       )}
                     </div>
                     <div className="drama-start-field">
-                      <span>视频模型</span>
+                      <span>{t("dramaInternal.studio.videoModel", locale)}</span>
                       <DramaStartModel
                         container={dialog}
-                        kind="视频"
+                        kind="video"
                         models={videoModels}
                         plugins={plugins}
                         loading={loadingModels}
@@ -1380,12 +1541,12 @@ export function DramaStudio({
                       />
                     </div>
                     <div className="drama-start-field">
-                      <span>资产图片</span>
+                      <span>{t("dramaInternal.studio.assetImages", locale)}</span>
                       {imageRows.map(({ slot, label, fields, params }) => (
                         <div key={slot} className="drama-start-chips">
                           <DramaStartModel
                             container={dialog}
-                            kind="图片"
+                            kind="image"
                             prefix={label}
                             models={imageModels}
                             plugins={plugins}
@@ -1421,14 +1582,14 @@ export function DramaStudio({
                     {error && <DramaNotice tone="error">{settingsError(error)}</DramaNotice>}
                     <footer>
                       <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>
-                        取消
+                        {t("dramaInternal.studio.cancel", locale)}
                       </button>
                       <button
                         type="submit"
                         title={startBlock}
                         disabled={busy || !!startBlock || !prompts.ready}
                       >
-                        开始
+                        {t("dramaInternal.studio.start", locale)}
                       </button>
                     </footer>
                   </form>
@@ -1458,21 +1619,32 @@ export function DramaStudio({
                       if (!result.ok || !result.value) {
                         await read();
                         throw Error(
-                          result.ok ? "短剧不存在" : (result.error.message ?? result.error.code),
+                          result.ok
+                            ? t("dramaInternal.studio.missing", locale)
+                            : (result.error.message ?? result.error.code),
                         );
                       }
                       const remaining = result.value.episodes.length;
                       setDoc(result.value);
                       setScriptSelection(undefined);
                       setVideoSegment("");
-                      setNotice(`已删除第 ${target.no} 集`);
+                      setNotice(
+                        t("dramaInternal.studio.deletedEpisode", locale).replace(
+                          "{no}",
+                          String(target.no),
+                        ),
+                      );
                       nav.afterDelete(target.no, remaining);
                     }}
                     add={() =>
                       void run(async () => {
                         const result = await window.desktop.projects.drama({
                           projectHandle,
-                          addEpisode: { revision: doc.revision, title: "新的一集", script_md: "" },
+                          addEpisode: {
+                            revision: doc.revision,
+                            title: t("dramaInternal.studio.newEpisode", locale),
+                            script_md: "",
+                          },
                         });
                         if (!result.ok || !result.value) {
                           if (!result.ok) {
@@ -1488,7 +1660,12 @@ export function DramaStudio({
                         setDoc(result.value);
                         nav.go("script", no);
                         setVideoSegment("");
-                        setNotice(`已新增第 ${no} 集，可以直接手写剧本`);
+                        setNotice(
+                          t("dramaInternal.studio.addedEpisode", locale).replace(
+                            "{no}",
+                            String(no),
+                          ),
+                        );
                       })
                     }
                   />
@@ -1513,12 +1690,14 @@ export function DramaStudio({
                                     if (saved) {
                                       setStudioFace({ key: productionKey, canvas: false });
                                       setNotice("");
-                                    } else setNotice("画布尚未保存，请检查保存状态后重试");
+                                    } else
+                                      setNotice(t("dramaInternal.studio.canvasNotSaved", locale));
                                   },
-                                  () => setNotice("画布保存失败，请重试"),
+                                  () =>
+                                    setNotice(t("dramaInternal.studio.canvasSaveFailed", locale)),
                                 )
                           }
-                          listLabel="片场"
+                          listLabel={t("dramaInternal.studio.studio", locale)}
                           listIcon={Clapperboard}
                         />
                       )}
@@ -1527,7 +1706,7 @@ export function DramaStudio({
                       )}
                       {!showStudioCanvas && (
                         <button data-batch type="button" onClick={() => setBatchOpen(true)}>
-                          批量生成脚本
+                          {t("dramaInternal.studio.batchScripts", locale)}
                         </button>
                       )}
                       {productionKey &&
@@ -1588,7 +1767,11 @@ export function DramaStudio({
                             pick={pickProvider}
                           />
                           <div ref={setGenerateHost} className="drama-studio-generate-slot">
-                            {!selectedSegment && <DramaGenerateButton reason="还没有片段" />}
+                            {!selectedSegment && (
+                              <DramaGenerateButton
+                                reason={t("dramaInternal.studio.noSegmentsReason", locale)}
+                              />
+                            )}
                           </div>
                         </div>
                       )}
@@ -1610,7 +1793,7 @@ export function DramaStudio({
                       className="drama-studio-canvas-face"
                       data-shown={showStudioCanvas}
                       inert={!showStudioCanvas}
-                      aria-label="片场画布"
+                      aria-label={t("dramaInternal.studio.studioCanvas", locale)}
                     >
                       <div className="drama-canvas-slot" ref={assetEditor.mount} />
                     </section>
@@ -1699,9 +1882,12 @@ export function DramaStudio({
                             )}
                             {!activeEpisode && (stage === "studio" || stage === "final") && (
                               <DramaEmptyState
-                                title="还没有分集"
-                                description="完成研读或分集规划后，分集会出现在这里。"
-                                action={{ label: "回到大纲", onClick: () => pick("outline") }}
+                                title={t("dramaInternal.studio.noEpisodes", locale)}
+                                description={t("dramaInternal.studio.noEpisodesHint", locale)}
+                                action={{
+                                  label: t("dramaInternal.studio.backToOutline", locale),
+                                  onClick: () => pick("outline"),
+                                }}
                               />
                             )}
                             {(stage !== "overview" && stage !== "assets" && activeEpisode
@@ -1710,13 +1896,15 @@ export function DramaStudio({
                             ).map((ep) => (
                               <section
                                 key={`${doc.episode_order ?? 0}:${ep.episode_no}`}
-                                aria-label="当前分集"
+                                aria-label={t("dramaInternal.studio.currentEpisode", locale)}
                               >
                                 {stage === "studio" && !panels && (
                                   <header className="drama-studio-episode-heading">
-                                    <small>当前分集 · 片场准备</small>
+                                    <small>{t("dramaInternal.studio.studioPrep", locale)}</small>
                                     <h2>
-                                      第 {ep.episode_no} 集 · {ep.title}
+                                      {t("dramaInternal.studio.episodeTitle", locale)
+                                        .replace("{no}", String(ep.episode_no))
+                                        .replace("{title}", () => ep.title)}
                                     </h2>
                                   </header>
                                 )}
@@ -1739,13 +1927,13 @@ export function DramaStudio({
                                     ep.script_status !== "ready" ? (
                                       <div className="dp-empty">
                                         <FileText size={32} />
-                                        <h3>这一集还没有剧本</h3>
+                                        <h3>{t("dramaInternal.studio.missingScript", locale)}</h3>
                                         <p>{ep.synopsis}</p>
                                         <button
                                           type="button"
                                           onClick={() => setScriptSelection([ep.episode_no])}
                                         >
-                                          生成剧本
+                                          {t("dramaInternal.studio.generateScript", locale)}
                                         </button>
                                       </div>
                                     ) : (
@@ -1788,17 +1976,22 @@ export function DramaStudio({
                                     {!ep.locked && (
                                       <section
                                         className="drama-studio-draft"
-                                        aria-label="分镜片段编辑"
+                                        aria-label={t("dramaInternal.studio.editDraft", locale)}
                                       >
                                         <header className="drama-studio-draft-heading">
                                           <div>
-                                            <small>第 {ep.episode_no} 集 · 片场草稿</small>
-                                            <h2>分镜片段</h2>
-                                            <p>
-                                              先补齐镜头提示词和时长，确认后即可进入资产拆解与生成。
-                                            </p>
+                                            <small>
+                                              {t("dramaInternal.studio.draftTitle", locale).replace(
+                                                "{no}",
+                                                String(ep.episode_no),
+                                              )}
+                                            </small>
+                                            <h2>
+                                              {t("dramaInternal.studio.shotSegments", locale)}
+                                            </h2>
+                                            <p>{t("dramaInternal.studio.draftHint", locale)}</p>
                                           </div>
-                                          <span>未锁定</span>
+                                          <span>{t("dramaInternal.studio.unlocked", locale)}</span>
                                         </header>
                                         {episodeSegments?.length ? (
                                           <ol className="drama-studio-draft-list">
@@ -1814,8 +2007,15 @@ export function DramaStudio({
                                           <div className="drama-studio-draft-empty">
                                             <FileText size={18} />
                                             <div>
-                                              <strong>还没有分镜片段</strong>
-                                              <p>从下面添加第一镜，内容会出现在片场时间线里。</p>
+                                              <strong>
+                                                {t("dramaInternal.studio.noDraftSegments", locale)}
+                                              </strong>
+                                              <p>
+                                                {t(
+                                                  "dramaInternal.studio.noDraftSegmentsHint",
+                                                  locale,
+                                                )}
+                                              </p>
                                             </div>
                                           </div>
                                         )}
@@ -1847,17 +2047,24 @@ export function DramaStudio({
                                           }}
                                         >
                                           <label>
-                                            <span>片段提示词</span>
+                                            <span>
+                                              {t("dramaInternal.studio.segmentPrompt", locale)}
+                                            </span>
                                             <textarea
                                               name="prompt"
                                               required
                                               maxLength={24000}
                                               rows={2}
-                                              placeholder="描述这一镜要发生什么，以及画面和动作重点"
+                                              placeholder={t(
+                                                "dramaInternal.studio.segmentPlaceholder",
+                                                locale,
+                                              )}
                                             />
                                           </label>
                                           <label className="drama-studio-draft-seconds">
-                                            <span>时长</span>
+                                            <span>
+                                              {t("dramaInternal.studio.duration", locale)}
+                                            </span>
                                             <div>
                                               <input
                                                 name="seconds"
@@ -1867,11 +2074,13 @@ export function DramaStudio({
                                                 defaultValue={5}
                                                 required
                                               />
-                                              <small>秒</small>
+                                              <small>
+                                                {t("dramaInternal.studio.seconds", locale)}
+                                              </small>
                                             </div>
                                           </label>
                                           <button type="submit" disabled={busy}>
-                                            添加片段
+                                            {t("dramaInternal.studio.addSegment", locale)}
                                           </button>
                                         </form>
                                       </section>
@@ -1928,7 +2137,9 @@ export function DramaStudio({
                                               },
                                             });
                                             if (!response.ok || !response.value)
-                                              throw Error("排序失败");
+                                              throw Error(
+                                                t("dramaInternal.studio.sortFailed", locale),
+                                              );
                                             const saved = response.value;
                                             setDoc((current) =>
                                               current && current.revision > saved.revision
@@ -1936,7 +2147,9 @@ export function DramaStudio({
                                                 : saved,
                                             );
                                           } catch {
-                                            setNotice("排序失败，已恢复原顺序");
+                                            setNotice(
+                                              t("dramaInternal.studio.sortRestored", locale),
+                                            );
                                             await read();
                                           }
                                         }}
@@ -2014,14 +2227,14 @@ export function DramaStudio({
                             <section
                               ref={setPreviewHost}
                               className="studio-panel-scroll studio-panel-preview"
-                              aria-label="片段预览"
+                              aria-label={t("dramaInternal.studio.segmentPreview", locale)}
                             />
                           }
                           editor={
                             <section
                               ref={setEditorHost}
                               className="studio-panel-scroll studio-panel-editor"
-                              aria-label="片段编辑"
+                              aria-label={t("dramaInternal.studio.segmentEditor", locale)}
                             >
                               {selectedSegment && attempt ? (
                                 <DramaSegmentHeading
@@ -2040,8 +2253,8 @@ export function DramaStudio({
                               ) : (
                                 <DramaEmptyState
                                   compact
-                                  title="这一集还没有片段"
-                                  description="点击下方时间线末尾的「+」新建第一个片段。"
+                                  title={t("dramaInternal.studio.noSegments", locale)}
+                                  description={t("dramaInternal.studio.noSegmentsHint", locale)}
                                 />
                               )}
                             </section>

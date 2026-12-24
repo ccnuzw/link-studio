@@ -1,4 +1,5 @@
 import type { DirectorScene } from "@link-studio/core";
+import { t } from "../i18n";
 
 type PropShape = DirectorScene["props"][number]["shape"];
 type GeometryShape = "box" | "plane" | "cylinder" | "sphere";
@@ -40,19 +41,47 @@ const stairs = (): Part[] =>
   });
 
 export const PROP_PRESETS: Record<PropShape, PropPreset> = {
-  box: { label: "立方体", category: "geometry", size: [1, 1, 1] },
-  cylinder: { label: "圆柱", category: "geometry", size: [0.6, 1, 0.6] },
-  sphere: { label: "球体", category: "geometry", size: [0.8, 0.8, 0.8] },
-  plane: { label: "平面", category: "geometry", size: [4, 2.5, 0.05] },
+  box: {
+    get label() {
+      return t("directorAssets.prop.box");
+    },
+    category: "geometry",
+    size: [1, 1, 1],
+  },
+  cylinder: {
+    get label() {
+      return t("directorAssets.prop.cylinder");
+    },
+    category: "geometry",
+    size: [0.6, 1, 0.6],
+  },
+  sphere: {
+    get label() {
+      return t("directorAssets.prop.sphere");
+    },
+    category: "geometry",
+    size: [0.8, 0.8, 0.8],
+  },
+  plane: {
+    get label() {
+      return t("directorAssets.prop.plane");
+    },
+    category: "geometry",
+    size: [4, 2.5, 0.05],
+  },
 
   table: {
-    label: "桌子",
+    get label() {
+      return t("directorAssets.prop.table");
+    },
     category: "object",
     size: [1.4, 0.75, 0.8],
     parts: [box([0, 0.96, 0], [1, 0.08, 1]), ...legs(0.455, 0.4, [0.05, 0.92, 0.09], 0.46)],
   },
   chair: {
-    label: "椅子",
+    get label() {
+      return t("directorAssets.prop.chair");
+    },
     category: "object",
     size: [0.45, 0.9, 0.45],
     parts: [
@@ -62,7 +91,9 @@ export const PROP_PRESETS: Record<PropShape, PropPreset> = {
     ],
   },
   sofa: {
-    label: "沙发",
+    get label() {
+      return t("directorAssets.prop.sofa");
+    },
     category: "object",
     size: [2, 0.85, 0.9],
     parts: [
@@ -73,7 +104,9 @@ export const PROP_PRESETS: Record<PropShape, PropPreset> = {
     ],
   },
   bed: {
-    label: "床",
+    get label() {
+      return t("directorAssets.prop.bed");
+    },
     category: "object",
     size: [1.6, 0.6, 2],
     parts: [
@@ -85,7 +118,9 @@ export const PROP_PRESETS: Record<PropShape, PropPreset> = {
     ],
   },
   cabinet: {
-    label: "柜子",
+    get label() {
+      return t("directorAssets.prop.cabinet");
+    },
     category: "object",
     size: [0.9, 1.8, 0.45],
     parts: [
@@ -96,7 +131,9 @@ export const PROP_PRESETS: Record<PropShape, PropPreset> = {
     ],
   },
   door: {
-    label: "门",
+    get label() {
+      return t("directorAssets.prop.door");
+    },
     category: "object",
     size: [0.95, 2.1, 0.12],
     parts: [
@@ -108,14 +145,25 @@ export const PROP_PRESETS: Record<PropShape, PropPreset> = {
     ],
   },
   wall: {
-    label: "墙",
+    get label() {
+      return t("directorAssets.prop.wall");
+    },
     category: "object",
     size: [4, 2.6, 0.2],
     parts: [box([0, 0.47, 0], [1, 0.94, 0.8]), box([0, 0.97, 0], [1, 0.06, 1])],
   },
-  stairs: { label: "楼梯", category: "object", size: [1.2, 1.8, 3], parts: stairs() },
+  stairs: {
+    get label() {
+      return t("directorAssets.prop.stairs");
+    },
+    category: "object",
+    size: [1.2, 1.8, 3],
+    parts: stairs(),
+  },
   car: {
-    label: "汽车",
+    get label() {
+      return t("directorAssets.prop.car");
+    },
     category: "object",
     size: [1.9, 1.5, 4.4],
     parts: [
@@ -134,7 +182,9 @@ export const PROP_PRESETS: Record<PropShape, PropPreset> = {
     ],
   },
   tree: {
-    label: "树",
+    get label() {
+      return t("directorAssets.prop.tree");
+    },
     category: "object",
     size: [2, 4, 2],
     parts: [

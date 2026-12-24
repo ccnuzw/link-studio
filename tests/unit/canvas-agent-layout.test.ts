@@ -6,8 +6,8 @@ import type {
   CanvasAgentArrange,
   CanvasAgentOps,
 } from "../../packages/link-studio-core/src/canvas-agent";
-import { mapVideoCanvas } from "../../packages/link-studio-core/src/video-canvas-mapper";
-import { exportVideoCanvasParameters } from "../../packages/link-studio-core/src/video-canvas-parameters";
+import { mapLegacyCanvas } from "../../packages/link-studio-core/src/canvas-legacy-mapper";
+import { exportLegacyCanvasParameters } from "../../packages/link-studio-core/src/canvas-legacy-parameters";
 import { canvasBounds, compileArrange } from "../../src/main/project/canvas-agent-layout";
 import { compileAgentOps } from "../../src/main/project/canvas-agent-ops";
 import { mediaNodeFrame } from "../../src/renderer/workspace/media-node-model";
@@ -127,7 +127,7 @@ it("横竖图和分组交错创建的 180 种合法顺序均贴合且不重叠",
 
 for (const { name, w, h, ...data } of frames.cases) {
   it(`小镜工程导入后节点边界 · ${name}`, () => {
-    const imported = mapVideoCanvas(
+    const imported = mapLegacyCanvas(
       { nodes: [{ id: "frame", type: "canvas", data }] },
       () => undefined,
     );
@@ -137,7 +137,7 @@ for (const { name, w, h, ...data } of frames.cases) {
     if (node.data.kind !== "script")
       expect(mediaNodeFrame(node.data, [])).toEqual({ width: w, height: h });
     if (data.params?.ratio)
-      expect(exportVideoCanvasParameters(node.data).ratio).toBe(data.params.ratio);
+      expect(exportLegacyCanvasParameters(node.data).ratio).toBe(data.params.ratio);
   });
 }
 

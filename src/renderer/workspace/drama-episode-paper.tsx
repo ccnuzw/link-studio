@@ -2,6 +2,7 @@ import type { DramaDocument } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { Autosaver, type AutosaveStatus } from "./drama-autosave";
 import { useDramaSaveStatus } from "./drama-save-status";
 import { markdownExtensions, TextFormatBar } from "./text-editor-format";
@@ -30,6 +31,7 @@ export function EpisodePaper({
   refresh: () => Promise<void>;
   notify: (message: string) => void;
 }) {
+  const locale = useLocale();
   const no = episode?.episode_no;
   const value = documentField?.value ?? episode?.script_md ?? "";
   const revision = documentField?.revision ?? episode?.revision ?? 1;
@@ -65,10 +67,19 @@ export function EpisodePaper({
               }),
         });
         if (!result.ok || !result.value) {
-          const code = result.ok ? "短剧不存在" : result.error.code;
+          const code = result.ok
+            ? t("dramaInternal.episodePaper.dramaMissing", locale)
+            : result.error.code;
           if (code === "AGENT_APPROVAL_STALE") {
             callbacks.current.notify(
-              `${documentField?.label ?? `第 ${no} 集`}在别处被修改过，请复制草稿并重新载入。`,
+              t("dramaInternal.episodePaper.conflictNotice", locale).replace(
+                "{label}",
+                documentField?.label ??
+                  t("dramaInternal.episodePaper.episodeLabel", locale).replace(
+                    "{episode}",
+                    String(no),
+                  ),
+              ),
             );
             void callbacks.current.refresh();
           }
@@ -100,7 +111,7 @@ export function EpisodePaper({
     editorProps: {
       attributes: {
         role: "textbox",
-        "aria-label": documentField?.label ?? "分集剧本",
+        "aria-label": documentField?.label ?? t("dramaInternal.episodePaper.scriptLabel", locale),
         "aria-multiline": "true",
         class: "drama-paper-prose",
       },
@@ -122,12 +133,13 @@ export function EpisodePaper({
   useEffect(() => {
     registerFlush.current = async () => {
       await saver.flush();
-      if (saver.getStatus() !== "saved") throw Error("当前剧本尚未保存，请先处理保存提示");
+      if (saver.getStatus() !== "saved")
+        throw Error(t("dramaInternal.episodePaper.unsavedError", locale));
     };
     return () => {
       registerFlush.current = null;
     };
-  }, [registerFlush, saver]);
+  }, [registerFlush, saver, locale]);
   useEffect(() => {
     const flush = () => {
         void saver.flush();
@@ -151,16 +163,16 @@ export function EpisodePaper({
         <small aria-live="polite">
           {
             {
-              saved: "已保存",
-              dirty: "未保存",
-              saving: "保存中",
-              error: "保存失败",
-              conflict: "保存冲突",
+              saved: t("dramaInternal.episodePaper.saved", locale),
+              dirty: t("dramaInternal.episodePaper.dirty", locale),
+              saving: t("dramaInternal.episodePaper.saving", locale),
+              error: t("dramaInternal.episodePaper.saveFailed", locale),
+              conflict: t("dramaInternal.episodePaper.conflict", locale),
             }[status]
           }
           {status === "error" && (
             <button type="button" onClick={() => void saver.flush()}>
-              重试保存
+              {t("dramaInternal.episodePaper.retrySave", locale)}
             </button>
           )}
           {status === "conflict" && (
@@ -188,7 +200,7 @@ export function EpisodePaper({
                 saved(result.value);
               }}
             >
-              放弃草稿并载入最新版
+              {t("dramaInternal.episodePaper.discardAndLoad", locale)}
             </button>
           )}
         </small>

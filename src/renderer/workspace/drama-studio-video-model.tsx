@@ -1,5 +1,6 @@
 import type { PluginView, ProviderView } from "@link-studio/core";
 import { Check } from "lucide-react";
+import { t, useLocale } from "../i18n";
 import { videoNote } from "./drama-start-model";
 import { BarPicker } from "./drama-studio-seconds";
 import { ShotModelLogo } from "./shot-model-picker";
@@ -19,18 +20,29 @@ export function StudioVideoModel({
   plugins: PluginView[];
   pick: (id: string) => void;
 }) {
+  const locale = useLocale();
   return (
     <BarPicker
       modelMenu
-      name="视频模型"
-      title="生成片段视频用的模型"
+      name={t("dramaInternal.videoModel.name", locale)}
+      title={t("dramaInternal.videoModel.title", locale)}
       icon={model && <ShotModelLogo logo={model.config?.logo} />}
-      label={model?.config?.name ?? model?.label ?? (loading ? "加载模型…" : "没有可用的视频模型")}
+      label={
+        model?.config?.name ??
+        model?.label ??
+        (loading
+          ? t("dramaInternal.videoModel.loadingModel", locale)
+          : t("dramaInternal.videoModel.noModel", locale))
+      }
     >
       {(close) => (
         <>
           {!models.length && (
-            <div className="studio-model-empty">{loading ? "加载中…" : "暂无可用的视频模型"}</div>
+            <div className="studio-model-empty">
+              {loading
+                ? t("dramaInternal.videoModel.loading", locale)
+                : t("dramaInternal.videoModel.empty", locale)}
+            </div>
           )}
           {models.map((entry) => {
             const issue = issues.get(entry.id);

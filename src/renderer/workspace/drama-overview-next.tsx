@@ -1,14 +1,15 @@
 import type { DramaDocument } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
 import { ArrowRight, Clapperboard, ScanSearch, ScrollText } from "lucide-react";
+import { t, useLocale } from "../i18n";
 import { scriptNextStep } from "./drama-script-next";
 import type { Stage } from "./drama-workspace-nav";
 import "./drama-overview-next.css";
 
-const kinds = {
-  scripts: { icon: ScrollText, label: "去剧本" },
-  breakdown: { icon: ScanSearch, label: "拆解" },
-  shoot: { icon: Clapperboard, label: "进片场" },
+const kindIcons = {
+  scripts: ScrollText,
+  breakdown: ScanSearch,
+  shoot: Clapperboard,
 };
 
 function NextItem({
@@ -18,13 +19,22 @@ function NextItem({
   blocked,
   activate,
 }: {
-  kind: keyof typeof kinds;
+  kind: keyof typeof kindIcons;
   title: string;
   hint: string;
   blocked?: string;
   activate: () => void;
 }) {
-  const { icon: Icon, label } = kinds[kind];
+  const locale = useLocale();
+  const Icon = kindIcons[kind];
+  const label = t(
+    kind === "scripts"
+      ? "drama.goScripts"
+      : kind === "breakdown"
+        ? "drama.goBreakdown"
+        : "drama.goShoot",
+    locale,
+  );
   return (
     <div className="drama-next-item" data-kind={kind}>
       <span>
@@ -50,6 +60,7 @@ export function DramaOverviewNext({
   go: (stage: Stage, no: number) => void;
   openBreakdown: () => void;
 }) {
+  const locale = useLocale();
   const step = scriptNextStep(doc),
     toShoot: number[] = [];
   const pending = new Set(
@@ -61,22 +72,31 @@ export function DramaOverviewNext({
     if (ep.locked && (!segmented.has(no) || pending.has(no))) toShoot.push(no);
   }
   return (
-    <section className="drama-overview-next" aria-label="下一步">
-      <h2>下一步</h2>
+    <section className="drama-overview-next" aria-label={t("drama.next", locale)}>
+      <h2>{t("drama.next", locale)}</h2>
       <div>
         {step.kind === "scripts" ? (
           <NextItem
             kind="scripts"
-            title={`${step.episodes.length} 集还没有剧本`}
-            hint={`第 ${step.episodes.join("、")} 集`}
+            title={t("drama.scriptsMissing", locale).replace(
+              "{count}",
+              String(step.episodes.length),
+            )}
+            hint={t("drama.episodeList", locale).replace(
+              "{episodes}",
+              step.episodes.join(locale === "en-US" ? ", " : "、"),
+            )}
             activate={() => go("script", requirePresent(step.episodes[0], "step.episodes[0]"))}
           />
         ) : (
           step.kind === "breakdown" && (
             <NextItem
               kind="breakdown"
-              title={`${step.episodes.length} 集剧本已就绪`}
-              hint="拆解资产后才能生成分镜；拆解后剧本会锁定"
+              title={t("drama.scriptsReady", locale).replace(
+                "{count}",
+                String(step.episodes.length),
+              )}
+              hint={t("drama.breakdownHint", locale)}
               blocked={step.blocked}
               activate={openBreakdown}
             />
@@ -85,15 +105,18 @@ export function DramaOverviewNext({
         {toShoot.length > 0 && (
           <NextItem
             kind="shoot"
-            title={`${toShoot.length} 集等着出片`}
-            hint={`第 ${toShoot.join("、")} 集`}
+            title={t("drama.waitingShoot", locale).replace("{count}", String(toShoot.length))}
+            hint={t("drama.episodeList", locale).replace(
+              "{episodes}",
+              toShoot.join(locale === "en-US" ? ", " : "、"),
+            )}
             activate={() => go("studio", requirePresent(toShoot[0], "toShoot[0]"))}
           />
         )}
         {step.kind === "none" && !toShoot.length && (
           <p className="drama-next-empty">
             <ArrowRight size={14} />
-            暂时没有待办
+            {t("drama.noNext", locale)}
           </p>
         )}
       </div>

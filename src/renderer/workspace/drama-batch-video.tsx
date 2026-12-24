@@ -2,6 +2,7 @@ import { AlertDialog } from "@base-ui/react/alert-dialog";
 import type { DramaDocument } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
 import { useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { DramaChoiceContent } from "./drama-choice-content";
 
 type Segment = NonNullable<DramaDocument["segments"]>[number];
@@ -35,6 +36,7 @@ export function DramaBatchVideo({
   refresh: () => Promise<void>;
   report: (message: string) => void;
 }) {
+  const locale = useLocale();
   const [question, setQuestion] = useState<Question>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -68,7 +70,7 @@ export function DramaBatchVideo({
     try {
       const all = await targets();
       if (!all.length) {
-        report("没有待生成的片段");
+        report(t("dramaInternal.batchVideo.nonePending", locale));
         return;
       }
       const prompts = new Map<string, string>();
@@ -87,22 +89,41 @@ export function DramaBatchVideo({
         const queue = [...missing, ...stale];
         if (queue.length) {
           const options: Question["options"] = [
-            { key: "adapt", label: "转写后生成", count: all.length },
-            { key: "source", label: "原稿生成", count: all.length },
+            {
+              key: "adapt",
+              label: t("dramaInternal.batchVideo.generateAfterAdapt", locale),
+              count: all.length,
+            },
+            {
+              key: "source",
+              label: t("dramaInternal.batchVideo.generateSource", locale),
+              count: all.length,
+            },
           ];
           if (prompts.size)
-            options.push({ key: "ready", label: "只生成已转写的", count: prompts.size });
+            options.push({
+              key: "ready",
+              label: t("dramaInternal.batchVideo.onlyReady", locale),
+              count: prompts.size,
+            });
           const edited = stale.filter((item) => item.adaptations?.[format]?.edited).length;
           const stats = [
-            { label: "已就绪", value: prompts.size },
-            { label: "未转写", value: missing.length },
-            { label: "已过期", value: stale.length },
+            { label: t("dramaInternal.batchVideo.ready", locale), value: prompts.size },
+            { label: t("dramaInternal.batchVideo.missing", locale), value: missing.length },
+            { label: t("dramaInternal.batchVideo.stale", locale), value: stale.length },
           ].filter((item) => item.value > 0);
           const pick = await ask({
-            title: `${queue.length} 个片段还没转写为 ${format === "h3" ? "H3" : "通用"}`,
+            title: t("dramaInternal.batchVideo.notAdaptedTitle", locale)
+              .replace("{count}", String(queue.length))
+              .replace(
+                "{format}",
+                format === "h3" ? "H3" : t("dramaInternal.batchVideo.genericFormat", locale),
+              ),
             stats,
             options,
-            note: edited ? `${edited} 个转写稿被手改过，重新转写会覆盖` : undefined,
+            note: edited
+              ? t("dramaInternal.batchVideo.editedNote", locale).replace("{count}", String(edited))
+              : undefined,
           });
           if (!pick) return;
           if (pick === "source") for (const item of queue) prompts.set(item.id, item.prompt);
@@ -129,10 +150,15 @@ export function DramaBatchVideo({
             await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
             if (failed.length)
               messages.push(
-                `${failed.length} 个片段转写失败，已跳过：片段 ${failed
-                  .sort((first, second) => first - second)
-                  .map((no) => String(no).padStart(2, "0"))
-                  .join("、")}`,
+                t("dramaInternal.batchVideo.rewriteFailed", locale)
+                  .replace("{count}", String(failed.length))
+                  .replace(
+                    "{segments}",
+                    failed
+                      .sort((first, second) => first - second)
+                      .map((no) => String(no).padStart(2, "0"))
+                      .join(t("dramaInternal.common.listSeparator", locale)),
+                  ),
               );
           }
         }
@@ -155,9 +181,14 @@ export function DramaBatchVideo({
       if (
         dead.length &&
         !(await ask({
-          title: "有引用已失效",
-          description: `「${dead.join("」「")}」对应的资产已被删除，这部分只会按文字提交。要继续批量生成吗？`,
-          options: [{ key: "continue", label: "继续生成" }],
+          title: t("dramaInternal.batchVideo.deadRefsTitle", locale),
+          description: t("dramaInternal.batchVideo.deadRefsDescription", locale).replace(
+            "{refs}",
+            dead.join(t("dramaInternal.batchVideo.refSeparator", locale)),
+          ),
+          options: [
+            { key: "continue", label: t("dramaInternal.batchVideo.continueGenerate", locale) },
+          ],
         }))
       )
         return;
@@ -165,10 +196,18 @@ export function DramaBatchVideo({
       const submitted = await Promise.allSettled(plans.map((entry) => entry.submit()));
       for (const entry of [...prepared, ...submitted])
         if (entry.status === "rejected")
-          messages.push(entry.reason instanceof Error ? entry.reason.message : "生成请求失败");
+          messages.push(
+            entry.reason instanceof Error
+              ? entry.reason.message
+              : t("dramaInternal.batchVideo.requestFailed", locale),
+          );
       await refresh();
     } catch (error) {
-      messages.push(error instanceof Error ? error.message : "生成请求失败");
+      messages.push(
+        error instanceof Error
+          ? error.message
+          : t("dramaInternal.batchVideo.requestFailed", locale),
+      );
     } finally {
       pending.current = false;
       if (live.current) {
@@ -185,7 +224,7 @@ export function DramaBatchVideo({
         disabled={disabled || busy}
         onClick={() => void run()}
       >
-        批量生成分镜视频
+        {t("dramaInternal.batchVideo.generateAll", locale)}
       </button>
       {question && (
         <AlertDialog.Root
@@ -208,10 +247,10 @@ export function DramaBatchVideo({
                   <AlertDialog.Description>{question.description}</AlertDialog.Description>
                   <div>
                     <button type="button" onClick={() => decide()}>
-                      取消
+                      {t("dramaInternal.common.cancel", locale)}
                     </button>
                     <button type="button" data-primary onClick={() => decide("continue")}>
-                      继续生成
+                      {t("dramaInternal.batchVideo.continueGenerate", locale)}
                     </button>
                   </div>
                 </>

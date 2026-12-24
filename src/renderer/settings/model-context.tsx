@@ -1,6 +1,7 @@
 import { type ModelConfig, modelContextLimits, type SettingsValues } from "@link-studio/core";
 import { Check, Sparkles } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { formatNumber } from "../i18n";
 
 type Props = {
   config: ModelConfig;
@@ -64,7 +65,7 @@ function LimitsHint({ config, id, revision, name, gemini, patch }: Props) {
       <span>
         <Sparkles size={14} />
         {result.source === "upstream" ? "渠道上游返回" : "内置模型库"}：上下文{" "}
-        {result.window.toLocaleString("en-US")} · 最大输出 {result.output.toLocaleString("en-US")}
+        {formatNumber(result.window)} · 最大输出 {formatNumber(result.output)}
         {agent && result.vision !== undefined && ` · ${result.vision ? "能看图" : "不能看图"}`}
         {agent && result.video !== undefined && ` · ${result.video ? "能看视频" : "不能看视频"}`}
       </span>

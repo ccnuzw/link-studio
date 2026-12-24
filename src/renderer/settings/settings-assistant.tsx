@@ -1,4 +1,5 @@
 import type {
+  AppLocale,
   ProviderView,
   SettingsApproval,
   SettingsEvent,
@@ -261,6 +262,7 @@ const readSettingsSession = (sessionId: string, after: number, before?: number) 
 
 export function SettingsAssistant({
   loadingModels,
+  replyLocale,
   route,
   close,
   resolveJump,
@@ -271,6 +273,7 @@ export function SettingsAssistant({
   refresh,
 }: {
   loadingModels: boolean;
+  replyLocale: AppLocale;
   resolveJump: CardJump;
   close: () => void;
   route?: SettingsPage;
@@ -406,6 +409,7 @@ export function SettingsAssistant({
         sessionId,
         providerId: provider?.id ?? "active-run",
         message: text,
+        replyLocale,
         ...(!state?.activeRun &&
           refs.length > 0 && {
             route,

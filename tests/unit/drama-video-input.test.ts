@@ -6,11 +6,13 @@ import {
   type ProjectAsset,
   type ProjectCanvasView,
 } from "@link-studio/core";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
+import { setLocale } from "../../src/renderer/i18n";
 import { dramaVideoInput } from "../../src/renderer/workspace/drama-video-input";
 import { requireTestValue } from "../require-test-value";
 
 const options = modelGenerationOptions("video", "doubao-video", "doubao-seedance-2-0");
+afterEach(() => setLocale("zh-CN"));
 test("开拍和片段禁用不收参考图的视频模型，保留同一适配器的图生视频模型", () => {
   const plugins = [{ hash: "fixture", key: "alibaba-video", origin: "builtin" as const }];
   const issue = (model: string) =>
@@ -177,6 +179,31 @@ test("声音任务进行中时阻止提交，场景节点已删除时沿用原�
     referenceAssetIds: [],
   });
   expect(result.notices).toContain("引用已失效：旧场景");
+  expect(result.refs).toContainEqual(
+    expect.objectContaining({ id: "gone", label: "旧场景", stateKey: "invalid", state: "已失效" }),
+  );
+
+  setLocale("en-US");
+  const english = dramaVideoInput(
+    "@[旧场景](gone)",
+    3,
+    "4:3",
+    { ...options, durations: [4, 8] },
+    graph,
+    assets,
+    [],
+  );
+  expect(english.refs).toContainEqual(
+    expect.objectContaining({
+      id: "gone",
+      label: "旧场景",
+      stateKey: "invalid",
+      state: "Unavailable",
+    }),
+  );
+  expect(english.refs.filter((ref) => ref.stateKey === "invalid").map((ref) => ref.label)).toEqual([
+    "旧场景",
+  ]);
 });
 
 test("无主图和音色的角色退回文字，而已有的两张场景图不能被静默截断", () => {

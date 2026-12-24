@@ -3,15 +3,12 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { FolderOpen, Hand, History, MousePointer2, Plus, Redo2, Undo2 } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import type { ComponentProps } from "react";
+import { t, useLocale } from "../i18n";
 import { AddNodeMenu } from "./add-node-menu";
 import { CanvasControlTip } from "./canvas-control-tip";
 import { canvasModifier } from "./canvas-keys";
 import "./canvas-view-controls.css";
 
-const tools = [
-  [false, "选择", "V", MousePointer2],
-  [true, "抓手", "H", Hand],
-] as const;
 const tap = { scale: 0.96 };
 
 export function CanvasEditToolbar({
@@ -45,15 +42,20 @@ export function CanvasEditToolbar({
   openTasks: () => void;
   tasksOpen: boolean;
 }) {
+  const locale = useLocale();
   const side = orientation === "horizontal" ? "top" : "right";
   const divider = orientation === "horizontal" ? "vertical" : "horizontal";
+  const tools = [
+    [false, t("toolbar.select", locale), "V", MousePointer2],
+    [true, t("toolbar.hand", locale), "H", Hand],
+  ] as const;
   return (
     <Tooltip.Provider delay={0}>
       <div
         className="canvas-controls canvas-edit-controls"
         role="toolbar"
         aria-orientation={orientation}
-        aria-label="画布编辑"
+        aria-label={t("toolbar.label", locale)}
       >
         <div className="canvas-control-pill">
           <AddNodeMenu
@@ -63,7 +65,7 @@ export function CanvasEditToolbar({
               <motion.button
                 type="button"
                 whileTap={tap}
-                aria-label="添加节点"
+                aria-label={t("toolbar.add", locale)}
                 disabled={locked}
                 className="canvas-edit-add"
               >
@@ -71,7 +73,7 @@ export function CanvasEditToolbar({
               </motion.button>
             }
             wrapTrigger={(trigger) => (
-              <CanvasControlTip side={side} label="添加节点">
+              <CanvasControlTip side={side} label={t("toolbar.add", locale)}>
                 {trigger}
               </CanvasControlTip>
             )}
@@ -105,22 +107,30 @@ export function CanvasEditToolbar({
             </div>
           </LayoutGroup>
           <hr data-ui-divider aria-orientation={divider} />
-          <CanvasControlTip label="撤销" shortcut={`${canvasModifier}Z`} side={side}>
+          <CanvasControlTip
+            label={t("toolbar.undo", locale)}
+            shortcut={`${canvasModifier}Z`}
+            side={side}
+          >
             <motion.button
               type="button"
               whileTap={tap}
-              aria-label="撤销"
+              aria-label={t("toolbar.undo", locale)}
               disabled={!canUndo}
               onClick={undo}
             >
               <Undo2 size={16} />
             </motion.button>
           </CanvasControlTip>
-          <CanvasControlTip label="重做" shortcut={`⇧${canvasModifier}Z`} side={side}>
+          <CanvasControlTip
+            label={t("toolbar.redo", locale)}
+            shortcut={`⇧${canvasModifier}Z`}
+            side={side}
+          >
             <motion.button
               type="button"
               whileTap={tap}
-              aria-label="重做"
+              aria-label={t("toolbar.redo", locale)}
               disabled={!canRedo}
               onClick={redo}
             >
@@ -130,27 +140,32 @@ export function CanvasEditToolbar({
           <hr data-ui-divider aria-orientation={divider} className="canvas-edit-wide" />
           {openProjectAssets ? (
             <Menu.Root modal={false}>
-              <CanvasControlTip label="素材" side={side}>
-                <Menu.Trigger aria-label="素材" disabled={assetsDisabled}>
+              <CanvasControlTip label={t("toolbar.assets", locale)} side={side}>
+                <Menu.Trigger aria-label={t("toolbar.assets", locale)} disabled={assetsDisabled}>
                   <FolderOpen size={16} />
                 </Menu.Trigger>
               </CanvasControlTip>
               <Menu.Portal>
                 <Menu.Positioner side={side} sideOffset={8} className="canvas-frame-positioner">
-                  <Menu.Popup className="canvas-frame-menu canvas-view-menu" aria-label="素材">
-                    <Menu.Item onClick={openProjectAssets}>项目素材</Menu.Item>
-                    <Menu.Item onClick={openAssets}>从资产库添加</Menu.Item>
+                  <Menu.Popup
+                    className="canvas-frame-menu canvas-view-menu"
+                    aria-label={t("toolbar.assets", locale)}
+                  >
+                    <Menu.Item onClick={openProjectAssets}>
+                      {t("toolbar.projectAssets", locale)}
+                    </Menu.Item>
+                    <Menu.Item onClick={openAssets}>{t("toolbar.library", locale)}</Menu.Item>
                   </Menu.Popup>
                 </Menu.Positioner>
               </Menu.Portal>
             </Menu.Root>
           ) : (
-            <CanvasControlTip label="资产库" side={side}>
+            <CanvasControlTip label={t("toolbar.assetLibrary", locale)} side={side}>
               <motion.button
                 type="button"
                 className="canvas-edit-wide"
                 whileTap={tap}
-                aria-label="资产库"
+                aria-label={t("toolbar.assetLibrary", locale)}
                 disabled={assetsDisabled}
                 onClick={openAssets}
               >
@@ -158,12 +173,15 @@ export function CanvasEditToolbar({
               </motion.button>
             </CanvasControlTip>
           )}
-          <CanvasControlTip label={openProjectAssets ? "任务" : "任务历史"} side={side}>
+          <CanvasControlTip
+            label={t(openProjectAssets ? "toolbar.tasks" : "toolbar.taskHistory", locale)}
+            side={side}
+          >
             <motion.button
               type="button"
               className={openProjectAssets ? undefined : "canvas-edit-wide"}
               whileTap={tap}
-              aria-label={openProjectAssets ? "任务" : "任务历史"}
+              aria-label={t(openProjectAssets ? "toolbar.tasks" : "toolbar.taskHistory", locale)}
               aria-pressed={tasksOpen}
               onClick={openTasks}
             >

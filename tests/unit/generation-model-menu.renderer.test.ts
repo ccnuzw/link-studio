@@ -1,16 +1,9 @@
 // @vitest-environment jsdom
 import type { ProviderView } from "@link-studio/core";
-import { act, createElement, createRef } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { createElement, createRef } from "react";
+import { expect, it, vi } from "vitest";
 import { GenerationModelMenu } from "../../src/renderer/workspace/generation-model-menu";
-
-const roots: Root[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  vi.restoreAllMocks();
-});
+import { mountRenderer, stubProperty } from "./renderer-test";
 
 function provider(id: string): ProviderView {
   return {
@@ -26,60 +19,12 @@ function provider(id: string): ProviderView {
 }
 
 it("模型菜单保留 dialog portal，并让横向宽度受可用视口约束", () => {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  roots.push(root);
   const dialogRef = createRef<HTMLDialogElement>();
   const models = [provider("a"), provider("b")];
-
-  act(() =>
-    root.render(
-      createElement(
-        "dialog",
-        { ref: dialogRef },
-        createElement(GenerationModelMenu, {
-          models,
-          plugins: [],
-          current: models[0],
-          status: "ready",
-          offline: false,
-          choose: () => false,
-          disabled: false,
-          container: dialogRef,
-        }),
-      ),
-    ),
-  );
-  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="选择模型"]');
-  expect(trigger).not.toBeNull();
-  act(() => trigger?.click());
-
-  const popup = dialogRef.current?.querySelector<HTMLElement>(
-    '.generation-model-menu[aria-label="选择模型"]',
-  );
-  expect(popup).not.toBeNull();
-  expect(popup?.style.maxWidth).toBe("var(--available-width)");
-  expect(popup?.closest("dialog")).toBe(dialogRef.current);
-  expect(popup?.parentElement?.getAttribute("data-side")).not.toBeNull();
-
-  host.remove();
-});
-
-it("键盘焦点移动到模型选项时把该选项滚入可见区域", () => {
-  const scrollIntoView = vi.fn();
-  Object.defineProperty(Element.prototype, "scrollIntoView", {
-    configurable: true,
-    value: scrollIntoView,
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  roots.push(root);
-  const models = Array.from({ length: 12 }, (_, index) => provider(String(index)));
-
-  act(() =>
-    root.render(
+  const view = mountRenderer(
+    createElement(
+      "dialog",
+      { ref: dialogRef },
       createElement(GenerationModelMenu, {
         models,
         plugins: [],
@@ -88,20 +33,48 @@ it("键盘焦点移动到模型选项时把该选项滚入可见区域", () => {
         offline: false,
         choose: () => false,
         disabled: false,
+        container: dialogRef,
       }),
     ),
   );
-  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="选择模型"]');
-  act(() => trigger?.click());
+
+  const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-label="选择模型"]');
+  expect(trigger).not.toBeNull();
+  view.click(trigger);
+
+  const popup = dialogRef.current?.querySelector<HTMLElement>(
+    '.generation-model-menu[aria-label="选择模型"]',
+  );
+  expect(popup).not.toBeNull();
+  expect(popup?.style.maxWidth).toBe("var(--available-width)");
+  expect(popup?.closest("dialog")).toBe(dialogRef.current);
+  expect(popup?.parentElement?.getAttribute("data-side")).not.toBeNull();
+});
+
+it("键盘焦点移动到模型选项时把该选项滚入可见区域", () => {
+  const scrollIntoView = vi.fn();
+  stubProperty(Element.prototype, "scrollIntoView", scrollIntoView);
+  const models = Array.from({ length: 12 }, (_, index) => provider(String(index)));
+  const view = mountRenderer(
+    createElement(GenerationModelMenu, {
+      models,
+      plugins: [],
+      current: models[0],
+      status: "ready",
+      offline: false,
+      choose: () => false,
+      disabled: false,
+    }),
+  );
+
+  const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-label="选择模型"]');
+  view.click(trigger);
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
   expect(items).toHaveLength(12);
-  act(() => items.at(-1)?.focus());
+  items.at(-1)?.focus();
   expect(scrollIntoView).toHaveBeenCalledWith({
     block: "nearest",
     inline: "nearest",
     behavior: "instant",
   });
-
-  host.remove();
-  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });

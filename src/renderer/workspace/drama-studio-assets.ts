@@ -1,9 +1,14 @@
-import { dramaAssetMeta, type ProjectCanvasView } from "@link-studio/core";
+import { type AppLocale, dramaAssetMeta, type ProjectCanvasView } from "@link-studio/core";
+import { getLocale, t } from "../i18n";
 import { linkKind } from "./link-rules";
 
 export const studioAssetDragType = "application/x-drama-asset";
 
-export function studioAssets(graph: ProjectCanvasView | undefined, episodeNo: number) {
+export function studioAssets(
+  graph: ProjectCanvasView | undefined,
+  episodeNo: number,
+  locale: AppLocale = getLocale(),
+) {
   return (graph?.nodes ?? []).flatMap((node) => {
     if (node.type !== "creative") return [];
     const meta = dramaAssetMeta(node.data);
@@ -15,7 +20,8 @@ export function studioAssets(graph: ProjectCanvasView | undefined, episodeNo: nu
         type,
         source: {
           id: node.id,
-          label: node.data.label || meta?.name || "音频",
+          label:
+            node.data.label || meta?.name || t("dramaInternal.studioAssets.unnamedAudio", locale),
           kind: linkKind(node.data),
           assetId: node.data.assetId,
         },

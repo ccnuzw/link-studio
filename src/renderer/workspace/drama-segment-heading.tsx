@@ -1,6 +1,7 @@
 import type { DramaDocument } from "@link-studio/core";
 import { Loader2, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { t, useLocale } from "../i18n";
 import { DramaDeleteDialog } from "./drama-episode-delete";
 import type { editorAttempt } from "./drama-segment-status";
 
@@ -19,34 +20,40 @@ export function DramaSegmentHeading({
   saved: (doc: DramaDocument) => void;
   attempt: ReturnType<typeof editorAttempt>;
 }) {
+  const locale = useLocale();
   const [target, setTarget] = useState<Segment>();
   return (
     <div className="studio-segment-heading">
       <h2>
-        第 {segment.episode_no} 集 · 第 {segment.seq + 1} 段
+        {t("dramaInternal.segmentHeading.title", locale)
+          .replace("{episode}", String(segment.episode_no))
+          .replace("{segment}", String(segment.seq + 1))}
       </h2>
       {attempt.state !== "idle" && (
         <span role="status" className="studio-segment-status" data-state={attempt.state}>
           {attempt.state === "running" && <Loader2 aria-hidden size={12} />}
           {attempt.state === "running"
-            ? "生成中"
+            ? t("dramaInternal.segmentHeading.generating", locale)
             : attempt.state === "failed"
-              ? "生成失败"
-              : "已出视频"}
+              ? t("dramaInternal.segmentHeading.failed", locale)
+              : t("dramaInternal.segmentHeading.ready", locale)}
         </span>
       )}
       <button
         type="button"
-        aria-label="删除这个片段"
-        title="删除这个片段"
+        aria-label={t("dramaInternal.segmentHeading.delete", locale)}
+        title={t("dramaInternal.segmentHeading.delete", locale)}
         onClick={() => setTarget(segment)}
       >
         <Trash2 size={16} />
       </button>
       {target && (
         <DramaDeleteDialog
-          title={`删除片段 ${String(target.seq + 1).padStart(2, "0")}？`}
-          description="只删除这个片段和它的提示词；已经生成的视频和素材不会被删除。"
+          title={t("dramaInternal.segmentHeading.deleteTitle", locale).replace(
+            "{segment}",
+            String(target.seq + 1).padStart(2, "0"),
+          )}
+          description={t("dramaInternal.segmentHeading.deleteDescription", locale)}
           close={() => setTarget(undefined)}
           remove={async () => {
             const result = await window.desktop.projects.drama({
@@ -58,7 +65,7 @@ export function DramaSegmentHeading({
               },
             });
             if (!result.ok) throw Error(result.error.message);
-            if (!result.value) throw Error("删除失败，请稍后重试");
+            if (!result.value) throw Error(t("dramaInternal.segmentHeading.deleteFailed", locale));
             saved(result.value);
           }}
         />

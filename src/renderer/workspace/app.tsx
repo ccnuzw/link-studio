@@ -7,6 +7,7 @@ import type {
   GenerationInput,
   GenerationJob,
   ImportStatus,
+  MediaInspection,
   ProjectActivation,
   ProjectAsset,
   ProjectCanvasView,
@@ -22,12 +23,13 @@ import {
   gridBounds,
   imageDisplaySize,
   isAppInfo,
+  isAssetCanvasTransfer,
   isPlainGeneratedMedia,
   jobFailureReason,
   jobIsTerminal,
   parseCanvasExchange,
   prepareCanvasExchange,
-  prepareVideoCanvasExchange,
+  prepareCanvasImport,
   queueFullMessage,
   requirePresent,
 } from "@link-studio/core";
@@ -125,9 +127,10 @@ import "./text-editor.css";
 import type { GroupHue } from "@link-studio/core";
 import { createPortal, flushSync } from "react-dom";
 import { toast } from "sonner";
+import { errorMessage, getLocale, t, useLocale } from "../i18n";
 import { copySettingsText } from "../settings/copy-settings-text";
 import type { RenderFilingPicker } from "../settings/filing-library";
-import { SettingsPage } from "../settings/settings-page";
+import { SettingsPage, settingsError } from "../settings/settings-page";
 import {
   ALIGN_ENTER_PX,
   ALIGN_RELEASE_PX,
@@ -151,7 +154,7 @@ import {
 import { CanvasEditToolbar } from "./canvas-edit-toolbar";
 import { canvasModifier } from "./canvas-keys";
 import { CanvasMiniMap } from "./canvas-minimap";
-import { canvasPreviewItem, collectCanvasPreviews } from "./canvas-preview-items";
+import { canvasPreviewItem, collectCanvasPreviews, previewBytes } from "./canvas-preview-items";
 import { CanvasProjectBar } from "./canvas-project-bar";
 import { CanvasShortcuts } from "./canvas-shortcuts";
 import { CanvasShortcutsDialog } from "./canvas-shortcuts-dialog";
@@ -387,34 +390,56 @@ function isBlankPane(target: EventTarget, root: Element) {
     )
   );
 }
-const assetErrors: Record<string, string> = {
-  ASSET_READ_FAILED: "文件无法读取或媒体内容无效",
-  ASSET_IMPORT_CANCELLED: "已取消媒体处理",
-  ASSET_TYPE_UNSUPPORTED: "暂不支持此文件类型",
-  ASSET_SIZE_LIMIT: "媒体超过导入限制",
-  ASSET_STORAGE_FAILED: "无法写入项目副本或保存素材定位",
-  ASSET_REFERENCE_CHANGED: "文件内容与原素材不一致，请选择内容相同的文件",
-  ASSET_NOT_FOUND: "素材文件不可用，请刷新项目文件列表或重新定位",
-  ASSET_IN_USE: "素材在画布或其他项目内容中被引用，请先解除引用",
-  TOKEN_INVALID_OR_EXPIRED: "选择已过期，请重新选择文件",
-  PROJECT_CONFLICT: "项目已更新，请重试",
-  PROJECT_SAVE_FAILED: "无法保存项目，请检查磁盘或重新打开项目",
-};
+const assetErrors = new Proxy<Record<string, string>>(
+  {
+    ASSET_READ_FAILED: "文件无法读取或媒体内容无效",
+    ASSET_IMPORT_CANCELLED: "已取消媒体处理",
+    ASSET_TYPE_UNSUPPORTED: "暂不支持此文件类型",
+    ASSET_SIZE_LIMIT: "媒体超过导入限制",
+    ASSET_STORAGE_FAILED: "无法写入项目副本或保存素材定位",
+    ASSET_REFERENCE_CHANGED: "文件内容与原素材不一致，请选择内容相同的文件",
+    ASSET_NOT_FOUND: "素材文件不可用，请刷新项目文件列表或重新定位",
+    ASSET_IN_USE: "素材在画布或其他项目内容中被引用，请先解除引用",
+    TOKEN_INVALID_OR_EXPIRED: "选择已过期，请重新选择文件",
+    PROJECT_CONFLICT: "项目已更新，请重试",
+    PROJECT_SAVE_FAILED: "无法保存项目，请检查磁盘或重新打开项目",
+  },
+  {
+    get(messages, code: string) {
+      const fallback = messages[code];
+      return fallback ? errorMessage(code, fallback, getLocale()) : undefined;
+    },
+  },
+);
 
 function AssetPreview({
   asset,
   url,
+  projectHandle,
   close,
 }: {
   asset: ProjectAsset;
   url: string;
+  projectHandle: string;
   close: () => void;
 }) {
+  const locale = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
+  const [inspection, setInspection] = useState<MediaInspection>();
   useEffect(() => {
     dialog.current?.showModal();
-  }, []);
+    let active = true;
+    void window.desktop.projects
+      .inspectMedia({ projectHandle, assetId: asset.assetId })
+      .then((result) => {
+        if (active && result.ok) setInspection(result.value);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [projectHandle, asset.assetId]);
   return (
     <dialog
       ref={dialog}
@@ -425,11 +450,75 @@ function AssetPreview({
       <header>
         <h2 id="asset-preview-name">{asset.displayName}</h2>
         <button type="button" onClick={() => dialog.current?.close()}>
-          关闭预览
+          {t("assetPreview.close", locale)}
         </button>
       </header>
+      {inspection && (
+        <dl className="asset-inspection" aria-label={t("assetPreview.info", locale)}>
+          <div>
+            <dt>{t("assetPreview.size", locale)}</dt>
+            <dd>{previewBytes(inspection.sizeBytes)}</dd>
+          </div>
+          {inspection.width && inspection.height && (
+            <div>
+              <dt>{t("assetPreview.dimensions", locale)}</dt>
+              <dd>
+                {inspection.width} × {inspection.height}
+              </dd>
+            </div>
+          )}
+          {inspection.displayAspect && (
+            <div>
+              <dt>{t("assetPreview.aspect", locale)}</dt>
+              <dd>{inspection.displayAspect.toFixed(2)}:1</dd>
+            </div>
+          )}
+          {inspection.durationMs !== undefined && (
+            <div>
+              <dt>{t("assetPreview.duration", locale)}</dt>
+              <dd>
+                {t("assetPreview.seconds", locale).replace(
+                  "{value}",
+                  (inspection.durationMs / 1000).toFixed(2),
+                )}
+              </dd>
+            </div>
+          )}
+          {(inspection.videoCodec || inspection.audioCodec) && (
+            <div>
+              <dt>{t("assetPreview.codec", locale)}</dt>
+              <dd>{[inspection.videoCodec, inspection.audioCodec].filter(Boolean).join(" / ")}</dd>
+            </div>
+          )}
+          {inspection.frameRate && (
+            <div>
+              <dt>{t("assetPreview.frameRate", locale)}</dt>
+              <dd>
+                {t("assetPreview.fps", locale).replace("{value}", inspection.frameRate.toFixed(2))}
+              </dd>
+            </div>
+          )}
+          {inspection.sampleRate && (
+            <div>
+              <dt>{t("assetPreview.sampleRate", locale)}</dt>
+              <dd>
+                {t("assetPreview.khz", locale).replace(
+                  "{value}",
+                  String(inspection.sampleRate / 1000),
+                )}
+              </dd>
+            </div>
+          )}
+          {inspection.channels && (
+            <div>
+              <dt>{t("assetPreview.channels", locale)}</dt>
+              <dd>{inspection.channels}</dd>
+            </div>
+          )}
+        </dl>
+      )}
       {failed ? (
-        <p role="alert">无法播放此素材。请检查文件或媒体编码。</p>
+        <p role="alert">{t("assetPreview.playbackFailed", locale)}</p>
       ) : asset.mediaType === "image" ? (
         <img src={url} alt={asset.displayName} onError={() => setFailed(true)} />
       ) : asset.mediaType === "video" ? (
@@ -934,6 +1023,7 @@ function flowEdges(canvas: ProjectCanvasView, selected?: ReadonlySet<string>): F
 }
 
 function RuntimePanel() {
+  const locale = useLocale();
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -943,13 +1033,18 @@ function RuntimePanel() {
     try {
       const result = await window.desktop.app.getInfo();
       if (result.ok && isAppInfo(result.data)) setInfo(result.data);
-      else setError(result.ok ? "桌面返回的数据格式无效" : result.error.message);
+      else
+        setError(
+          result.ok
+            ? t("error.invalidDesktopData", locale)
+            : settingsError(result.error.code, locale),
+        );
     } catch {
-      setError("未连接桌面宿主，请使用桌面应用启动。");
+      setError(t("error.desktopUnavailable", locale));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [locale]);
   useEffect(() => {
     void inspect();
   }, [inspect]);
@@ -958,10 +1053,10 @@ function RuntimePanel() {
     <section className="runtime-panel">
       <div className="panel-title">
         <Cpu size={18} />
-        <h2>运行环境</h2>
+        <h2>{t("home.runtime", locale)}</h2>
       </div>
-      <p className="muted">通过受限桌面接口读取当前应用信息。</p>
-      {loading && <p role="status">正在检查…</p>}
+      <p className="muted">{t("home.runtimeDescription", locale)}</p>
+      {loading && <p role="status">{t("home.checking", locale)}</p>}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -971,17 +1066,17 @@ function RuntimePanel() {
         <>
           <div className="connection-status">
             <Check size={15} />
-            桌面连接正常
+            {t("home.connected", locale)}
           </div>
           <dl>
             <div>
-              <dt>应用</dt>
+              <dt>{t("home.application", locale)}</dt>
               <dd>
                 {info.productName} {info.version}
               </dd>
             </div>
             <div>
-              <dt>平台</dt>
+              <dt>{t("home.platform", locale)}</dt>
               <dd>
                 {info.platform} / {info.arch}
               </dd>
@@ -1007,7 +1102,7 @@ function RuntimePanel() {
         disabled={loading}
         onClick={() => void inspect()}
       >
-        重新检查
+        {t("home.recheck", locale)}
       </button>
     </section>
   );
@@ -1015,6 +1110,10 @@ function RuntimePanel() {
 
 export function App() {
   const [viewPreferences, changeViewPreferences, viewPreferenceError] = useCanvasViewPreferences();
+  const locale = useLocale();
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
   const [showSettings, setShowSettings] = useState(false);
   const [dramaHandle, setDramaHandle] = useState("");
   const [canvasHost] = useState(() => document.createElement("div"));
@@ -1024,7 +1123,9 @@ export function App() {
   const settingsPage = (renderFilingPicker?: RenderFilingPicker) =>
     showSettings && (
       <SettingsPage
-        returnLabel={projectSession ? `返回${projectSession.name}` : "返回首页"}
+        returnLabel={
+          projectSession ? `返回${projectSession.name}` : t("settings.returnHome", locale)
+        }
         preferences={viewPreferences}
         changePreferences={changeViewPreferences}
         preferenceError={viewPreferenceError}
@@ -1969,8 +2070,8 @@ export function App() {
   const refreshRecent = useCallback(async () => {
     const result = await window.desktop.projects.listRecent({});
     if (result.ok) setRecentProjects(result.value.projects);
-    else setProjectError(result.error.messageKey);
-  }, []);
+    else setProjectError(settingsError(result.error.code, locale));
+  }, [locale]);
   useEffect(() => {
     void refreshRecent();
   }, [refreshRecent]);
@@ -1982,12 +2083,15 @@ export function App() {
   }, [hasBackgroundTasks, refreshRecent]);
 
   const assetScope = useRef<string>(undefined);
-  const refreshAssets = useCallback(async (projectHandle: string) => {
-    const result = await window.desktop.projects.listAssets({ projectHandle });
-    if (assetScope.current !== projectHandle) return;
-    if (result.ok) setAssets(result.value.assets);
-    else setProjectError(result.error.messageKey);
-  }, []);
+  const refreshAssets = useCallback(
+    async (projectHandle: string) => {
+      const result = await window.desktop.projects.listAssets({ projectHandle });
+      if (assetScope.current !== projectHandle) return;
+      if (result.ok) setAssets(result.value.assets);
+      else setProjectError(settingsError(result.error.code, locale));
+    },
+    [locale],
+  );
   const trimVideo = async (
     nodeId: string,
     asset: ProjectAsset,
@@ -2305,9 +2409,9 @@ export function App() {
       try {
         if (file.size > 10 * 1024 * 1024) throw new Error("交换文件超过 10 MB 限制");
         const raw = JSON.parse(await file.text());
-        const upstream = raw?.format === "video-canvas/canvas";
-        const initial = upstream
-          ? prepareVideoCanvasExchange(raw, [])
+        const assetExchange = isAssetCanvasTransfer(raw);
+        const initial = assetExchange
+          ? prepareCanvasImport(raw, [])
           : prepareCanvasExchange(parseCanvasExchange(raw), new Set());
         const needed = new Set(initial.report.missingAssetIds);
         const matches: ProjectAsset[] = [];
@@ -2316,14 +2420,14 @@ export function App() {
           const page = await window.desktop.projects.globalLibrary(before ? { before } : {});
           if (!page.ok) throw new Error("无法核对个人资产库，请重试。");
           for (const { asset } of page.value.items)
-            if (needed.delete(upstream ? asset.sha256 : asset.assetId)) matches.push(asset);
+            if (needed.delete(assetExchange ? asset.sha256 : asset.assetId)) matches.push(asset);
           if (!page.value.next || (before && page.value.next >= before)) break;
           before = page.value.next;
         }
         const prepared = !matches.length
           ? initial
-          : upstream
-            ? prepareVideoCanvasExchange(raw, matches)
+          : assetExchange
+            ? prepareCanvasImport(raw, matches)
             : prepareCanvasExchange(
                 parseCanvasExchange(raw),
                 new Set(matches.map((asset) => asset.assetId)),
@@ -5335,7 +5439,7 @@ export function App() {
           }
           data-panel={sidePanel ?? "closed"}
         >
-          <main className="canvas-area" ref={canvasArea} aria-label="创作画布">
+          <main className="canvas-area" ref={canvasArea} aria-label={t("home.canvas", locale)}>
             {!dramaCanvasSlot && (
               <CanvasViewSettings
                 preferences={viewPreferences}
@@ -7037,6 +7141,7 @@ export function App() {
                       all.map((node) => node.data.label),
                       source.data.label,
                       takes,
+                      t("directorAssets.export.firstFrameSuffix", locale),
                     );
                     const links = added.map((node) => ({
                       id: crypto.randomUUID(),
@@ -7282,7 +7387,13 @@ export function App() {
               }}
             />
           )}
-          {preview && <AssetPreview {...preview} close={() => setPreview(null)} />}
+          {preview && (
+            <AssetPreview
+              {...preview}
+              projectHandle={projectSession.projectHandle}
+              close={() => setPreview(null)}
+            />
+          )}
           {canvasPreview && (
             <ShotImagePreview
               items={previewItems}

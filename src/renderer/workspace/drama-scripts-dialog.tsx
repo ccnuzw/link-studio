@@ -2,6 +2,7 @@ import type { DramaDocument } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
 import { Link2Off, Loader2, Lock, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { BackdropDialog } from "./backdrop-dialog";
 import { DramaEpisodePicker } from "./drama-episode-picker";
 import { DramaNotice } from "./drama-studio-status";
@@ -21,8 +22,11 @@ export function DramaScriptsDialog({
   close: () => void;
   saved: (doc: DramaDocument) => void;
 }) {
+  const locale = useLocale();
   const breakdown = mode === "breakdown",
-    title = breakdown ? "资产拆解" : "生成分集剧本";
+    title = breakdown
+      ? t("dramaInternal.scriptsDialog.breakdownTitle", locale)
+      : t("dramaInternal.scriptsDialog.scriptsTitle", locale);
   const dialog = useRef<HTMLDialogElement>(null);
   const active = (doc.jobs ?? []).filter(
     (job) => job.status === "queued" || job.status === "running",
@@ -34,11 +38,11 @@ export function DramaScriptsDialog({
       title: ep.title,
       ready: (ep.script_status ?? (ep.script_md.trim() ? "ready" : "empty")) === "ready",
       reason: ep.locked
-        ? "已拆解"
+        ? t("dramaInternal.scriptsDialog.reasonBrokenDown", locale)
         : active.some((job) => job.step === "breakdown" && job.episodes.includes(ep.episode_no))
-          ? "拆解中"
+          ? t("dramaInternal.scriptsDialog.reasonBreakingDown", locale)
           : active.some((job) => job.step === "scripts" && job.episodes.includes(ep.episode_no))
-            ? "生成中"
+            ? t("dramaInternal.scriptsDialog.reasonGenerating", locale)
             : "",
     }));
   const choices = options.map((item) =>
@@ -46,7 +50,10 @@ export function DramaScriptsDialog({
       ? {
           ...item,
           reason:
-            item.reason === "生成中" || (!item.ready && !item.reason) ? "还没有剧本" : item.reason,
+            item.reason === t("dramaInternal.scriptsDialog.reasonGenerating", locale) ||
+            (!item.ready && !item.reason)
+              ? t("dramaInternal.scriptsDialog.reasonNoScript", locale)
+              : item.reason,
         }
       : item,
   );
@@ -69,7 +76,12 @@ export function DramaScriptsDialog({
     .sort((left, right) => left - right);
   const chosen = new Set(selection);
   const ready = new Set(
-    options.filter((item) => item.ready || item.reason === "已拆解").map((item) => item.no),
+    options
+      .filter(
+        (item) =>
+          item.ready || item.reason === t("dramaInternal.scriptsDialog.reasonBrokenDown", locale),
+      )
+      .map((item) => item.no),
   );
   const [quote, setQuote] = useState<{ key: string; estimate?: number; error?: string }>();
   const [busy, setBusy] = useState(false),
@@ -108,7 +120,13 @@ export function DramaScriptsDialog({
         if (live) setQuote({ key, estimate: price });
       } catch (failure) {
         if (live)
-          setQuote({ key, error: failure instanceof Error ? failure.message : "估算失败，请重试" });
+          setQuote({
+            key,
+            error:
+              failure instanceof Error
+                ? failure.message
+                : t("dramaInternal.scriptsDialog.estimateFailed", locale),
+          });
       }
     }, 250);
     return () => {
@@ -116,10 +134,14 @@ export function DramaScriptsDialog({
       pendingQuote.current = null;
       window.clearTimeout(timer);
     };
-  }, [key, numbersKey, loadQuote]);
+  }, [key, numbersKey, loadQuote, locale]);
   const estimate = quote?.key === key ? quote : undefined;
   const gaps = selection.filter((no) => no > 1 && !chosen.has(no - 1) && !ready.has(no - 1));
   const overwrite = available.filter((item) => item.ready && chosen.has(item.no)).length;
+  const [overwriteBefore, overwriteAfter] = t(
+    "dramaInternal.scriptsDialog.overwriteMessage",
+    locale,
+  ).split("{count}");
   async function submit() {
     if (busy || tooMany || !selection.length || !estimate) return;
     setBusy(true);
@@ -134,7 +156,7 @@ export function DramaScriptsDialog({
       }
       const price = estimate.estimate;
       if (!dialog.current?.open || operation.current !== operationId)
-        throw Error("分集已变更，请重新选择并确认");
+        throw Error(t("dramaInternal.scriptsDialog.episodesChanged", locale));
       setQuote({ key, estimate: price });
       const result = await window.desktop.projects.drama({
         projectHandle,
@@ -151,16 +173,20 @@ export function DramaScriptsDialog({
           try {
             setQuote({ key, estimate: await loadQuote() });
           } catch {
-            setQuote({ key, error: "估算失败，请重试" });
+            setQuote({ key, error: t("dramaInternal.scriptsDialog.estimateFailed", locale) });
           }
         }
         throw Error(result.error.message ?? result.error.code);
       }
-      if (!result.value) throw Error("短剧不存在");
+      if (!result.value) throw Error(t("dramaInternal.scriptsDialog.dramaMissing", locale));
       saved(result.value);
       close();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "提交失败，请稍后重试");
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : t("dramaInternal.scriptsDialog.submitFailed", locale),
+      );
       setBusy(false);
     }
   }
@@ -188,8 +214,15 @@ export function DramaScriptsDialog({
         <div role="note">
           <Link2Off size={16} />
           {gaps.length === 1
-            ? `第 ${requirePresent(gaps[0], "gaps[0]") - 1} 集还没有剧本，第 ${gaps[0]} 集会按它的梗概和结尾悬念衔接`
-            : `第 ${gaps.slice(0, 6).join("、")}${gaps.length > 6 ? " 等" : ""} 集的上一集还没有剧本，会按上一集的梗概和结尾悬念衔接`}
+            ? t("dramaInternal.scriptsDialog.singleGap", locale)
+                .replace("{previous}", String(requirePresent(gaps[0], "gaps[0]") - 1))
+                .replace("{episode}", String(gaps[0]))
+            : t("dramaInternal.scriptsDialog.multipleGaps", locale).replace(
+                "{episodes}",
+                `${gaps.slice(0, 6).join(t("dramaInternal.common.listSeparator", locale))}${
+                  gaps.length > 6 ? t("dramaInternal.scriptsDialog.moreSuffix", locale) : ""
+                }`,
+              )}
         </div>
       )}
       <div className="script-estimate" data-overwrite={breakdown || !!overwrite}>
@@ -197,15 +230,22 @@ export function DramaScriptsDialog({
         <span>
           {breakdown ? (
             <>
-              拆解后这 <b>{selection.length}</b> 集的剧本会<b>锁定</b>，不能再修改。
+              {t("dramaInternal.scriptsDialog.breakdownWarningPrefix", locale)}{" "}
+              <b>{selection.length}</b>{" "}
+              {t("dramaInternal.scriptsDialog.breakdownWarningMiddle", locale)}
+              <b>{t("dramaInternal.scriptsDialog.lockedWord", locale)}</b>
+              {t("dramaInternal.scriptsDialog.breakdownWarningSuffix", locale)}
             </>
           ) : overwrite ? (
             <>
-              其中 <b>{overwrite}</b> 集会<b>覆盖</b>现有剧本
+              {overwriteBefore}
+              <b>{overwrite}</b>
+              {overwriteAfter}
             </>
           ) : (
             <>
-              生成 <b>{selection.length}</b> 集
+              {t("dramaInternal.scriptsDialog.generatePrefix", locale)} <b>{selection.length}</b>{" "}
+              {t("dramaInternal.scriptsDialog.episodeUnit", locale)}
             </>
           )}
         </span>
@@ -214,22 +254,21 @@ export function DramaScriptsDialog({
             <span data-error="true">{estimate.error}</span>
           ) : estimate?.estimate !== undefined ? (
             <>
-              约 <b>{estimate.estimate}</b> 积分
+              {t("dramaInternal.scriptsDialog.creditsPrefix", locale)} <b>{estimate.estimate}</b>{" "}
+              {t("dramaInternal.scriptsDialog.creditsUnit", locale)}
             </>
           ) : selection.length && !tooMany ? (
-            <span>估算中…</span>
+            <span>{t("dramaInternal.scriptsDialog.estimating", locale)}</span>
           ) : null}
         </small>
       </div>
       {breakdown && estimate?.estimate !== undefined && (
-        <div role="note">
-          模型输出过长时会分批重试，实际用量可能变化。未写成的提示词可另行估价补写。
-        </div>
+        <div role="note">{t("dramaInternal.scriptsDialog.breakdownEstimateNote", locale)}</div>
       )}
       {error && <DramaNotice tone="error">{error}</DramaNotice>}
       <footer>
         <button type="button" disabled={busy} onClick={close}>
-          取消
+          {t("dramaInternal.common.cancel", locale)}
         </button>
         <button
           type="button"
@@ -238,20 +277,23 @@ export function DramaScriptsDialog({
         >
           {breakdown && busy && <Loader2 size={16} />}
           {tooMany
-            ? "一次最多 200 集"
+            ? t("dramaInternal.scriptsDialog.maxEpisodes", locale)
             : selection.length
               ? estimate?.error
-                ? "重新估价"
+                ? t("dramaInternal.scriptsDialog.reestimate", locale)
                 : breakdown
-                  ? "开始拆解"
-                  : `生成 ${selection.length} 集剧本`
-              : "至少选一集"}
+                  ? t("dramaInternal.scriptsDialog.startBreakdown", locale)
+                  : t("dramaInternal.scriptsDialog.generateScripts", locale).replace(
+                      "{count}",
+                      String(selection.length),
+                    )
+              : t("dramaInternal.scriptsDialog.selectAtLeastOne", locale)}
         </button>
       </footer>
       <button
         type="button"
         className="script-close"
-        aria-label="关闭"
+        aria-label={t("dramaInternal.common.close", locale)}
         disabled={busy}
         onClick={close}
       >

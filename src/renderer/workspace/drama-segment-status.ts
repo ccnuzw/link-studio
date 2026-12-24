@@ -5,6 +5,7 @@ import {
   jobIsTerminal,
   type ProjectAsset,
 } from "@link-studio/core";
+import { getLocale, t } from "../i18n";
 
 type Segment = NonNullable<DramaDocument["segments"]>[number];
 
@@ -55,7 +56,11 @@ export function segmentAttempt(segment: Segment, newestFirst: readonly Generatio
   const attempt = (lastId && tied?.get(lastId)) || latest;
   if (!jobIsTerminal(attempt.status)) return { state: "running" } as const;
   if (attempt.status === "failed" || attempt.status === "outcome_unknown")
-    return { state: "failed", message: jobFailureReason(attempt) || "生成失败" } as const;
+    return {
+      state: "failed",
+      message:
+        jobFailureReason(attempt) || t("dramaInternal.segmentStatus.generateFailed", getLocale()),
+    } as const;
   return { state: "idle" } as const;
 }
 

@@ -6,6 +6,7 @@ import {
 } from "@link-studio/core";
 import { Clapperboard, Play } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { getLocale, t, useLocale } from "../i18n";
 import { useLocalPreview } from "./character-card-body";
 import type { DramaAssetEditor } from "./drama-asset-browser";
 import { DramaOverviewNext } from "./drama-overview-next";
@@ -31,7 +32,8 @@ export function useStageCanvas(
         window.desktop.projects.getCanvas({ projectHandle }),
         window.desktop.projects.listAssets({ projectHandle }),
       ]);
-      if (!graph.ok || !assets.ok) throw Error("资产画布加载失败，请重试");
+      if (!graph.ok || !assets.ok)
+        throw Error(t("dramaInternal.stage.canvasLoadFailed", getLocale()));
       const ready = new Set(
         assets.value.assets
           .filter((item) => item.availability === "ready" && item.mediaType === "image")
@@ -59,7 +61,7 @@ export function useStageCanvas(
       }
     }
     void load().catch(() => {
-      if (live) setProblem("资产画布加载失败，请重试");
+      if (live) setProblem(t("dramaInternal.stage.canvasLoadFailed", getLocale()));
     });
     return () => {
       live = false;
@@ -114,6 +116,7 @@ export function StageOverview({
   openBreakdown: () => void;
   fresh?: Set<string>;
 }) {
+  const locale = useLocale();
   const rows = useMemo(() => {
     const counts = new Map<number, { total: number; done: number; boards: number }>();
     for (const segment of doc.segments ?? []) {
@@ -148,32 +151,42 @@ export function StageOverview({
         Number(shots) +
         (hasShots ? done / total : 0) +
         Number(!!item.final_asset_id);
-      const cells: [string, Stage, boolean, string][] = [
-        ["剧本", "script", true, script ? "✓" : "—"],
+      const cells: [string, Stage, boolean, string, boolean?][] = [
+        [t("dramaInternal.stage.script", locale), "script", true, script ? "✓" : "—"],
         [
-          "拆解",
+          t("dramaInternal.stage.breakdown", locale),
           item.locked ? "assets" : "script",
           !!item.locked || script,
-          item.locked ? "✓" : "待拆解",
+          item.locked ? "✓" : t("dramaInternal.stage.breakdownPending", locale),
         ],
         [
-          "分镜",
+          t("dramaInternal.stage.storyboard", locale),
           "studio",
           !!item.locked || shots || item.storyboard_status === "generating",
-          shots ? "✓" : item.storyboard_status === "generating" ? "进行中" : "待生成",
+          shots
+            ? "✓"
+            : item.storyboard_status === "generating"
+              ? t("dramaInternal.stage.inProgress", locale)
+              : t("dramaInternal.stage.pendingGeneration", locale),
+          item.storyboard_status === "generating",
         ],
-        ["故事板", "studio", hasShots, `${boards}/${total}`],
-        ["片段", "studio", hasShots, `${done}/${total}`],
+        [t("dramaInternal.stage.board", locale), "studio", hasShots, `${boards}/${total}`],
+        [t("dramaInternal.stage.segments", locale), "studio", hasShots, `${done}/${total}`],
         [
-          "成片",
+          t("dramaInternal.stage.final", locale),
           "final",
           hasShots || !!item.final_asset_id,
-          item.final_asset_id ? (stale ? "已过期" : "✓") : "未合成",
+          item.final_asset_id
+            ? stale
+              ? t("dramaInternal.stage.expired", locale)
+              : "✓"
+            : t("dramaInternal.stage.notComposed", locale),
+          !!item.final_asset_id && stale,
         ],
       ];
       return { no: item.episode_no, title: item.title, next, units, cells };
     });
-  }, [doc, fresh]);
+  }, [doc, fresh, locale]);
   const nextIndex = rows.findIndex((row) => row.next),
     resume = rows[nextIndex];
   const [index, setIndex] = useState(() => Math.floor(Math.max(0, nextIndex) / 10));
@@ -183,11 +196,12 @@ export function StageOverview({
     ? Math.round((rows.reduce((sum, row) => sum + row.units, 0) * 20) / rows.length)
     : 0;
   return (
-    <section aria-label="总览" className="dp-overview">
+    <section aria-label={t("dramaInternal.stage.overview", locale)} className="dp-overview">
       <div className="dp-hero">
         <div>
           <small>
-            {doc.ratio || "比例未定"} · {doc.episode_seconds ?? 90} 秒 / 集
+            {doc.ratio || t("dramaInternal.stage.ratioUnset", locale)} · {doc.episode_seconds ?? 90}{" "}
+            {t("dramaInternal.stage.secondsPerEpisode", locale)}
           </small>
           <h2>{doc.title}</h2>
           {doc.outline_md && (
@@ -201,19 +215,21 @@ export function StageOverview({
                 .slice(0, 110)
                 .join("")}{" "}
               <button type="button" className="dp-link" onClick={openOutline}>
-                读完整大纲 →
+                {t("dramaInternal.stage.readOutline", locale)} →
               </button>
             </p>
           )}
           <div className="dp-chips">
-            <span>{rows.length} 集</span>
+            <span>
+              {rows.length} {t("dramaInternal.stage.episodes", locale)}
+            </span>
             <span>
               {
                 editor.graph.nodes.filter(
                   (node) => node.type === "creative" && !dramaBoardMeta(node.data),
                 ).length
               }{" "}
-              个资产
+              {t("dramaInternal.stage.assets", locale)}
             </span>
           </div>
           <div className="dp-tools">
@@ -224,7 +240,10 @@ export function StageOverview({
                 onClick={() => go(requirePresent(resume.next, "resume.next"), resume.no)}
               >
                 <Play size={15} />
-                继续制作第 {resume.no} 集
+                {t("dramaInternal.stage.continueEpisode", locale).replace(
+                  "{no}",
+                  String(resume.no),
+                )}
               </button>
             ) : (
               rows[0] && (
@@ -233,7 +252,7 @@ export function StageOverview({
                   type="button"
                   onClick={() => go("final", requirePresent(rows[0], "rows[0]").no)}
                 >
-                  全部完成，查看成片
+                  {t("dramaInternal.stage.allDone", locale)}
                 </button>
               )
             )}
@@ -241,13 +260,13 @@ export function StageOverview({
               <span>
                 {resume.next === "script"
                   ? doc.episodes[nextIndex]?.locked
-                    ? "剧本"
+                    ? t("dramaInternal.stage.script", locale)
                     : doc.episodes[nextIndex]?.script_md
-                      ? "剧本 · 还没有拆解资产"
-                      : "剧本 · 还没有写好"
+                      ? t("dramaInternal.stage.scriptNoAssets", locale)
+                      : t("dramaInternal.stage.scriptMissing", locale)
                   : resume.next === "studio"
-                    ? "片场 · 继续制作片段"
-                    : "成片 · 待合成"}
+                    ? t("dramaInternal.stage.studioContinue", locale)
+                    : t("dramaInternal.stage.finalPending", locale)}
               </span>
             )}
           </div>
@@ -270,11 +289,19 @@ export function StageOverview({
       </div>
       <div className="drama-overview-details">
         <div>
-          <h2>制作进度</h2>
-          <table aria-label="分集与工序进度">
+          <h2>{t("dramaInternal.stage.productionProgress", locale)}</h2>
+          <table aria-label={t("dramaInternal.stage.progressTable", locale)}>
             <thead>
               <tr>
-                {["分集", "剧本", "拆解", "分镜", "故事板", "片段", "成片"].map((label) => (
+                {[
+                  t("dramaInternal.stage.episode", locale),
+                  t("dramaInternal.stage.script", locale),
+                  t("dramaInternal.stage.breakdown", locale),
+                  t("dramaInternal.stage.storyboard", locale),
+                  t("dramaInternal.stage.board", locale),
+                  t("dramaInternal.stage.segments", locale),
+                  t("dramaInternal.stage.final", locale),
+                ].map((label) => (
                   <th key={label}>{label}</th>
                 ))}
               </tr>
@@ -287,13 +314,13 @@ export function StageOverview({
                       {String(no).padStart(2, "0")} {title}
                     </button>
                   </th>
-                  {cells.map(([label, target, enabled, text]) => (
+                  {cells.map(([label, target, enabled, text, active]) => (
                     <td key={label}>
                       <button
                         type="button"
                         disabled={!enabled}
-                        data-state={matrixTone(enabled, text)}
-                        aria-label={`第 ${no} 集 ${label}${enabled ? "" : "，需要先完成前一道工序"}`}
+                        data-state={matrixTone(enabled, text, active)}
+                        aria-label={`${t("dramaInternal.stage.episodeLabel", locale).replace("{no}", String(no))} ${label}${enabled ? "" : t("dramaInternal.stage.prerequisite", locale)}`}
                         onClick={() => go(target, no)}
                       >
                         {enabled ? text : ""}
@@ -307,17 +334,19 @@ export function StageOverview({
           {!rows.length && (
             <DramaEmptyState
               compact
-              title="还没有分集"
-              description="完成研读后，分集会出现在这里。"
+              title={t("dramaInternal.stage.noEpisodes", locale)}
+              description={t("dramaInternal.stage.noEpisodesHint", locale)}
             />
           )}
           {pages > 1 && (
-            <nav aria-label="进度表分页">
+            <nav aria-label={t("dramaInternal.stage.pagination", locale)}>
               <button type="button" disabled={!page} onClick={() => setIndex(page - 1)}>
-                上一页
+                {t("dramaInternal.stage.previous", locale)}
               </button>{" "}
               <small>
-                第 {page * 10 + 1}–{Math.min(rows.length, (page + 1) * 10)} 集
+                {t("dramaInternal.stage.range", locale)
+                  .replace("{first}", String(page * 10 + 1))
+                  .replace("{last}", String(Math.min(rows.length, (page + 1) * 10)))}
               </small>
               {[...new Set([0, page - 1, page, page + 1, pages - 1])]
                 .filter((number) => number >= 0 && number < pages)
@@ -330,7 +359,10 @@ export function StageOverview({
                     <button
                       type="button"
                       aria-current={number === page ? "page" : undefined}
-                      aria-label={`第 ${number + 1} 页`}
+                      aria-label={t("dramaInternal.stage.page", locale).replace(
+                        "{number}",
+                        String(number + 1),
+                      )}
                       onClick={() => setIndex(number)}
                     >
                       {number + 1}
@@ -342,18 +374,21 @@ export function StageOverview({
                 disabled={page + 1 === pages}
                 onClick={() => setIndex(page + 1)}
               >
-                下一页
+                {t("dramaInternal.stage.next", locale)}
               </button>
             </nav>
           )}
         </div>
         <div>
-          <h2>整体完成度</h2>
+          <h2>{t("dramaInternal.stage.completionTitle", locale)}</h2>
           <div className="dp-completion">
             <span
               className="dp-ring"
               role="progressbar"
-              aria-label={`整体完成度 ${percent}%`}
+              aria-label={t("dramaInternal.stage.completion", locale).replace(
+                "{percent}",
+                String(percent),
+              )}
               aria-valuenow={percent}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -364,16 +399,30 @@ export function StageOverview({
               <b>{percent}%</b>
             </span>
             <div>
-              {
-                doc.episodes.filter(
-                  (item) =>
-                    (item.script_status ?? (item.script_md.trim() ? "ready" : "empty")) === "ready",
-                ).length
-              }{" "}
-              集剧本就绪
+              {t("dramaInternal.stage.scriptsReady", locale).replace(
+                "{count}",
+                String(
+                  doc.episodes.filter(
+                    (item) =>
+                      (item.script_status ?? (item.script_md.trim() ? "ready" : "empty")) ===
+                      "ready",
+                  ).length,
+                ),
+              )}
               <br />
-              <small>{doc.episodes.filter((item) => item.locked).length} 集已拆解 · </small>
-              <small>{doc.episodes.filter((item) => item.final_asset_id).length} 集已成片</small>
+              <small>
+                {t("dramaInternal.stage.breakdownsReady", locale).replace(
+                  "{count}",
+                  String(doc.episodes.filter((item) => item.locked).length),
+                )}{" "}
+                ·{" "}
+              </small>
+              <small>
+                {t("dramaInternal.stage.finalsReady", locale).replace(
+                  "{count}",
+                  String(doc.episodes.filter((item) => item.final_asset_id).length),
+                )}
+              </small>
             </div>
           </div>
           <DramaOverviewNext doc={doc} go={go} openBreakdown={openBreakdown} />
@@ -388,9 +437,9 @@ function Portrait({ id, handle }: { id: string; handle: string }) {
   return url ? <img src={url} alt="" /> : null;
 }
 
-function matrixTone(enabled: boolean, text: string) {
+function matrixTone(enabled: boolean, text: string, active?: boolean) {
   if (!enabled) return "none";
   const [completed, total] = text.split("/").map(Number);
   if (text === "✓" || (total && completed === total)) return "done";
-  return text === "已过期" || text === "进行中" || (total && completed) ? "active" : "todo";
+  return active || (total && completed) ? "active" : "todo";
 }

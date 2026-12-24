@@ -1,4 +1,5 @@
 import { Loader2 } from "lucide-react";
+import { t, useLocale } from "../i18n";
 
 export function DramaGenerateButton({
   reason,
@@ -13,16 +14,19 @@ export function DramaGenerateButton({
   credits?: number;
   generate?: () => void;
 }) {
+  const locale = useLocale();
   return (
     <button
       className="drama-studio-generate"
       type="button"
       disabled={!!reason}
-      title={reason || "开始生成这个片段的视频（⌘↵）"}
+      title={reason || t("dramaInternal.generateButton.title", locale)}
       onClick={generate}
     >
       {busy && <Loader2 size={16} />}
-      {again ? "再生成一次" : "立即生成"}
+      {again
+        ? t("dramaInternal.generateButton.again", locale)
+        : t("dramaInternal.generateButton.generate", locale)}
       {credits !== undefined && (
         <>
           <span aria-hidden="true">·</span>

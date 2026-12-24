@@ -1,7 +1,6 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createAgentMarks } from "../../src/renderer/workspace/agent-marks";
-
-afterEach(() => vi.useRealTimers());
+import "./unit-cleanup";
 
 it("同一节点从最近一次定位重新计时，批量标记各自到期", () => {
   vi.useFakeTimers();

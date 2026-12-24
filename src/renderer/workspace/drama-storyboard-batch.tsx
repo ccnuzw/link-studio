@@ -1,11 +1,12 @@
-import { type DramaDocument, dramaBusyReason, requirePresent } from "@link-studio/core";
+import { type AppLocale, type DramaDocument, requirePresent } from "@link-studio/core";
 import { Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { BackdropDialog } from "./backdrop-dialog";
 import { DramaEpisodePicker } from "./drama-episode-picker";
-import { DramaNotice } from "./drama-studio-status";
+import { DramaNotice, localizedDramaBusyReason } from "./drama-studio-status";
 
-function choicesFor(doc: DramaDocument) {
+function choicesFor(doc: DramaDocument, locale: AppLocale) {
   const done = new Set(
     doc.segments?.filter((segment) => segment.chosen_task_id).map((segment) => segment.episode_no),
   );
@@ -19,17 +20,20 @@ function choicesFor(doc: DramaDocument) {
     .map((episode) => {
       const no = episode.episode_no;
       const reason = !episode.locked
-        ? "还没拆解"
+        ? t("dramaInternal.storyboardBatch.notBrokenDown", locale)
         : episode.storyboard_status === "generating"
-          ? "生成中"
+          ? t("dramaInternal.storyboardBatch.generating", locale)
           : episode.storyboard_status === "ready"
-            ? "已有分镜"
+            ? t("dramaInternal.storyboardBatch.hasStoryboard", locale)
             : done.has(no)
-              ? "已有视频"
-              : dramaBusyReason({
-                  ...doc,
-                  jobs: jobs.filter((job) => !job.episodes.length || job.episodes.includes(no)),
-                });
+              ? t("dramaInternal.storyboardBatch.hasVideo", locale)
+              : localizedDramaBusyReason(
+                  {
+                    ...doc,
+                    jobs: jobs.filter((job) => !job.episodes.length || job.episodes.includes(no)),
+                  },
+                  locale,
+                );
       return { no, title: episode.title, reason };
     });
 }
@@ -51,7 +55,8 @@ export function DramaStoryboardBatch({
   close: () => void;
   started: (message: string) => void;
 }) {
-  const choices = choicesFor(doc),
+  const locale = useLocale();
+  const choices = choicesFor(doc, locale),
     available = new Set(choices.filter((item) => !item.reason).map((item) => item.no));
   const [selected, setSelected] = useState(() => (available.has(current) ? [current] : []));
   const selection = selected.filter((no) => available.has(no)).sort((left, right) => left - right),
@@ -103,21 +108,37 @@ export function DramaStoryboardBatch({
                 const price = await estimate(no);
                 credits += price;
               } catch (issue) {
-                throw Error(`第 ${no} 集：${issue instanceof Error ? issue.message : "估算失败"}`);
+                throw Error(
+                  t("dramaInternal.storyboardBatch.episodeError", locale)
+                    .replace("{no}", String(no))
+                    .replace(
+                      "{message}",
+                      issue instanceof Error
+                        ? issue.message
+                        : t("dramaInternal.storyboardBatch.estimateFailed", locale),
+                    ),
+                );
               }
             }
           }),
         );
         if (active) setQuote({ key, credits });
       } catch (issue) {
-        if (active) setQuote({ key, error: issue instanceof Error ? issue.message : "估算失败" });
+        if (active)
+          setQuote({
+            key,
+            error:
+              issue instanceof Error
+                ? issue.message
+                : t("dramaInternal.storyboardBatch.estimateFailed", locale),
+          });
       }
     }, 250);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [key, estimate, quoteRevision]);
+  }, [key, estimate, quoteRevision, locale]);
   async function submit() {
     if (!valid || locked.current) return;
     locked.current = true;
@@ -158,7 +179,14 @@ export function DramaStoryboardBatch({
           } catch (issue) {
             failures.set(
               no,
-              `第 ${no} 集：${issue instanceof Error ? issue.message : "提交失败，请稍后重试"}`,
+              t("dramaInternal.storyboardBatch.episodeError", locale)
+                .replace("{no}", String(no))
+                .replace(
+                  "{message}",
+                  issue instanceof Error
+                    ? issue.message
+                    : t("dramaInternal.storyboardBatch.submitFailed", locale),
+                ),
             );
           }
         }
@@ -169,12 +197,18 @@ export function DramaStoryboardBatch({
       failures.has(no) ? [requirePresent(failures.get(no), "failures.get(no)")] : [],
     );
     if (submitted) {
-      started(details.length ? `有 ${details.length} 集没能提交：${details[0]}` : "");
+      started(
+        details.length
+          ? t("dramaInternal.storyboardBatch.partialFailed", locale)
+              .replace("{count}", String(details.length))
+              .replace("{message}", details[0] ?? "")
+          : "",
+      );
       return;
     }
     locked.current = false;
     setBusy(false);
-    setError(details.join("；"));
+    setError(details.join(locale === "zh-CN" ? "；" : "; "));
     setQuote(undefined);
     refreshQuote((revision) => revision + 1);
   }
@@ -182,7 +216,7 @@ export function DramaStoryboardBatch({
   return (
     <BackdropDialog
       ref={dialog}
-      aria-label="批量生成分镜脚本"
+      aria-label={t("dramaInternal.storyboardBatch.label", locale)}
       className="drama-scripts-dialog"
       data-breakdown
       data-storyboard-batch
@@ -194,7 +228,7 @@ export function DramaStoryboardBatch({
         if (!locked.current) close();
       }}
     >
-      <h2>批量生成分镜脚本</h2>
+      <h2>{t("dramaInternal.storyboardBatch.title", locale)}</h2>
       <DramaEpisodePicker
         mode="storyboard"
         choices={choices}
@@ -204,34 +238,43 @@ export function DramaStoryboardBatch({
       />
       <div className="script-estimate">
         <span>
-          生成 <b>{count}</b> 集，同时开始
+          {t("dramaInternal.storyboardBatch.generateCountPrefix", locale)} <b>{count}</b>{" "}
+          {t("dramaInternal.storyboardBatch.generateCountSuffix", locale)}
         </span>
         <small>
           {shown?.error ? (
             <span data-error>{shown.error}</span>
           ) : shown?.credits !== undefined ? (
             <>
-              约 <b>{shown.credits}</b> 积分
+              {t("dramaInternal.storyboardBatch.estimatePrefix", locale)} <b>{shown.credits}</b>{" "}
+              {t("dramaInternal.storyboardBatch.credits", locale)}
             </>
           ) : valid ? (
-            <span>估算中…</span>
+            <span>{t("dramaInternal.storyboardBatch.estimating", locale)}</span>
           ) : null}
         </small>
       </div>
       {error && <DramaNotice tone="error">{error}</DramaNotice>}
       <footer>
         <button type="button" disabled={busy} onClick={close}>
-          取消
+          {t("dramaInternal.storyboardBatch.cancel", locale)}
         </button>
         <button type="button" disabled={!valid || busy} onClick={() => void submit()}>
           {busy && <Loader2 size={16} />}{" "}
-          {!count ? "至少选一集" : count > 50 ? "一次最多 50 集" : `生成 ${count} 集脚本`}
+          {!count
+            ? t("dramaInternal.storyboardBatch.selectOne", locale)
+            : count > 50
+              ? t("dramaInternal.storyboardBatch.max50", locale)
+              : t("dramaInternal.storyboardBatch.generateButton", locale).replace(
+                  "{count}",
+                  String(count),
+                )}
         </button>
       </footer>
       <button
         type="button"
         className="script-close"
-        aria-label="关闭"
+        aria-label={t("dramaInternal.storyboardBatch.close", locale)}
         disabled={busy}
         onClick={close}
       >

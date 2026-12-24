@@ -2,6 +2,7 @@ import { jobIsTerminal, requirePresent } from "@link-studio/core";
 import { AudioLines, Box, GripVertical, Image, User } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { useThumbURL } from "./canvas-prompt-editor";
 import type { DramaAssetEditor } from "./drama-asset-browser";
 import { studioAssetDragType, studioAssets } from "./drama-studio-assets";
@@ -9,10 +10,10 @@ import { DramaEmptyState } from "./drama-studio-status";
 import "./drama-studio-library.css";
 
 const categories = [
-  ["character", "角色", User],
-  ["scene", "场景", Image],
-  ["prop", "道具", Box],
-  ["audio", "音频", AudioLines],
+  ["character", "dramaInternal.library.character", User],
+  ["scene", "dramaInternal.library.scene", Image],
+  ["prop", "dramaInternal.library.prop", Box],
+  ["audio", "dramaInternal.library.audio", AudioLines],
 ] as const;
 type Asset = ReturnType<typeof studioAssets>[number];
 
@@ -25,6 +26,7 @@ function LibraryItem({
   projectHandle: string;
   running: boolean;
 }) {
+  const locale = useLocale();
   const Icon = requirePresent(
     categories.find(([type]) => type === asset.type),
     "categories.find(([type]) => type === asset.type)",
@@ -33,7 +35,7 @@ function LibraryItem({
   return (
     <li
       className="studio-lib-item"
-      title="拖到提示词里"
+      title={t("dramaInternal.library.dragHint", locale)}
       draggable
       onDragStart={(event) => {
         const { id, label } = asset.source;
@@ -50,10 +52,16 @@ function LibraryItem({
         )}
       </span>
       <span className="studio-lib-label">{asset.source.label}</span>
-      {asset.voice && <small>{asset.voice.name?.trim() || "音色"}</small>}
+      {asset.voice && (
+        <small>{asset.voice.name?.trim() || t("dramaInternal.library.voice", locale)}</small>
+      )}
       {(!asset.source.assetId || running) && (
         <small data-warning>
-          {running ? "生成中" : asset.type === "audio" ? "无音频" : "无图"}
+          {running
+            ? t("dramaInternal.library.generating", locale)
+            : asset.type === "audio"
+              ? t("dramaInternal.library.noAudio", locale)
+              : t("dramaInternal.library.noImage", locale)}
         </small>
       )}
       <GripVertical />
@@ -76,18 +84,22 @@ export function StudioLibrary({
   error: string;
   extracting: readonly number[];
 }) {
+  const locale = useLocale();
   const [all, setAll] = useState(false);
   const [limit, setLimit] = useState(14);
-  const available = useMemo(() => studioAssets(editor.graph, episodeNo), [editor.graph, episodeNo]);
+  const available = useMemo(
+    () => studioAssets(editor.graph, episodeNo, locale),
+    [editor.graph, episodeNo, locale],
+  );
   const groups = useMemo(() => {
     const assets = available.filter((asset) => all || asset.here);
-    return categories.map(([type, label, Icon]) => ({
+    return categories.map(([type, labelKey, Icon]) => ({
       type,
-      label,
+      label: t(labelKey, locale),
       Icon,
       items: assets.filter((asset) => asset.type === type),
     }));
-  }, [available, all]);
+  }, [available, all, locale]);
   const count = groups.reduce((total, group) => total + group.items.length, 0);
   useEffect(() => {
     if (limit >= count) return;
@@ -96,10 +108,14 @@ export function StudioLibrary({
   }, [limit, count]);
   let left = limit;
   return (
-    <aside aria-label="资产库" className="studio-lib" hidden={hidden}>
+    <aside
+      aria-label={t("dramaInternal.library.label", locale)}
+      className="studio-lib"
+      hidden={hidden}
+    >
       <header>
-        <b>资产库</b>
-        <fieldset data-ui-group aria-label="资产范围">
+        <b>{t("dramaInternal.library.title", locale)}</b>
+        <fieldset data-ui-group aria-label={t("dramaInternal.library.scope", locale)}>
           {[false, true].map((scope) => (
             <button
               type="button"
@@ -114,7 +130,11 @@ export function StudioLibrary({
                   transition={{ type: "spring", stiffness: 500, damping: 38, mass: 0.8 }}
                 />
               )}
-              <span>{scope ? "全集" : "本集"}</span>
+              <span>
+                {scope
+                  ? t("dramaInternal.library.allEpisodes", locale)
+                  : t("dramaInternal.library.thisEpisode", locale)}
+              </span>
             </button>
           ))}
         </fieldset>
@@ -154,25 +174,25 @@ export function StudioLibrary({
             compact
             title={
               error
-                ? "资产读取失败"
+                ? t("dramaInternal.library.loadFailed", locale)
                 : !editor.ready
-                  ? "正在加载资产"
+                  ? t("dramaInternal.library.loadingAssets", locale)
                   : extracting.includes(episodeNo) || (all && extracting.length > 0)
-                    ? "正在拆解资产"
+                    ? t("dramaInternal.library.extracting", locale)
                     : available.length > 0 && !all
-                      ? "本集没有关联资产"
-                      : "暂无资产"
+                      ? t("dramaInternal.library.noEpisodeAssets", locale)
+                      : t("dramaInternal.library.empty", locale)
             }
             description={
               error
-                ? "请稍后重试或重新打开资产管理。"
+                ? t("dramaInternal.library.loadFailedHint", locale)
                 : !editor.ready
-                  ? "正在准备可拖入片段提示词的素材。"
+                  ? t("dramaInternal.library.loadingHint", locale)
                   : extracting.includes(episodeNo) || (all && extracting.length > 0)
-                    ? "资产拆解完成后会出现在这里。"
+                    ? t("dramaInternal.library.extractingHint", locale)
                     : available.length > 0 && !all
-                      ? "可切换到「全集」查看全部关联资产。"
-                      : "完成资产拆解后，角色、场景和道具会出现在这里。"
+                      ? t("dramaInternal.library.noEpisodeAssetsHint", locale)
+                      : t("dramaInternal.library.emptyHint", locale)
             }
           />
         )}

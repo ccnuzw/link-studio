@@ -1,5 +1,6 @@
 import type { DramaDocument } from "@link-studio/core";
 import { Clapperboard, Lock, ScrollText, Users } from "lucide-react";
+import { t, useLocale } from "../i18n";
 import "./drama-studio-gate.css";
 
 export function studioPrerequisite(
@@ -43,23 +44,29 @@ export function DramaStudioGate({
   go: (stage: "assets" | "script", no: number) => void;
   openBreakdown: () => void;
 }) {
+  const locale = useLocale();
   const empty = kind === "empty",
     breaking = kind === "breaking",
     ready = kind === "ready",
     Icon = empty ? Clapperboard : Lock,
     Action = breaking ? Users : ScrollText;
   const title = empty
-    ? "还没有分集"
+    ? t("dramaInternal.studioGate.noEpisodes", locale)
     : breaking
-      ? `第 ${no} 集的资产还在拆解`
-      : `先拆解第 ${no} 集的资产`;
+      ? t("dramaInternal.studioGate.breakingTitle", locale).replace("{no}", String(no))
+      : t("dramaInternal.studioGate.breakdownTitle", locale).replace("{no}", String(no));
   const text = empty
-    ? "研读完成后分集会出现在左侧，也可以在剧本页手动新增一集。"
+    ? t("dramaInternal.studioGate.noEpisodesHint", locale)
     : breaking
-      ? "拆解完成后才能生成分镜。"
-      : `分镜需要知道这一集出场的角色、场景和道具。${ready ? "拆解后这一集的剧本会锁定。" : "这一集的剧本也还没写好。"}`;
+      ? t("dramaInternal.studioGate.breakingHint", locale)
+      : t(
+          ready
+            ? "dramaInternal.studioGate.readyHint"
+            : "dramaInternal.studioGate.missingScriptHint",
+          locale,
+        );
   return (
-    <section className="drama-studio-gate" aria-label="片场引导">
+    <section className="drama-studio-gate" aria-label={t("dramaInternal.studioGate.label", locale)}>
       <span>
         <Icon />
       </span>
@@ -72,7 +79,11 @@ export function DramaStudioGate({
           onClick={ready ? openBreakdown : () => go(breaking ? "assets" : "script", no)}
         >
           <Action />
-          {breaking ? "去资产管理" : ready ? "去拆解" : "去写剧本"}
+          {breaking
+            ? t("dramaInternal.studioGate.goAssets", locale)
+            : ready
+              ? t("dramaInternal.studioGate.goBreakdown", locale)
+              : t("dramaInternal.studioGate.goScript", locale)}
         </button>
       )}
     </section>

@@ -9,6 +9,7 @@ import {
 } from "motion/react";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { AssetVideo } from "../asset-media";
+import { t, useLocale } from "../i18n";
 import { initialTakeIndex, snapTakeIndex } from "./drama-take-index";
 import { LocalVideoPoster } from "./local-video-poster";
 
@@ -20,6 +21,7 @@ export interface SegmentTake {
 }
 
 export function TakeVideo({ asset }: { asset: NonNullable<SegmentTake["asset"]> }) {
+  const locale = useLocale();
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   if (url) return <AssetVideo className="nodrag" controls autoPlay src={url} />;
@@ -27,11 +29,11 @@ export function TakeVideo({ asset }: { asset: NonNullable<SegmentTake["asset"]> 
     <button
       type="button"
       className="drama-take-play"
-      aria-label="播放视频"
+      aria-label={t("dramaInternal.take.playVideo", locale)}
       onClick={async () => {
         const result = await window.desktop.projects.getAssetPreview(asset);
         if (result.ok) setUrl(result.value.url);
-        else setError(result.error.message ?? "读取视频失败");
+        else setError(result.error.message ?? t("dramaInternal.take.loadFailed", locale));
       }}
     >
       <LocalVideoPoster {...asset} />
@@ -103,6 +105,7 @@ function TakeCard({
   chosen: boolean;
   onPick: () => void;
 }) {
+  const locale = useLocale();
   const offset = useTransform(x, (value) => index * step + value);
   const distance = useTransform(offset, (value) =>
     step > 0 ? Math.min(Math.abs(value) / step, 2) : 0,
@@ -137,10 +140,15 @@ function TakeCard({
         )
       ) : (
         <span role="status">
-          {take.errorMessage || (isRunning(take) ? "生成中" : "生成未完成")}
+          {take.errorMessage ||
+            (isRunning(take)
+              ? t("dramaInternal.take.generating", locale)
+              : t("dramaInternal.take.incomplete", locale))}
         </span>
       )}
-      {chosen && <span className="drama-take-chosen">采用</span>}
+      {chosen && (
+        <span className="drama-take-chosen">{t("dramaInternal.take.chosen", locale)}</span>
+      )}
     </motion.div>
   );
 }
@@ -165,6 +173,7 @@ export function TakeCarousel({
   aspect: number;
   onChoose: (taskId: string) => void;
 }) {
+  const locale = useLocale();
   const box = useBoxSize();
   const [focus, setFocus] = useState(() => initialTakeIndex(takes, chosenTaskId));
   const focusRef = useRef(focus);
@@ -237,8 +246,10 @@ export function TakeCarousel({
     <fieldset
       data-ui-group
       ref={box.ref}
-      aria-roledescription="carousel"
-      aria-label={`版本 ${focus + 1} / ${takes.length}`}
+      aria-roledescription={t("dramaInternal.take.carousel", locale)}
+      aria-label={t("dramaInternal.take.carouselLabel", locale)
+        .replace("{current}", String(focus + 1))
+        .replace("{total}", String(takes.length))}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The focused carousel handles Left and Right to select a take.
       tabIndex={0}
       onWheel={onWheel}
@@ -294,7 +305,10 @@ export function TakeCarousel({
               key={take.taskId}
               type="button"
               tabIndex={-1}
-              aria-label={`第 ${index + 1} 版`}
+              aria-label={t("dramaInternal.take.versionLabel", locale).replace(
+                "{number}",
+                String(index + 1),
+              )}
               onClick={() => goTo(index, true)}
               className={`${index === focus ? "focused" : ""} ${take.taskId === chosenTaskId ? "chosen" : isPlayable(take) ? "ready" : isRunning(take) ? "running" : "failed"}`}
             />

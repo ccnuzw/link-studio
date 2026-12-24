@@ -1,8 +1,8 @@
-import { exportVideoCanvas } from "@link-studio/core";
+import { type CanvasExportInput, exportLinkStudioCanvas } from "@link-studio/core";
 
-self.onmessage = ({ data }: MessageEvent<Parameters<typeof exportVideoCanvas>>) => {
+self.onmessage = ({ data }: MessageEvent<CanvasExportInput>) => {
   try {
-    self.postMessage({ result: exportVideoCanvas(...data) });
+    self.postMessage({ result: exportLinkStudioCanvas(...data) });
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : "画布导出失败" });
   }

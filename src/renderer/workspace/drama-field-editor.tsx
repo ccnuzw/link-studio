@@ -1,6 +1,7 @@
 import type { DramaDocument, ProjectRequest } from "@link-studio/core";
 import { Pencil } from "lucide-react";
 import { useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { DramaNotice } from "./drama-studio-status";
 
 export type FieldAccess = {
@@ -19,6 +20,7 @@ export function DramaFieldEditor({
   label: string;
   target: NonNullable<ProjectRequest<"drama">["editField"]>;
 }) {
+  const locale = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const [base, setBase] = useState(target.previous);
   const [draft, setDraft] = useState(base);
@@ -36,14 +38,20 @@ export function DramaFieldEditor({
         if (!result.ok && result.error.code === "AGENT_APPROVAL_STALE") {
           const latest = await window.desktop.projects.drama({ projectHandle });
           if (latest.ok && latest.value) saved(latest.value);
-          throw Error("内容已在别处更新。你的草稿仍在此处，可复制后关闭并重新编辑。");
+          throw Error(t("dramaInternal.fieldEditor.stale", locale));
         }
-        throw Error(result.ok ? "短剧不存在" : result.error.message || result.error.code);
+        throw Error(
+          result.ok
+            ? t("dramaInternal.fieldEditor.dramaMissing", locale)
+            : result.error.message || result.error.code,
+        );
       }
       saved(result.value);
       dialog.current?.close();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "保存失败，请重试");
+      setProblem(
+        error instanceof Error ? error.message : t("dramaInternal.fieldEditor.saveFailed", locale),
+      );
     } finally {
       setBusy(false);
     }
@@ -53,7 +61,7 @@ export function DramaFieldEditor({
       <button
         className="dp-action"
         type="button"
-        aria-label={`编辑${label}`}
+        aria-label={t("dramaInternal.fieldEditor.editLabel", locale).replace("{label}", label)}
         onClick={() => {
           setBase(target.previous);
           setDraft(target.previous);
@@ -62,17 +70,17 @@ export function DramaFieldEditor({
         }}
       >
         <Pencil size={14} />
-        编辑
+        {t("dramaInternal.fieldEditor.edit", locale)}
       </button>
       <dialog
         className="dp-dialog"
         ref={dialog}
-        aria-label={`编辑${label}`}
+        aria-label={t("dramaInternal.fieldEditor.editLabel", locale).replace("{label}", label)}
         onCancel={(event) => {
           if (busy) event.preventDefault();
         }}
       >
-        <h2>编辑{label}</h2>
+        <h2>{t("dramaInternal.fieldEditor.editLabel", locale).replace("{label}", label)}</h2>
         <textarea
           aria-label={label}
           maxLength={24000}
@@ -88,7 +96,7 @@ export function DramaFieldEditor({
             disabled={busy}
             onClick={() => dialog.current?.close()}
           >
-            取消
+            {t("dramaInternal.common.cancel", locale)}
           </button>
           <button
             type="button"
@@ -96,7 +104,9 @@ export function DramaFieldEditor({
             disabled={busy}
             onClick={() => void save()}
           >
-            {busy ? "保存中…" : "保存"}
+            {busy
+              ? t("dramaInternal.fieldEditor.saving", locale)
+              : t("dramaInternal.fieldEditor.save", locale)}
           </button>
         </footer>
       </dialog>

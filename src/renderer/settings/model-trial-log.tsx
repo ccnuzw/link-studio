@@ -1,5 +1,6 @@
 import { ChevronRight, Trash2 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
+import { formatDate } from "../i18n";
 import { clearSettingsLog, getSettingsLog, subscribeSettingsLog } from "./settings-request-log";
 import { TrialFoldableCode } from "./trial-request-preview";
 
@@ -44,7 +45,7 @@ export function ModelTrialLog({ modelId }: { modelId: string }) {
                 </summary>
                 <div>
                   <time dateTime={new Date(entry.time).toISOString()}>
-                    {new Date(entry.time).toLocaleTimeString()}
+                    {formatDate(entry.time)}
                   </time>
                   {entry.request && (
                     <>

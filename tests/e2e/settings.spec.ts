@@ -2295,11 +2295,14 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
     );
     await promptDialog.getByRole("textbox", { name: "生成提示词" }).fill("信封右下角的蓝色蜡印。");
     await promptDialog.press("Escape");
-    const assetCanvas = assetsArea.getByRole("main", { name: "创作画布" });
-    const selectedAssetNode = assetCanvas.locator(".react-flow__node.selected");
+    const assetCanvas = assetsArea.getByRole("main", { name: "画布" });
+    const selectedAssetNode = assetCanvas.locator(".react-flow__node").filter({
+      hasText: "来客的信封",
+    });
     const openPropOnCanvas = async () => {
       await propCard.getByRole("button", { name: "在画布中打开 来客的信封" }).click();
-      await expect(selectedAssetNode).toContainText("来客的信封");
+      await expect(selectedAssetNode).toBeVisible();
+      await expect(assetsArea.getByRole("button", { name: "出现集数" })).toBeVisible();
     };
     await openPropOnCanvas();
     await selectedAssetNode.click();
@@ -2778,6 +2781,55 @@ test("设置抽屉：首次关闭、无模型提示、宽屏让位和窄屏覆�
       .click();
     await page.getByRole("button", { name: "应用设置" }).click();
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("设置：切换应用语言立即更新设置界面并持久化", async () => {
+  const root = await mkdtemp(join(tmpdir(), "link-settings-locale-ui-"));
+  const env = {
+    ...process.env,
+    LINK_STUDIO_TEST_USER_DATA: root,
+    LINK_STUDIO_TEST_PROJECT_PARENT: root,
+  };
+  delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE;
+  const executablePath = process.env.LINK_STUDIO_E2E_EXECUTABLE;
+  const app = await electron.launch({
+    ...(executablePath ? { executablePath, args: [] } : { args: ["."] }),
+    env,
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.setViewportSize({ width: 1080, height: 720 });
+    await page.getByRole("button", { name: "应用设置", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "通用与外观", exact: true })
+      .click();
+    const language = page.getByRole("radiogroup", { name: "应用语言" });
+    const english = language.getByRole("radio", { name: "English", exact: true });
+    await english.click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+    await expect(page.getByRole("navigation", { name: "Settings categories" })).toBeVisible();
+    await expect(
+      page.getByRole("radiogroup", { name: "Language" }).getByRole("radio", { name: "English" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await expect
+      .poll(async () => {
+        const result = await page.evaluate(() => window.desktop.settings.canvasView({}));
+        return result.ok ? result.value.locale : "failed";
+      })
+      .toBe("en-US");
+    await page.getByRole("button", { name: "Back to Home", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Creation workspace", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open project", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Application settings", exact: true }),
+    ).toBeVisible();
   } finally {
     await app.close();
     await rm(root, { recursive: true, force: true });

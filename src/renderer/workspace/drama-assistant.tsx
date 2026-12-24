@@ -1,4 +1,5 @@
 import type {
+  AppLocale,
   CanvasAgentAction,
   CanvasAgentValues,
   DramaAgentContext,
@@ -25,6 +26,7 @@ import { RunPlanStrip } from "../assistant/run-plan-strip";
 import { RunStatusCard, showsContinue } from "../assistant/run-status-card";
 import { MissedSteer, SteerTray, useSteers } from "../assistant/steer-queue";
 import { useAssistantAction, useAssistantSession } from "../assistant/use-assistant-session";
+import { t, useLocale } from "../i18n";
 import { Activity } from "../settings/settings-assistant";
 import { settingsError } from "../settings/settings-page";
 import { AssistantEditor, type AssistantEditorHandle } from "./assistant-editor";
@@ -42,19 +44,39 @@ import {
 import { DramaAssistantReceipt, DramaAssistantRequest } from "./drama-assistant-requests";
 import type { Stage } from "./drama-workspace-nav";
 
-function dramaContextRefs(context: DramaAgentSnapshot) {
+function dramaContextRefs(context: DramaAgentSnapshot, locale: AppLocale) {
   return [
     ...(context.stage && Object.hasOwn(stages, context.stage)
       ? [{ id: "stage" as const, label: stages[context.stage] }]
       : []),
     ...(context.episodeNo
-      ? [{ id: "episodeNo" as const, label: `第 ${context.episodeNo} 集` }]
+      ? [
+          {
+            id: "episodeNo" as const,
+            label: t("dramaInternal.assistant.episodeRef", locale).replace(
+              "{episode}",
+              String(context.episodeNo),
+            ),
+          },
+        ]
       : []),
     ...(context.segmentId
-      ? [{ id: "segmentId" as const, label: `片段 ${context.segmentNumber ?? ""}`.trim() }]
+      ? [
+          {
+            id: "segmentId" as const,
+            label: t("dramaInternal.assistant.segmentRef", locale)
+              .replace("{segment}", String(context.segmentNumber ?? ""))
+              .trim(),
+          },
+        ]
       : []),
     ...(context.assetId
-      ? [{ id: "assetId" as const, label: context.assetName || "当前资产" }]
+      ? [
+          {
+            id: "assetId" as const,
+            label: context.assetName || t("dramaInternal.assistant.currentAsset", locale),
+          },
+        ]
       : []),
   ];
 }
@@ -90,6 +112,7 @@ export function DramaAssistant({
   context: DramaAgentSnapshot;
   assetSelection?: number;
 }) {
+  const locale = useLocale();
   const [modelId, setModel] = useAssistantModelPreference();
   const model = models.find((item) => item.id === modelId) ?? models[0];
   const [sessions, setSessions] = useState<CanvasAgentValues["list"]>();
@@ -113,7 +136,7 @@ export function DramaAssistant({
   const ignored = excluded?.key === contextKey ? excluded.ids : [];
   const updateExcluded = (ids: string[]) =>
     setRemovedRefs((previous) => ({ ...previous, [session]: { key: contextKey, ids } }));
-  const contextRefs = dramaContextRefs(context).filter((ref) => !ignored.includes(ref.id));
+  const contextRefs = dramaContextRefs(context, locale).filter((ref) => !ignored.includes(ref.id));
   const { text: message = "", mentions } = drafts[session] ?? {};
   const setMessage = (text: string, mentions: ModelMention[] = []) =>
     setDrafts((previous) => ({ ...previous, [session]: { text, mentions } }));
@@ -221,7 +244,10 @@ export function DramaAssistant({
       let sessionId = session;
       if (!sessionId) {
         ({ sessionId } = await invoke({ method: "create" }));
-        setSessions((current) => [{ id: sessionId, title: "新对话" }, ...(current ?? [])]);
+        setSessions((current) => [
+          { id: sessionId, title: t("dramaInternal.assistant.newConversation", locale) },
+          ...(current ?? []),
+        ]);
         setDrafts((current) => ({
           ...current,
           [sessionId]: { text: message, mentions: mentions ?? [] },
@@ -296,8 +322,8 @@ export function DramaAssistant({
     <WorkspaceAssistant
       visible={visible}
       close={close}
-      closeLabel="收起小灵"
-      label="短剧小灵"
+      closeLabel={t("dramaInternal.assistant.collapse", locale)}
+      label={t("dramaInternal.assistant.label", locale)}
       complementary
       onStop={
         !locked && state?.activeRun && !state.approvals.length && !message.trim() ? stop : undefined
@@ -316,7 +342,11 @@ export function DramaAssistant({
                 key={session}
                 current={session}
                 sessions={sessions ?? []}
-                title={title ?? sessions?.find((entry) => entry.id === session)?.title ?? "新对话"}
+                title={
+                  title ??
+                  sessions?.find((entry) => entry.id === session)?.title ??
+                  t("dramaInternal.assistant.newConversation", locale)
+                }
                 locked={locked || !!state?.activeRun}
                 select={setSession}
                 rename={(next) =>
@@ -366,13 +396,13 @@ export function DramaAssistant({
           />
           {state?.otherActiveSession && (
             <button type="button" onClick={() => setSession(state.otherActiveSession ?? "")}>
-              返回运行中的会话
+              {t("dramaInternal.assistant.returnActive", locale)}
             </button>
           )}
           <AssistantTranscript
             history={history}
             loadingSessions={!sessions && !error}
-            label="短剧对话与活动"
+            label={t("dramaInternal.assistant.transcriptLabel", locale)}
             sessionId={session}
             empty={
               !events.length && !showComposer ? (
@@ -436,13 +466,16 @@ export function DramaAssistant({
                           ? "agent-user-turn"
                           : "agent-user-turn agent-missed-turn"
                       }
-                      aria-label="你的消息"
+                      aria-label={t("dramaInternal.assistant.yourMessage", locale)}
                     >
                       {dropped !== undefined && <MissedSteer />}
                       {!!payload?.page_context && (
                         <AssistantContextChips
-                          label="发送时的短剧引用"
-                          refs={dramaContextRefs(payload.page_context as DramaAgentSnapshot)}
+                          label={t("dramaInternal.assistant.sentContext", locale)}
+                          refs={dramaContextRefs(
+                            payload.page_context as DramaAgentSnapshot,
+                            locale,
+                          )}
                         />
                       )}
                       <AssistantUserBubble text={String(payload?.text ?? "")} />
@@ -493,7 +526,7 @@ export function DramaAssistant({
           )}
           {!sessions && error && (
             <button type="button" onClick={() => setListAttempt((attempt) => attempt + 1)}>
-              重试读取会话
+              {t("dramaInternal.assistant.retrySessions", locale)}
             </button>
           )}
           {!!events.length && !showComposer && (
@@ -510,21 +543,21 @@ export function DramaAssistant({
               {!state?.activeRun && (
                 <>
                   <AssistantContextChips
-                    label="随消息发送的短剧引用"
+                    label={t("dramaInternal.assistant.currentContext", locale)}
                     refs={contextRefs}
                     remove={(id) => updateExcluded([...ignored, id])}
                   />
                   {!!ignored.length && (
                     <button type="button" onClick={() => updateExcluded([])}>
-                      恢复当前短剧引用
+                      {t("dramaInternal.assistant.restoreContext", locale)}
                     </button>
                   )}
                 </>
               )}
               <AssistantEditor
                 key={session}
-                label="短剧消息"
-                placeholder="描述短剧需求，/ 插入技能"
+                label={t("dramaInternal.assistant.messageLabel", locale)}
+                placeholder={t("dramaInternal.assistant.placeholder", locale)}
                 editor={editor}
                 message={message}
                 mentions={mentions}

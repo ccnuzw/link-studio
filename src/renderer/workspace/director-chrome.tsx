@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
+import { t, useLocale } from "../i18n";
 
 const tap = { scale: 0.96 };
 
@@ -70,30 +71,44 @@ export function DirectorHeader({
   onExport: () => void;
   close: () => void;
 }) {
-  const saving = status === "保存中…",
-    oversize = !saving && status !== "已保存到节点";
+  const locale = useLocale();
+  const saving = status === t("directorAssets.status.saving", locale),
+    oversize = !saving && status !== t("directorAssets.status.saved", locale);
   return (
     <header className="director-header">
       <span className="director-title">{label}</span>
-      <DirectorTool title="撤销（Ctrl+Z）" disabled={!undo} onClick={() => undo?.()}>
+      <DirectorTool
+        title={t("directorAssets.header.undo", locale)}
+        disabled={!undo}
+        onClick={() => undo?.()}
+      >
         <Undo2 />
       </DirectorTool>
-      <DirectorTool title="重做（Ctrl+Shift+Z）" disabled={!redo} onClick={() => redo?.()}>
+      <DirectorTool
+        title={t("directorAssets.header.redo", locale)}
+        disabled={!redo}
+        onClick={() => redo?.()}
+      >
         <Redo2 />
       </DirectorTool>
       <span className="director-tool-rule" />
       <DirectorTool
-        title="吸附：移动 0.25 米、旋转 15° 一档"
+        title={t("directorAssets.header.snapHint", locale)}
         active={snap}
         wide
         onClick={toggleSnap}
       >
         <Grid2x2 />
-        吸附
+        {t("directorAssets.header.snap", locale)}
       </DirectorTool>
-      <DirectorTool title="显示人物和机位名称" active={labels} wide onClick={toggleLabels}>
+      <DirectorTool
+        title={t("directorAssets.header.labelsHint", locale)}
+        active={labels}
+        wide
+        onClick={toggleLabels}
+      >
         <Type />
-        标签
+        {t("directorAssets.header.labels", locale)}
       </DirectorTool>
       <span className="director-header-spacer" />
       <span
@@ -108,7 +123,7 @@ export function DirectorHeader({
         ) : (
           <CloudCheck />
         )}
-        {oversize ? "场景过大，未保存" : status}
+        {oversize ? t("directorAssets.status.tooLargeUnsaved", locale) : status}
       </span>
       <motion.button
         type="button"
@@ -116,12 +131,12 @@ export function DirectorHeader({
         disabled={!!blocked}
         whileTap={blocked ? undefined : tap}
         onClick={onExport}
-        title={blocked ?? "导出运镜预览视频"}
+        title={blocked ?? t("directorAssets.export.title", locale)}
       >
         <Download />
-        导出视频
+        {t("directorAssets.header.export", locale)}
       </motion.button>
-      <DirectorTool title="关闭（自动保存）" onClick={close}>
+      <DirectorTool title={t("directorAssets.header.closeAutoSave", locale)} onClick={close}>
         <X />
       </DirectorTool>
     </header>

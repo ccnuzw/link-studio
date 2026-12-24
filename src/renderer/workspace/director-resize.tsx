@@ -1,4 +1,5 @@
 import { type CSSProperties, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 
 export const NUDGE_STEP = 16;
 
@@ -25,6 +26,7 @@ export function ResizeHandle({
   onReset: () => void;
   onNudge: (direction: -1 | 1) => void;
 }) {
+  const locale = useLocale();
   const vertical = orientation === "vertical";
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ origin: number; start: number } | null>(null);
@@ -39,7 +41,7 @@ export function ResizeHandle({
         aria-valuemax={limits.max}
         aria-valuenow={value}
         aria-label={label}
-        title={`${label}：拖动调节，双击还原`}
+        title={t("directorTimeline.resizeHint", locale).replace("{label}", label)}
         tabIndex={0}
         style={style}
         onPointerDown={(event) => {

@@ -2,6 +2,7 @@ import type { DramaDocument } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
 import { Clapperboard, Download, Film } from "lucide-react";
 import { useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import type { DramaAssetEditor } from "./drama-asset-browser";
 import { playableClips } from "./drama-playback";
 import { DramaEmptyState, DramaNotice } from "./drama-studio-status";
@@ -25,6 +26,7 @@ export function DramaFinalArea({
   studio: (segmentId?: string) => void;
   select: (no: number) => void;
 }) {
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const submitting = useRef(false);
@@ -45,9 +47,9 @@ export function DramaFinalArea({
   const stale = (episode.final_segment_version ?? 0) !== (episode.segment_version ?? 0);
   const others = doc.episodes.filter((item) => item.episode_no !== no && item.final_asset_id);
   const reason = invalid
-    ? "采用的视频不可用，请到片场重新采用。"
+    ? t("dramaInternal.final.invalidChosen", locale)
     : !clips.length
-      ? "请先在片场采用至少一个视频版本。"
+      ? t("dramaInternal.final.needChosen", locale)
       : "";
   async function perform(exporting: boolean) {
     if (submitting.current) return;
@@ -61,7 +63,7 @@ export function DramaFinalArea({
           assetId: final,
         });
         if (!result.ok) throw Error(result.error.message || result.error.code);
-        if (result.value.saved) setMessage("MP4 已导出");
+        if (result.value.saved) setMessage(t("dramaInternal.final.exported", locale));
       } else {
         const result = await window.desktop.projects.drama({
           projectHandle,
@@ -72,11 +74,17 @@ export function DramaFinalArea({
           },
         });
         if (!result.ok || !result.value)
-          throw Error(result.ok ? "短剧不存在" : result.error.message || result.error.code);
+          throw Error(
+            result.ok
+              ? t("dramaInternal.final.dramaMissing", locale)
+              : result.error.message || result.error.code,
+          );
         saved(result.value);
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "操作失败，请重试");
+      setMessage(
+        error instanceof Error ? error.message : t("dramaInternal.final.operationFailed", locale),
+      );
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -84,14 +92,23 @@ export function DramaFinalArea({
   }
   return (
     <div className="dp-final">
-      <section className="dp-final-preview" aria-label="本集成片">
+      <section
+        className="dp-final-preview"
+        aria-label={t("dramaInternal.final.previewLabel", locale)}
+      >
         <small>
-          第 {no} 集 · {episode.title}
+          {t("dramaInternal.final.episodeTitle", locale)
+            .replace("{no}", String(no))
+            .replace("{title}", episode.title)}
         </small>
         {final ? (
           <>
             <header className="dp-paper-head">
-              <h3>{stale ? "成片已过期，可重新合成" : "成片已合成"}</h3>
+              <h3>
+                {stale
+                  ? t("dramaInternal.final.stale", locale)
+                  : t("dramaInternal.final.composed", locale)}
+              </h3>
               <button
                 type="button"
                 className="dp-action"
@@ -99,7 +116,7 @@ export function DramaFinalArea({
                 onClick={() => void perform(true)}
               >
                 <Download size={15} />
-                导出 MP4
+                {t("dramaInternal.final.exportMp4", locale)}
               </button>
             </header>
             <div
@@ -112,49 +129,65 @@ export function DramaFinalArea({
         ) : (
           <div className="dp-empty">
             <Film size={36} />
-            <h3>第 {no} 集还没有成片</h3>
+            <h3>{t("dramaInternal.final.noFinal", locale).replace("{no}", String(no))}</h3>
             <p>
               {clips.length
-                ? "已采用的视频可以按片段顺序合成整集。"
-                : "先生成分镜，再在片场采用要放进成片的视频。"}
+                ? t("dramaInternal.final.canComposeHint", locale)
+                : t("dramaInternal.final.needStudioHint", locale)}
             </p>
             <button type="button" className="dp-action" onClick={() => studio()}>
-              去片场
+              {t("dramaInternal.final.goStudio", locale)}
             </button>
           </div>
         )}
         {!!others.length && (
           <div className="dp-other">
-            <h4>其他集成片</h4>
+            <h4>{t("dramaInternal.final.otherEpisodes", locale)}</h4>
             {others.map((item) => (
               <button
                 type="button"
                 key={item.episode_no}
                 className="dp-action"
-                aria-label={`第 ${item.episode_no} 集成片`}
+                aria-label={t("dramaInternal.final.otherEpisodeLabel", locale).replace(
+                  "{no}",
+                  String(item.episode_no),
+                )}
                 onClick={() => select(item.episode_no)}
               >
                 <LocalVideoPoster
                   projectHandle={projectHandle}
                   assetId={requirePresent(item.final_asset_id, "item.final_asset_id")}
                 />
-                第 {item.episode_no} 集
+                {t("dramaInternal.final.episodeOnly", locale).replace(
+                  "{no}",
+                  String(item.episode_no),
+                )}
               </button>
             ))}
           </div>
         )}
       </section>
-      <section className="dp-compose" aria-label="合成整集">
+      <section className="dp-compose" aria-label={t("dramaInternal.final.composeLabel", locale)}>
         <h3>
-          <Clapperboard size={18} /> 合成整集
+          <Clapperboard size={18} /> {t("dramaInternal.final.composeTitle", locale)}
         </h3>
-        <p>按片段顺序拼接采用的版本，统一到项目比例 · 不扣积分</p>
+        <p>{t("dramaInternal.final.composeHint", locale)}</p>
         <div className="dp-compose-body">
           <div className="dp-stats">
             {[
-              [`${clips.length}/${segments.length}`, "已采用片段"],
-              [`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`, "成片时长"],
-              [final ? (stale ? "过期" : "最新") : "—", "成片状态"],
+              [`${clips.length}/${segments.length}`, t("dramaInternal.final.statChosen", locale)],
+              [
+                `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
+                t("dramaInternal.final.statDuration", locale),
+              ],
+              [
+                final
+                  ? stale
+                    ? t("dramaInternal.final.statusExpired", locale)
+                    : t("dramaInternal.final.statusLatest", locale)
+                  : "—",
+                t("dramaInternal.final.statStatus", locale),
+              ],
             ].map(([value, label]) => (
               <div key={label}>
                 <strong>{value}</strong>
@@ -164,18 +197,19 @@ export function DramaFinalArea({
           </div>
           {skipped > 0 && (
             <p className="dp-skipped">
-              片段{" "}
-              {segments
-                .filter((item) => !item.chosen_task_id)
-                .map((item) => String(item.seq + 1).padStart(2, "0"))
-                .join("、")}{" "}
-              尚未采用视频，合成时会跳过。{" "}
+              {t("dramaInternal.final.skippedHint", locale).replace(
+                "{segments}",
+                segments
+                  .filter((item) => !item.chosen_task_id)
+                  .map((item) => String(item.seq + 1).padStart(2, "0"))
+                  .join(locale === "zh-CN" ? "、" : ", "),
+              )}{" "}
               <button
                 type="button"
                 className="dp-link"
                 onClick={() => studio(segments.find((item) => !item.chosen_task_id)?.id)}
               >
-                去补齐
+                {t("dramaInternal.final.completeMissing", locale)}
               </button>
             </p>
           )}
@@ -190,19 +224,22 @@ export function DramaFinalArea({
                     <Film size={20} />
                   )}
                   <b>
-                    片段 {String(segment.seq + 1).padStart(2, "0")}
+                    {t("dramaInternal.final.segment", locale).replace(
+                      "{number}",
+                      String(segment.seq + 1).padStart(2, "0"),
+                    )}
                     <small>{segment.seconds}s</small>
                   </b>
                   <span>
                     {clip
-                      ? "已采用"
+                      ? t("dramaInternal.final.segmentChosen", locale)
                       : segment.chosen_task_id
-                        ? "不可用"
+                        ? t("dramaInternal.final.segmentUnavailable", locale)
                         : editor.jobs
                               .get(`seg:${segment.id}`)
                               ?.some((job) => ["running", "queued"].includes(job.status))
-                          ? "生成中"
-                          : "跳过"}
+                          ? t("dramaInternal.final.segmentGenerating", locale)
+                          : t("dramaInternal.final.segmentSkipped", locale)}
                   </span>
                 </li>
               );
@@ -211,32 +248,45 @@ export function DramaFinalArea({
           {!segments.length && (
             <DramaEmptyState
               compact
-              title="这一集还没有片段"
-              description="先到片场添加片段，再回来合成整集。"
-              action={{ label: "去片场", onClick: () => studio() }}
+              title={t("dramaInternal.final.noSegments", locale)}
+              description={t("dramaInternal.final.noSegmentsHint", locale)}
+              action={{ label: t("dramaInternal.final.goStudio", locale), onClick: () => studio() }}
             />
           )}
         </div>
         <footer>
-          {running && <progress aria-label="合成进度" max={100} value={latest.progress ?? 0} />}
+          {running && (
+            <progress
+              aria-label={t("dramaInternal.final.composeProgress", locale)}
+              max={100}
+              value={latest.progress ?? 0}
+            />
+          )}
           <button
             type="button"
             className="dp-action dp-primary"
             disabled={busy || running || !!reason}
             onClick={() => void perform(false)}
           >
-            {running ? `正在合成 ${latest.progress ?? 0}%` : final ? "重新合成" : `合成第 ${no} 集`}
+            {running
+              ? t("dramaInternal.final.composing", locale).replace(
+                  "{progress}",
+                  String(latest.progress ?? 0),
+                )
+              : final
+                ? t("dramaInternal.final.recompose", locale)
+                : t("dramaInternal.final.composeEpisode", locale).replace("{no}", String(no))}
           </button>
           {(message ||
             (!running &&
               (latest?.status === "failed"
-                ? latest.error_message || "合成失败，请重试"
+                ? latest.error_message || t("dramaInternal.final.composeFailed", locale)
                 : reason))) && (
             <DramaNotice tone={message || latest?.status === "failed" ? "error" : "warning"}>
               {message ||
                 (!running &&
                   (latest?.status === "failed"
-                    ? latest.error_message || "合成失败，请重试"
+                    ? latest.error_message || t("dramaInternal.final.composeFailed", locale)
                     : reason))}
             </DramaNotice>
           )}

@@ -1,5 +1,6 @@
 import type { DirectorScene } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
+import { t } from "../i18n";
 import { loadDirectorFigures } from "./director-figures";
 import { directorFrameSize } from "./director-frame-size";
 import { createDirectorRenderer } from "./director-renderer";
@@ -42,7 +43,7 @@ export async function exportDirectorTake(
   firstFrame: boolean,
 ) {
   const camera = scene.cameras.find(({ id }) => id === scene.activeCameraId);
-  if (!camera) throw new Error("请选择要导出的机位。");
+  if (!camera) throw new Error(t("directorAssets.export.selectCameraError"));
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH } = await import(
     "mediabunny"
   );
@@ -72,7 +73,7 @@ export async function exportDirectorTake(
         const blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob(resolve, "image/png"),
         );
-        if (!blob) throw new Error("无法读取首帧图");
+        if (!blob) throw new Error(t("directorAssets.export.firstFrameReadError"));
         png = new Uint8Array(await blob.arrayBuffer());
       }
       await frames.add(timestamp, 1 / frameRate);
@@ -82,7 +83,7 @@ export async function exportDirectorTake(
     signal.throwIfAborted();
     await output.finalize();
     signal.throwIfAborted();
-    if (!target.buffer) throw new Error("编码没有产出视频。");
+    if (!target.buffer) throw new Error(t("directorAssets.export.noEncodedVideo"));
     return { mp4: new Uint8Array(target.buffer), png };
   } finally {
     if (output.state !== "finalized") await output.cancel().catch(() => undefined);

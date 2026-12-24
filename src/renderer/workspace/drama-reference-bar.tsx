@@ -1,6 +1,7 @@
 import { requirePresent } from "@link-studio/core";
 import { AudioLines, Box, Grid2x2, Image as ImageIcon, User, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { DramaNotice } from "./drama-studio-status";
 import type { dramaVideoInput } from "./drama-video-input";
 
@@ -53,6 +54,7 @@ export function DramaReferenceBar({
   projectHandle: string;
   setBoardOff: (off: boolean) => void;
 }) {
+  const locale = useLocale();
   const player = useRef<HTMLAudioElement | null>(null);
   const request = useRef(0);
   const [problem, setProblem] = useState("");
@@ -75,21 +77,23 @@ export function DramaReferenceBar({
       player.current = audio;
       await audio.play();
     } catch {
-      if (sequence === request.current) setProblem("音色试听失败");
+      if (sequence === request.current)
+        setProblem(t("dramaInternal.reference.listenFailed", locale));
     }
   }
   return (
-    <section className="drama-ref-bar" aria-label="参考素材">
+    <section className="drama-ref-bar" aria-label={t("dramaInternal.reference.label", locale)}>
       <header>
-        参考素材{" "}
+        {t("dramaInternal.reference.title", locale)}{" "}
         {plan.counts.imageMax > 0 && (
           <small>
-            图 {plan.counts.images}/{plan.counts.imageMax}
+            {t("dramaInternal.reference.images", locale)} {plan.counts.images}/
+            {plan.counts.imageMax}
           </small>
         )}
         {plan.counts.audios > 0 && (
           <small>
-            音频 {plan.counts.audios}/{plan.counts.audioMax}
+            {t("dramaInternal.reference.audio", locale)} {plan.counts.audios}/{plan.counts.audioMax}
           </small>
         )}
       </header>
@@ -97,7 +101,7 @@ export function DramaReferenceBar({
         {plan.board.state === "none" ? (
           <span className="drama-board-empty">
             <Grid2x2 size={14} />
-            未引用故事板
+            {t("dramaInternal.reference.boardUnused", locale)}
           </span>
         ) : (
           <span
@@ -109,18 +113,22 @@ export function DramaReferenceBar({
               item={{ kind: "board", thumbnail: plan.board.thumbnail }}
               projectHandle={projectHandle}
             />
-            故事板
-            {plan.board.state === "stale" && <small>已过期</small>}
-            {plan.board.state === "unsupported" && <small>未带入</small>}
+            {t("dramaInternal.reference.board", locale)}
+            {plan.board.state === "stale" && (
+              <small>{t("dramaInternal.reference.expired", locale)}</small>
+            )}
+            {plan.board.state === "unsupported" && (
+              <small>{t("dramaInternal.reference.notIncluded", locale)}</small>
+            )}
             {plan.board.state === "off" ? (
               <button type="button" onClick={() => setBoardOff(false)}>
-                带上
+                {t("dramaInternal.reference.include", locale)}
               </button>
             ) : (
               <button
                 type="button"
-                aria-label="本次不带故事板"
-                title="本次不带故事板"
+                aria-label={t("dramaInternal.reference.excludeBoard", locale)}
+                title={t("dramaInternal.reference.excludeBoard", locale)}
                 onClick={() => setBoardOff(true)}
               >
                 <X size={12} />
@@ -133,29 +141,32 @@ export function DramaReferenceBar({
             <span
               role="img"
               aria-label={`${item.label} · ${item.state}`}
-              data-dead={item.state === "已失效"}
+              data-dead={item.stateKey === "invalid"}
             >
               <ReferenceIcon item={item} projectHandle={projectHandle} />
               <span>{item.label}</span>
-              {item.state === "参考音频" ? (
-                <AudioLines size={14} aria-label="参考音频" />
+              {item.stateKey === "audio" ? (
+                <AudioLines size={14} aria-label={t("dramaInternal.reference.audioRef", locale)} />
               ) : (
-                item.state !== "参考图" && <small>{item.state}</small>
+                item.stateKey !== "image" && <small>{item.state}</small>
               )}
-              {item.truncated && <small>部分未带入</small>}
+              {item.truncated && <small>{t("dramaInternal.reference.truncated", locale)}</small>}
               {item.voice && !item.voiceId && <small>{item.voice}</small>}
             </span>
             {item.voiceId && (
               <button
                 type="button"
-                aria-label={`试听${item.label} · 音色`}
-                title="点一下试听音色"
+                aria-label={t("dramaInternal.reference.listenLabel", locale).replace(
+                  "{name}",
+                  () => item.label,
+                )}
+                title={t("dramaInternal.reference.listenHint", locale)}
                 onClick={() => void listen(requirePresent(item.voiceId, "item.voiceId"))}
               >
                 <i aria-hidden="true">
                   <AudioLines size={14} />
                 </i>
-                {item.label} · 音色
+                {item.label} · {t("dramaInternal.reference.voice", locale)}
               </button>
             )}
           </Fragment>

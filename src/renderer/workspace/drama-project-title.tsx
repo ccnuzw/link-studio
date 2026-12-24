@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import type { AutosaveStatus } from "./drama-autosave";
 import type { FieldAccess } from "./drama-field-editor";
 import { useDramaFlush, useDramaSaveStatus } from "./drama-save-status";
 
 export function DramaProjectTitle({ title, access }: { title: string; access: FieldAccess }) {
+  const locale = useLocale();
   const [draft, setDraft] = useState<string>();
   const [status, setStatus] = useState<AutosaveStatus>("saved");
   const base = useRef(title);
@@ -18,7 +20,7 @@ export function DramaProjectTitle({ title, access }: { title: string; access: Fi
   }
   useDramaFlush(async () => {
     if ((draft !== undefined || pending.current) && !(await commit()))
-      throw Error("项目名尚未保存");
+      throw Error(t("dramaInternal.projectTitle.notSaved", locale));
   });
   async function write() {
     const value = draft?.trim();
@@ -53,11 +55,11 @@ export function DramaProjectTitle({ title, access }: { title: string; access: Fi
   return (
     <input
       className="dp-title-edit"
-      aria-label="项目名"
+      aria-label={t("dramaInternal.projectTitle.label", locale)}
       title={
         status === "conflict"
-          ? "名称已在别处更新。按 Escape 载入新名称，或编辑后再次保存。"
-          : "编辑项目名"
+          ? t("dramaInternal.projectTitle.conflict", locale)
+          : t("dramaInternal.projectTitle.edit", locale)
       }
       maxLength={64}
       value={draft ?? title}

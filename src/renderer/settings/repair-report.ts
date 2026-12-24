@@ -1,7 +1,7 @@
 const encoder = new TextEncoder();
 const truncated = "…（已截断）";
 const intro =
-  "我的 video-canvas 协议插件出错了，请按插件契约修复，输出完整的 .js 文件（版本号不用改，上传时会自动递增）。";
+  "我的 Link Studio（灵可）协议插件出错了，请按插件契约修复，输出完整的 .js 文件（版本号不用改，上传时会自动递增）。";
 
 function limitBytes(text: string, limit: number) {
   if (encoder.encode(text).length <= limit) return text;

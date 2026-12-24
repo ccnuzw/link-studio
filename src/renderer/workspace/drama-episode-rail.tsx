@@ -2,6 +2,7 @@ import { type DramaDocument, dramaDeleteBlocked, episodeScriptPhase } from "@lin
 import { ChevronsDown, Lock, Plus, ScrollText, Users } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { EpisodeDeleteDialog, type EpisodeDeletion, EpisodeMenu } from "./drama-episode-delete";
 import type { Stage } from "./drama-workspace-nav";
 
@@ -74,6 +75,7 @@ export function EpisodeRail({
   extend: () => void;
   busy: boolean;
 }) {
+  const locale = useLocale();
   const [target, setTarget] = useState<EpisodeDeletion>();
   const blocked = dramaDeleteBlocked(doc);
   const scroll = useRef<HTMLDivElement>(null),
@@ -108,8 +110,8 @@ export function EpisodeRail({
     end = Math.ceil((offset + height) / 56) + 8;
   const documents = (
     [
-      ["outline", "大纲", "故事大纲", ScrollText],
-      ["characters", "人物", "人物传记", Users],
+      ["outline", t("drama.outline", locale), t("drama.outlineTitle", locale), ScrollText],
+      ["characters", t("drama.characters", locale), t("drama.charactersTitle", locale), Users],
     ] as const
   ).map(([key, label, title, Icon]) => (
     <button
@@ -125,11 +127,11 @@ export function EpisodeRail({
   ));
   if (mobile)
     return (
-      <nav className="drama-episode-tabs" aria-label="分集">
+      <nav className="drama-episode-tabs" aria-label={t("drama.episodes", locale)}>
         {stage === "script" && documents}
         {stage === "assets" && (
           <button type="button" aria-current={page === 0} onClick={() => pick(0)}>
-            全集
+            {t("drama.allEpisodes", locale)}
           </button>
         )}
         {doc.episodes.map((item) => (
@@ -139,24 +141,28 @@ export function EpisodeRail({
             aria-current={page === item.episode_no}
             onClick={() => pick(item.episode_no)}
           >
-            第{item.episode_no}集
+            {t("drama.episodeCompact", locale).replace("{episode}", String(item.episode_no))}
           </button>
         ))}
       </nav>
     );
   return (
-    <nav className="drama-episode-rail" aria-label="分集">
-      <small>分集</small>
+    <nav className="drama-episode-rail" aria-label={t("drama.episodes", locale)}>
+      <small>{t("drama.episodes", locale)}</small>
       {documents}
       <hr />
       <button
         type="button"
         disabled={stage !== "assets"}
-        title={stage === "assets" ? "全集" : "仅资产管理可按全集筛选"}
+        title={
+          stage === "assets"
+            ? t("drama.allEpisodes", locale)
+            : t("drama.allEpisodesDisabled", locale)
+        }
         aria-current={stage === "assets" && page === 0}
         onClick={() => pick(0)}
       >
-        全集
+        {t("drama.allEpisodes", locale)}
         <i className="episode-pips">
           <i data-state="on" />
         </i>
@@ -169,7 +175,9 @@ export function EpisodeRail({
         <div style={{ height: doc.episodes.length * 56 }}>
           {doc.episodes.slice(first, end).map((item, index) => {
             const no = item.episode_no,
-              label = `第 ${no} 集 · ${item.title}`;
+              label = t("drama.episodeButton", locale)
+                .replace("{episode}", String(no))
+                .replace("{title}", item.title);
             const activeJob = doc.jobs?.find((job) =>
               job.step === "scripts"
                 ? episodeScriptPhase(job, no)
@@ -243,20 +251,24 @@ export function EpisodeRail({
         </div>
       </div>
       {doc.planning?.phase === "done" && doc.source && doc.planning.end < doc.source.total && (
-        <button type="button" title="继续规划后面的章节" onClick={extend}>
+        <button type="button" title={t("drama.continuePlanningTitle", locale)} onClick={extend}>
           <ChevronsDown size={16} />
-          继续规划
+          {t("drama.continuePlanning", locale)}
         </button>
       )}
       {stage === "script" && !!doc.episodes.length && (
         <button
           type="button"
-          title={doc.planning?.phase === "running" ? "正在规划，完成或暂停后再新增" : "新增一集"}
+          title={
+            doc.planning?.phase === "running"
+              ? t("drama.planningBusy", locale)
+              : t("drama.addEpisode", locale)
+          }
           disabled={busy || doc.planning?.phase === "running"}
           onClick={add}
         >
           <Plus size={16} />
-          新增一集
+          {t("drama.addEpisode", locale)}
         </button>
       )}
       {target && (

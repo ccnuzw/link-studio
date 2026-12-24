@@ -1,8 +1,9 @@
-import type { DirectorScene } from "@link-studio/core";
+import type { AppLocale, DirectorScene } from "@link-studio/core";
 import { requirePresent } from "@link-studio/core";
 import { Aperture, Box, PanelLeftClose, Search, UserRound, Video } from "lucide-react";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { t, useLocale } from "../i18n";
 import { assetThumbs, characterThumbKey, propThumbKey } from "./director-asset-thumbs";
 import { PROP_PRESETS, type PropCategory } from "./director-prop-presets";
 import "./director-assets-panel.css";
@@ -12,16 +13,27 @@ type PropShape = DirectorScene["props"][number]["shape"];
 type FigureModel = NonNullable<DirectorScene["characters"][number]["model"]>;
 type AddOptions = { model?: FigureModel; shape?: PropShape };
 const FIGURE_MODELS: FigureModel[] = ["male", "female"];
-const FIGURE_LABELS = { male: "男性", female: "女性" };
-const PROP_CATEGORIES: { id: PropCategory; label: string }[] = [
-  { id: "geometry", label: "几何体" },
-  { id: "object", label: "物体" },
-];
+const PROP_CATEGORIES: PropCategory[] = ["geometry", "object"];
 const shapesOf = (category: PropCategory) =>
   (Object.keys(PROP_PRESETS) as PropShape[]).filter(
     (shape) => PROP_PRESETS[shape].category === category,
   );
-const propLabel = (shape: PropShape) => PROP_PRESETS[shape].label;
+const PROP_LABEL_KEYS: Record<PropShape, Parameters<typeof t>[0]> = {
+  box: "directorAssets.prop.box",
+  cylinder: "directorAssets.prop.cylinder",
+  sphere: "directorAssets.prop.sphere",
+  plane: "directorAssets.prop.plane",
+  table: "directorAssets.prop.table",
+  chair: "directorAssets.prop.chair",
+  sofa: "directorAssets.prop.sofa",
+  bed: "directorAssets.prop.bed",
+  cabinet: "directorAssets.prop.cabinet",
+  door: "directorAssets.prop.door",
+  wall: "directorAssets.prop.wall",
+  stairs: "directorAssets.prop.stairs",
+  car: "directorAssets.prop.car",
+  tree: "directorAssets.prop.tree",
+};
 const cn = (...styles: (string | false)[]) => styles.filter(Boolean).join(" ");
 type Card = {
   id: string;
@@ -41,31 +53,42 @@ type Card = {
   icon: ReactNode;
 };
 
-const TABS: { id: AssetTab; label: string; icon: ReactNode }[] = [
-  { id: "character", label: "人物", icon: <UserRound className="asset-icon" /> },
-  { id: "prop", label: "物体", icon: <Box className="asset-icon" /> },
-  { id: "camera", label: "机位", icon: <Video className="asset-icon" /> },
+const TABS: { id: AssetTab; labelKey: Parameters<typeof t>[0]; icon: ReactNode }[] = [
+  {
+    id: "character",
+    labelKey: "directorAssets.assets.characters",
+    icon: <UserRound className="asset-icon" />,
+  },
+  { id: "prop", labelKey: "directorAssets.assets.props", icon: <Box className="asset-icon" /> },
+  {
+    id: "camera",
+    labelKey: "directorAssets.assets.cameras",
+    icon: <Video className="asset-icon" />,
+  },
 ];
 
 const ALL = "all";
 
-const characterCards = (): Card[] =>
+const characterCards = (locale: AppLocale): Card[] =>
   FIGURE_MODELS.map((model: FigureModel) => ({
     id: model,
-    name: FIGURE_LABELS[model],
+    name: t(
+      model === "male" ? "directorAssets.figure.male" : "directorAssets.figure.female",
+      locale,
+    ),
     category: model,
-    tag: "预设",
+    tag: t("directorAssets.assets.preset", locale),
     kind: "character",
     options: { model },
     thumbKey: characterThumbKey(model),
     icon: <UserRound className="card-icon" />,
   }));
 
-const propCard = (shape: PropShape, category: string): Card => ({
+const propCard = (shape: PropShape, category: string, locale: AppLocale): Card => ({
   id: shape,
-  name: propLabel(shape),
+  name: t(PROP_LABEL_KEYS[shape], locale),
   category,
-  tag: "预设",
+  tag: t("directorAssets.assets.preset", locale),
   kind: "prop",
   options: { shape },
   thumbKey: propThumbKey(shape),
@@ -91,6 +114,7 @@ export function DirectorAssets({
   addCamera: () => void;
   onCameraFromView: () => void;
 }) {
+  const locale = useLocale();
   const [query, setQuery] = useState("");
 
   const [filters, setFilters] = useState<Record<AssetTab, string>>({
@@ -105,57 +129,74 @@ export function DirectorAssets({
     const matches = (card: Card) =>
       !text || card.name.toLowerCase().includes(text) || card.category.toLowerCase().includes(text);
     if (tab === "character") {
-      const cards = characterCards().filter(
+      const cards = characterCards(locale).filter(
         (card) => (filter === ALL || card.id === filter) && matches(card),
       );
       return cards.length ? [{ title: null as string | null, cards }] : [];
     }
     if (tab === "prop") {
-      return PROP_CATEGORIES.filter((c) => filter === ALL || c.id === filter)
-        .map((c) => ({
-          title: filter === ALL ? c.label : null,
-          cards: shapesOf(c.id)
-            .map((shape) => propCard(shape, c.label))
-            .filter(matches),
-        }))
+      return PROP_CATEGORIES.filter((c) => filter === ALL || c === filter)
+        .map((c) => {
+          const label = t(
+            c === "geometry" ? "directorAssets.assets.geometry" : "directorAssets.assets.objects",
+            locale,
+          );
+          return {
+            title: filter === ALL ? label : null,
+            cards: shapesOf(c)
+              .map((shape) => propCard(shape, label, locale))
+              .filter(matches),
+          };
+        })
         .filter((section) => section.cards.length > 0);
     }
     const cameraCards: Card[] = [
       {
         id: "new",
-        name: "新建机位",
-        category: "机位",
-        tag: "预设",
+        name: t("directorAssets.assets.newCamera", locale),
+        category: t("directorAssets.assets.cameras", locale),
+        tag: t("directorAssets.assets.preset", locale),
         kind: "camera",
         icon: <Video className="card-icon" />,
       },
       {
         id: "view",
-        name: "当前视角机位",
-        category: "机位",
-        tag: "预设",
+        name: t("directorAssets.assets.cameraFromView", locale),
+        category: t("directorAssets.assets.cameras", locale),
+        tag: t("directorAssets.assets.preset", locale),
         kind: "camera",
-        hint: "把当前导演视角变成一台机位",
+        hint: t("directorAssets.assets.cameraFromViewHint", locale),
         run: onCameraFromView,
         icon: <Aperture className="card-icon" />,
       },
     ];
     const cards = cameraCards.filter(matches);
     return cards.length ? [{ title: null as string | null, cards }] : [];
-  }, [filter, onCameraFromView, tab, text]);
+  }, [filter, locale, onCameraFromView, tab, text]);
 
   const chips: { id: string; label: string }[] =
     tab === "character"
       ? [
-          { id: ALL, label: "全部" },
-          ...FIGURE_MODELS.map((m) => ({ id: m, label: FIGURE_LABELS[m] })),
+          { id: ALL, label: t("directorAssets.assets.all", locale) },
+          ...FIGURE_MODELS.map((m) => ({
+            id: m,
+            label: t(
+              m === "male" ? "directorAssets.figure.male" : "directorAssets.figure.female",
+              locale,
+            ),
+          })),
         ]
       : tab === "prop"
         ? [
-            { id: ALL, label: "全部" },
-            ...PROP_CATEGORIES.map((c: { id: PropCategory; label: string }) => ({
-              id: c.id,
-              label: c.label,
+            { id: ALL, label: t("directorAssets.assets.all", locale) },
+            ...PROP_CATEGORIES.map((c) => ({
+              id: c,
+              label: t(
+                c === "geometry"
+                  ? "directorAssets.assets.geometry"
+                  : "directorAssets.assets.objects",
+                locale,
+              ),
             })),
           ]
         : [];
@@ -175,7 +216,7 @@ export function DirectorAssets({
 
   return (
     <motion.aside
-      aria-label="资产"
+      aria-label={t("directorAssets.assets.title", locale)}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
@@ -183,11 +224,11 @@ export function DirectorAssets({
     >
       <div className="asset-heading">
         <Box className="asset-icon muted" />
-        <span className="asset-heading-text">资产</span>
+        <span className="asset-heading-text">{t("directorAssets.assets.title", locale)}</span>
         <button
           type="button"
-          title="折叠资产面板"
-          aria-label="折叠资产面板"
+          title={t("directorAssets.assets.collapse", locale)}
+          aria-label={t("directorAssets.assets.collapse", locale)}
           onClick={() => toggle()}
           className="asset-close"
         >
@@ -195,19 +236,23 @@ export function DirectorAssets({
         </button>
       </div>
 
-      <div role="tablist" aria-label="资产类型" className="asset-tabs">
+      <div
+        role="tablist"
+        aria-label={t("directorAssets.assets.types", locale)}
+        className="asset-tabs"
+      >
         {TABS.map((item) => (
           <button
             key={item.id}
             type="button"
             role="tab"
             aria-selected={tab === item.id}
-            title={item.label}
+            title={t(item.labelKey, locale)}
             onClick={() => setTab(item.id)}
             className={cn("asset-tab", tab === item.id && "selected")}
           >
             {item.icon}
-            {item.label}
+            {t(item.labelKey, locale)}
             {tab === item.id && (
               <motion.span layoutId="director-asset-tab" className="asset-tab-marker" />
             )}
@@ -221,7 +266,7 @@ export function DirectorAssets({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索素材"
+            placeholder={t("directorAssets.assets.search", locale)}
             className="asset-input"
           />
         </label>
@@ -244,7 +289,7 @@ export function DirectorAssets({
 
       <div className="director-asset-scroll">
         {sections.length === 0 ? (
-          <p className="asset-empty">没有匹配的素材</p>
+          <p className="asset-empty">{t("directorAssets.assets.noMatches", locale)}</p>
         ) : (
           sections.map((section) => (
             <section key={section.title ?? "list"} className="asset-section">
@@ -253,16 +298,21 @@ export function DirectorAssets({
                 {section.cards.map((card) => {
                   const limit =
                     card.kind === "character"
-                      ? scene.characters.length >= 8 && "最多 8 个人物"
+                      ? scene.characters.length >= 8 &&
+                        t("directorAssets.limits.characters", locale)
                       : card.kind === "camera"
-                        ? scene.cameras.length >= 6 && "最多 6 个机位"
-                        : scene.props.length >= 30 && "最多 30 个道具";
+                        ? scene.cameras.length >= 6 && t("directorAssets.limits.cameras", locale)
+                        : scene.props.length >= 30 && t("directorAssets.limits.props", locale);
                   return (
                     <AssetCard
                       key={card.id}
                       card={card}
                       disabled={!!limit}
-                      title={limit || (card.hint ?? `添加${card.name}`)}
+                      title={
+                        limit ||
+                        (card.hint ??
+                          t("directorAssets.assets.addNamed", locale).replace("{name}", card.name))
+                      }
                       onClick={() => add(card)}
                     />
                   );

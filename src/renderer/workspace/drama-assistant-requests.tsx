@@ -2,6 +2,7 @@ import type { DramaDocument, DramaJobRecord, SettingsApproval } from "@link-stud
 import { Clapperboard, GitPullRequest } from "lucide-react";
 import { useId, useState } from "react";
 import { focusOnMount } from "../focus-on-mount";
+import { t, useLocale } from "../i18n";
 import { settingsError } from "../settings/settings-page";
 import {
   AssistantRequestReceipt,
@@ -13,30 +14,12 @@ import { episodeScope } from "./drama-task-recovery";
 import type { Stage } from "./drama-workspace-nav";
 
 const steps = {
-  scripts: ["分集剧本", "script"],
-  breakdown: ["资产拆解", "assets"],
-  asset_prompts: ["资产提示词", "assets"],
-  storyboard: ["分镜脚本", "studio"],
-  compose: ["合成整集", "final"],
+  scripts: ["scripts", "script"],
+  breakdown: ["breakdown", "assets"],
+  asset_prompts: ["assetPrompts", "assets"],
+  storyboard: ["storyboard", "studio"],
+  compose: ["compose", "final"],
 } as const;
-
-const statuses: Record<DramaJobRecord["status"], string> = {
-  queued: "排队中",
-  running: "运行中",
-  succeeded: "已完成",
-  failed: "失败",
-  canceled: "已取消",
-};
-
-const labels: Record<string, string> = {
-  title: "标题",
-  script_md: "剧本",
-  synopsis: "梗概",
-  outline_md: "大纲",
-  characters_md: "人物传记",
-  prompt: "提示词",
-  seconds: "秒数",
-};
 
 export function DramaAssistantRequest({
   approval,
@@ -47,6 +30,7 @@ export function DramaAssistantRequest({
   busy: boolean;
   decide: (approved: boolean, answer?: string) => void;
 }) {
+  const locale = useLocale();
   const id = useId();
   const [explanation, setExplanation] = useState<string>();
   const payload = approval.payload as {
@@ -67,46 +51,90 @@ export function DramaAssistantRequest({
         id={id}
         icon={job ? Clapperboard : GitPullRequest}
         title={payload.title}
-        meta="需确认"
+        meta={t("dramaInternal.assistantRequest.needsConfirmation", locale)}
       />
       {payload.reason && <p className="canvas-request-copy">{payload.reason}</p>}
       {job && (
         <p className="canvas-request-copy">
-          {[episodeScope(payload.episodes ?? job.episodes), `预估 ${payload.estimate ?? 0} 积分`]
+          {[
+            episodeScope(payload.episodes ?? job.episodes),
+            t("dramaInternal.assistantRequest.estimatedCredits", locale).replace(
+              "{credits}",
+              String(payload.estimate ?? 0),
+            ),
+          ]
             .filter(Boolean)
             .join(" · ")}
         </p>
       )}
       {job && (job.ratio || job.max_seconds || job.max_audios !== undefined) ? (
-        <CanvasRequestDetails label="查看请求详情">
-          {job.ratio && <p>画幅 {job.ratio}</p>}
-          {job.max_seconds && <p>片段最长 {job.max_seconds} 秒</p>}
-          {job.max_audios !== undefined && <p>最多 {job.max_audios} 个音频参考</p>}
+        <CanvasRequestDetails label={t("dramaInternal.assistantRequest.viewDetails", locale)}>
+          {job.ratio && (
+            <p>{t("dramaInternal.assistantRequest.ratio", locale).replace("{ratio}", job.ratio)}</p>
+          )}
+          {job.max_seconds && (
+            <p>
+              {t("dramaInternal.assistantRequest.maxSeconds", locale).replace(
+                "{seconds}",
+                String(job.max_seconds),
+              )}
+            </p>
+          )}
+          {job.max_audios !== undefined && (
+            <p>
+              {t("dramaInternal.assistantRequest.maxAudios", locale).replace(
+                "{count}",
+                String(job.max_audios),
+              )}
+            </p>
+          )}
         </CanvasRequestDetails>
       ) : after ? (
         <ul className="canvas-request-list canvas-request-operations">
           {Object.entries(after).map(([field, value]) => (
             <li key={field}>
-              <strong>{labels[field] ?? field}</strong>
-              <del className="canvas-request-copy">{before[field] || "空"}</del>
-              <ins className="canvas-request-copy">{value || "空"}</ins>
+              <strong>
+                {field === "title"
+                  ? t("dramaInternal.assistantRequest.fieldTitle", locale)
+                  : field === "script_md"
+                    ? t("dramaInternal.assistantRequest.fieldScript", locale)
+                    : field === "synopsis"
+                      ? t("dramaInternal.assistantRequest.fieldSynopsis", locale)
+                      : field === "outline_md"
+                        ? t("dramaInternal.assistantRequest.fieldOutline", locale)
+                        : field === "characters_md"
+                          ? t("dramaInternal.assistantRequest.fieldCharacters", locale)
+                          : field === "prompt"
+                            ? t("dramaInternal.assistantRequest.fieldPrompt", locale)
+                            : field === "seconds"
+                              ? t("dramaInternal.assistantRequest.fieldSeconds", locale)
+                              : field}
+              </strong>
+              <del className="canvas-request-copy">
+                {before[field] || t("dramaInternal.assistantRequest.empty", locale)}
+              </del>
+              <ins className="canvas-request-copy">
+                {value || t("dramaInternal.assistantRequest.empty", locale)}
+              </ins>
             </li>
           ))}
         </ul>
       ) : null}
       {explanation !== undefined && (
         <input
-          aria-label="拒绝说明"
+          aria-label={t("dramaInternal.assistantRequest.rejectionExplanation", locale)}
           ref={focusOnMount}
           maxLength={2000}
           value={explanation}
-          placeholder="说明希望怎么调整"
+          placeholder={t("dramaInternal.assistantRequest.rejectionPlaceholder", locale)}
           onChange={(event) => setExplanation(event.target.value)}
         />
       )}
       <div className="canvas-request-actions">
         <button type="button" disabled={busy} onClick={() => decide(false)}>
-          {job ? "不用了" : "保留原文"}
+          {job
+            ? t("dramaInternal.assistantRequest.noThanks", locale)
+            : t("dramaInternal.assistantRequest.keepOriginal", locale)}
         </button>
         {job && (
           <button
@@ -118,11 +146,15 @@ export function DramaAssistantRequest({
                 : decide(false, explanation.trim() || undefined)
             }
           >
-            {explanation === undefined ? "不用了，并告诉小灵怎么改…" : "提交说明"}
+            {explanation === undefined
+              ? t("dramaInternal.assistantRequest.noThanksExplain", locale)
+              : t("dramaInternal.assistantRequest.submitExplanation", locale)}
           </button>
         )}
         <button type="button" data-primary disabled={busy} onClick={() => decide(true)}>
-          {job ? "批准并运行" : "批准修改"}
+          {job
+            ? t("dramaInternal.assistantRequest.approveRun", locale)
+            : t("dramaInternal.assistantRequest.approveEdit", locale)}
           {!!payload.estimate && ` ✦ ${payload.estimate}`}
         </button>
       </div>
@@ -139,10 +171,12 @@ export function DramaAssistantReceipt({
   document: DramaDocument;
   go: (stage: Stage, episode?: number) => void;
 }) {
+  const locale = useLocale();
   const result = data.result as { id?: string; code?: string } | null;
   const job = data.kind === "drama_run_job" && document.jobs?.find(({ id }) => id === result?.id);
   if (job) {
-    const [name, stage] = steps[job.step];
+    const [nameKey, stage] = steps[job.step];
+    const name = t(`dramaInternal.assistantRequest.step.${nameKey}` as const, locale);
     const { progress, detail } = dramaJobFeedback(job);
     const current = (job.episode_order ?? 0) === (document.episode_order ?? 0);
     return (
@@ -151,7 +185,7 @@ export function DramaAssistantReceipt({
         text={[
           name,
           episodeScope(job.episodes),
-          statuses[job.status],
+          t(`dramaInternal.assistantRequest.status.${job.status}` as const, locale),
           job.status === "running" && progress !== null ? `${progress}%` : undefined,
         ]
           .filter(Boolean)
@@ -162,15 +196,23 @@ export function DramaAssistantReceipt({
     );
   }
   const status = data.status;
-  const title = (data.payload as { title?: string } | null)?.title || "短剧请求";
+  const title =
+    (data.payload as { title?: string } | null)?.title ||
+    t("dramaInternal.assistantRequest.defaultTitle", locale);
   const labels: Record<string, string> = {
-    failed: `${title}失败`,
-    expired: `${title}已失效`,
-    rejected: data.kind === "drama_run_job" ? "已拒绝任务" : "已保留原内容",
-    executed: data.kind === "drama_run_job" ? "已提交短剧任务" : "已写入短剧",
-    approved: "已批准，等待执行结果",
+    failed: t("dramaInternal.assistantRequest.receiptFailed", locale).replace("{title}", title),
+    expired: t("dramaInternal.assistantRequest.receiptExpired", locale).replace("{title}", title),
+    rejected:
+      data.kind === "drama_run_job"
+        ? t("dramaInternal.assistantRequest.taskRejected", locale)
+        : t("dramaInternal.assistantRequest.originalKept", locale),
+    executed:
+      data.kind === "drama_run_job"
+        ? t("dramaInternal.assistantRequest.taskSubmitted", locale)
+        : t("dramaInternal.assistantRequest.written", locale),
+    approved: t("dramaInternal.assistantRequest.approvedWaiting", locale),
   };
-  const text = labels[String(status)] ?? "短剧请求不可操作";
+  const text = labels[String(status)] ?? t("dramaInternal.assistantRequest.unavailable", locale);
   return (
     <AssistantRequestReceipt
       status={status}

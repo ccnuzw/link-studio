@@ -7,6 +7,7 @@ import { UndoRedo } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { Plus } from "lucide-react";
 import { useEffect } from "react";
+import { t, useLocale } from "../i18n";
 
 import {
   BOARD_PLACEHOLDERS,
@@ -59,6 +60,7 @@ export function PlaceholderEditor({
   ariaLabel: string;
   className?: string;
 }) {
+  const locale = useLocale();
   const editor = useEditor({
     extensions: EXTENSIONS,
     content: textToDoc(value),
@@ -86,7 +88,7 @@ export function PlaceholderEditor({
           <button
             key={name}
             type="button"
-            aria-label={`插入占位符 ${name}`}
+            aria-label={t("dramaInternal.placeholderEditor.insert", locale).replace("{name}", name)}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() =>
               editor

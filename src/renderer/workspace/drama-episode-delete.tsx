@@ -2,6 +2,7 @@ import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Loader2, Trash2 } from "lucide-react";
 import { type ReactElement, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { DramaNotice } from "./drama-studio-status";
 
 export interface EpisodeDeletion {
@@ -21,6 +22,7 @@ export function EpisodeMenu({
   blocked: string;
   select: () => void;
 }) {
+  const locale = useLocale();
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={button} />
@@ -35,7 +37,7 @@ export function EpisodeMenu({
           <ContextMenu.Popup className="drama-episode-menu">
             <ContextMenu.Item disabled={!!blocked} title={blocked || undefined} onClick={select}>
               <Trash2 size={16} />
-              删除
+              {t("dramaInternal.episodeDelete.delete", locale)}
             </ContextMenu.Item>
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
@@ -55,18 +57,37 @@ export function EpisodeDeleteDialog({
   remove: () => Promise<void>;
   close: () => void;
 }) {
+  const locale = useLocale();
   const { no, title, segments, total } = target;
   const description =
-    "这一集的剧本会一起删除，不能撤销。" +
-    (segments ? `它的 ${segments} 个片段也会删除，已生成的视频仍保留在素材里。` : "") +
+    t("dramaInternal.episodeDelete.descriptionBase", locale) +
+    (segments
+      ? t("dramaInternal.episodeDelete.descriptionSegments", locale).replace(
+          "{count}",
+          String(segments),
+        )
+      : "") +
     (no === total
       ? ""
       : no + 1 === total
-        ? `第 ${total} 集会变成第 ${no} 集。`
-        : `第 ${no + 1}–${total} 集会依次变成第 ${no}–${total - 1} 集。`);
+        ? t("dramaInternal.episodeDelete.descriptionShiftOne", locale)
+            .replace("{from}", String(total))
+            .replace("{to}", String(no))
+        : t("dramaInternal.episodeDelete.descriptionShiftRange", locale)
+            .replace("{fromStart}", String(no + 1))
+            .replace("{fromEnd}", String(total))
+            .replace("{toStart}", String(no))
+            .replace("{toEnd}", String(total - 1)));
   return (
     <DramaDeleteDialog
-      title={`删除第 ${no} 集${title.trim() ? `「${title.trim()}」` : ""}？`}
+      title={t("dramaInternal.episodeDelete.title", locale)
+        .replace("{episode}", String(no))
+        .replace(
+          "{title}",
+          title.trim()
+            ? t("dramaInternal.episodeDelete.titleName", locale).replace("{title}", title.trim())
+            : "",
+        )}
       description={description}
       blocked={blocked}
       remove={remove}
@@ -88,6 +109,7 @@ export function DramaDeleteDialog({
   remove: () => Promise<void>;
   close: () => void;
 }) {
+  const locale = useLocale();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   return (
@@ -106,7 +128,9 @@ export function DramaDeleteDialog({
           <AlertDialog.Description>{description}</AlertDialog.Description>
           {(error || blocked) && <DramaNotice tone="error">{blocked || error}</DramaNotice>}
           <div>
-            <AlertDialog.Close disabled={busy}>取消</AlertDialog.Close>
+            <AlertDialog.Close disabled={busy}>
+              {t("dramaInternal.common.cancel", locale)}
+            </AlertDialog.Close>
             <button
               type="button"
               data-destructive
@@ -119,12 +143,17 @@ export function DramaDeleteDialog({
                   await remove();
                   close();
                 } catch (failure) {
-                  setError(failure instanceof Error ? failure.message : "删除失败，请稍后重试");
+                  setError(
+                    failure instanceof Error
+                      ? failure.message
+                      : t("dramaInternal.episodeDelete.deleteFailed", locale),
+                  );
                   setBusy(false);
                 }
               }}
             >
-              {busy && <Loader2 size={16} aria-hidden="true" />}删除
+              {busy && <Loader2 size={16} aria-hidden="true" />}
+              {t("dramaInternal.episodeDelete.delete", locale)}
             </button>
           </div>
         </AlertDialog.Popup>

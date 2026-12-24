@@ -3,6 +3,7 @@ import { Pause, Play } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { t, useLocale } from "../i18n";
 import { useLocalPreviewResult } from "./character-card-body";
 
 type Segment = NonNullable<DramaDocument["segments"]>[number];
@@ -146,6 +147,7 @@ export function useDramaPlayback(
   ratio?: string,
   batchHost?: (host: HTMLSpanElement | null) => void,
 ) {
+  const locale = useLocale();
   const [session, setSession] = useState<{
     id: string;
     slot: number;
@@ -219,7 +221,11 @@ export function useDramaPlayback(
       <div className="drama-playback-controls">
         <button
           type="button"
-          aria-label={session?.playing ? "暂停连播" : "连播"}
+          aria-label={
+            session?.playing
+              ? t("dramaInternal.playback.pause", locale)
+              : t("dramaInternal.playback.play", locale)
+          }
           aria-pressed={!!session?.playing}
           disabled={!items.length || !host}
           onClick={toggle}
@@ -229,8 +235,14 @@ export function useDramaPlayback(
         <span>
           {clock(current ? elapsed : 0)} / {clock(total)}
         </span>
-        {current && <small>{session?.playing ? "连播中" : "已暂停"}</small>}
-        {finished && <span role="status">连播结束（没出视频的片段已跳过）</span>}
+        {current && (
+          <small>
+            {session?.playing
+              ? t("dramaInternal.playback.playing", locale)
+              : t("dramaInternal.playback.paused", locale)}
+          </small>
+        )}
+        {finished && <span role="status">{t("dramaInternal.playback.finished", locale)}</span>}
         {batchHost && <span className="studio-batch-host" ref={batchHost} />}
       </div>
     ),
@@ -239,7 +251,10 @@ export function useDramaPlayback(
       current &&
       session &&
       createPortal(
-        <section className="drama-playback-stage" aria-label="连播预览">
+        <section
+          className="drama-playback-stage"
+          aria-label={t("dramaInternal.playback.preview", locale)}
+        >
           <div
             className="drama-playback-frame"
             style={{
@@ -262,8 +277,15 @@ export function useDramaPlayback(
             ))}
             <div className="drama-playback-caption">
               <span>
-                片段 {String(current.seq + 1).padStart(2, "0")}{" "}
-                <b>{session.playing ? "连播中" : "连播已暂停"}</b>
+                {t("dramaInternal.playback.segment", locale).replace(
+                  "{number}",
+                  String(current.seq + 1).padStart(2, "0"),
+                )}{" "}
+                <b>
+                  {session.playing
+                    ? t("dramaInternal.playback.playing", locale)
+                    : t("dramaInternal.playback.playbackPaused", locale)}
+                </b>
               </span>
               <span>{current.seconds}s</span>
             </div>

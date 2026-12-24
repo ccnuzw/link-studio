@@ -1,4 +1,4 @@
-export const PLUGIN_AUTHORING_PROMPT = `你是一名资深后端工程师。请根据我在文末提供的“目标平台 API 文档”，为 video-canvas 编写一个【协议插件】（单个 JavaScript 文件）。
+export const PLUGIN_AUTHORING_PROMPT = `你是一名资深后端工程师。请根据我在文末提供的“目标平台 API 文档”，为 Link Studio（灵可）编写一个【协议插件】（单个 JavaScript 文件）。
 插件的职责只有两件：把任务翻译成 HTTP 请求描述、把上游响应翻译成统一结果。发请求、鉴权、轮询、重试、转存、计费、并发控制都由宿主完成。
 
 # 零、先检查信息是否完整（必须执行）

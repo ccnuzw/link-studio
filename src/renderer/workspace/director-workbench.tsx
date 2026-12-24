@@ -1,6 +1,7 @@
 import type { DirectorScene } from "@link-studio/core";
 import { Columns2, PictureInPicture2, Plus, Video } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { directorAspectRatio } from "./director-frame-size";
 import {
   clampPanel,
@@ -130,6 +131,7 @@ export function DirectorMonitor({
   add: () => void;
   canAdd?: boolean;
 }) {
+  const locale = useLocale();
   const body = useRef<HTMLDivElement>(null),
     host = useRef<HTMLDivElement>(null),
     shot = useRef<ReturnType<typeof createDirectorRenderer> | null>(null);
@@ -162,7 +164,7 @@ export function DirectorMonitor({
   }, [scene, pending, time, size.width, size.height, modelStatus]);
   return (
     <section
-      aria-label="机位画面"
+      aria-label={t("directorTimeline.monitorCameraView", locale)}
       className={`director-monitor ${split ? "split" : "floating"}`}
       style={split ? { width: `${share * 100}%` } : undefined}
     >
@@ -180,7 +182,11 @@ export function DirectorMonitor({
         ))}
         <button
           type="button"
-          title={scene.cameras.length >= 6 ? "最多 6 个机位" : "新建机位"}
+          title={
+            scene.cameras.length >= 6
+              ? t("directorTimeline.cameraLimit", locale)
+              : t("directorTimeline.newCamera", locale)
+          }
           disabled={!canAdd || scene.cameras.length >= 6}
           onClick={add}
         >
@@ -188,8 +194,16 @@ export function DirectorMonitor({
         </button>
         <button
           type="button"
-          aria-label={split ? "收成浮窗" : "左右分栏"}
-          title={split ? "收成浮窗" : "左右分栏"}
+          aria-label={
+            split
+              ? t("directorTimeline.floatMonitor", locale)
+              : t("directorTimeline.splitMonitor", locale)
+          }
+          title={
+            split
+              ? t("directorTimeline.floatMonitor", locale)
+              : t("directorTimeline.splitMonitor", locale)
+          }
           onClick={toggle}
         >
           {split ? <PictureInPicture2 size={14} /> : <Columns2 size={14} />}
@@ -199,10 +213,15 @@ export function DirectorMonitor({
         <>
           <div className="director-monitor-info">
             <span>
-              FOV {Math.round((pending.cameras.get(active.id) ?? sampleCamera(active, time)).fov)}°
+              {t("directorTimeline.fovValue", locale).replace(
+                "{value}",
+                String(
+                  Math.round((pending.cameras.get(active.id) ?? sampleCamera(active, time)).fov),
+                ),
+              )}
             </span>
             <span>{active.aspect}</span>
-            <span>{time.toFixed(2)}s</span>
+            <span>{t("directorTimeline.seconds", locale).replace("{value}", time.toFixed(2))}</span>
           </div>
           <div className="director-monitor-body" ref={body}>
             <div ref={host} style={size} />
@@ -210,10 +229,10 @@ export function DirectorMonitor({
         </>
       ) : (
         <div className="director-monitor-empty">
-          还没有机位
+          {t("directorTimeline.noCamera", locale)}
           <button type="button" onClick={add}>
             <Plus size={14} />
-            添加一台机位
+            {t("directorTimeline.addCamera", locale)}
           </button>
         </div>
       )}

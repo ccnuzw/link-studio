@@ -2,6 +2,7 @@ import { type DirectorScene, requirePresent, sanitizeFileName } from "@link-stud
 import { X } from "lucide-react";
 import "./director-export-dialog.css";
 import { useEffect, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { exportDirectorTake } from "./director-export";
 import { directorFrameSize } from "./director-frame-size";
 import type { DirectorTake } from "./director-take-placement";
@@ -23,6 +24,7 @@ export function DirectorExportDialog({
   place: (takes: DirectorTake[]) => void;
   checkCapacity: (count: number) => void;
 }) {
+  const locale = useLocale();
   const dialog = useRef<HTMLDialogElement>(null),
     job = useRef<AbortController>(undefined);
   const [ids, setIds] = useState([scene.activeCameraId || scene.cameras[0]?.id || ""]);
@@ -84,11 +86,12 @@ export function DirectorExportDialog({
             first,
           );
           if (output.mp4.byteLength > 200 * 1024 * 1024)
-            throw Error("视频超过上传大小上限，请降低分辨率或缩短时长");
+            throw Error(t("directorAssets.export.errorTooLarge", locale));
           encoded.push({ camera, output });
         } catch (error) {
           controller.signal.throwIfAborted();
-          failures[camera.id] = error instanceof Error ? error.message : "导出失败";
+          failures[camera.id] =
+            error instanceof Error ? error.message : t("directorAssets.export.errorFailed", locale);
         }
       }
       controller.signal.throwIfAborted();
@@ -104,10 +107,12 @@ export function DirectorExportDialog({
             projectHandle,
             operationId: crypto.randomUUID(),
             name: stem(label),
-            ...(output.png && { frameName: stem(`${label}_首帧`) }),
+            ...(output.png && {
+              frameName: stem(`${label}_${t("directorAssets.export.firstFrameSuffix", locale)}`),
+            }),
             ...output,
           });
-          if (!result.ok) throw Error("预演素材写入失败，可以重试该机位");
+          if (!result.ok) throw Error(t("directorAssets.export.errorPublishRetry", locale));
           const [width, height] = camera.aspect.split(":").map(Number);
           takes.push({
             ...result.value,
@@ -116,7 +121,10 @@ export function DirectorExportDialog({
           });
           success.push(camera.id);
         } catch (error) {
-          failures[camera.id] = error instanceof Error ? error.message : "预演素材写入失败";
+          failures[camera.id] =
+            error instanceof Error
+              ? error.message
+              : t("directorAssets.export.errorPublish", locale);
         }
       }
       controller.signal.throwIfAborted();
@@ -127,10 +135,10 @@ export function DirectorExportDialog({
     } catch (error) {
       setMessage(
         controller.signal.aborted
-          ? "已取消导出，已编码的内容已丢弃"
+          ? t("directorAssets.export.cancelledDiscarded", locale)
           : error instanceof Error
             ? error.message
-            : "导出失败",
+            : t("directorAssets.export.errorFailed", locale),
       );
       setPhase("idle");
       setProgress((current) =>
@@ -144,7 +152,7 @@ export function DirectorExportDialog({
     <dialog
       ref={dialog}
       className="director-export-dialog"
-      aria-label="导出运镜预览视频"
+      aria-label={t("directorAssets.export.title", locale)}
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -153,18 +161,24 @@ export function DirectorExportDialog({
     >
       <div className="director-export-panel">
         <div className="director-export-heading">
-          <h3>导出运镜预览视频</h3>
+          <h3>{t("directorAssets.export.title", locale)}</h3>
           {!running && (
-            <button type="button" aria-label="关闭" title="关闭" onClick={close}>
+            <button
+              type="button"
+              aria-label={t("directorAssets.common.close", locale)}
+              title={t("directorAssets.common.close", locale)}
+              onClick={close}
+            >
               <X size={16} />
             </button>
           )}
         </div>
         <p>
-          每个机位导出一段 MP4（H.264，24fps，{scene.duration.toFixed(1)}s，{total}{" "}
-          帧），画面不带标签、网格和控件。 完成后在画布上导演台右侧新建节点并上传。
+          {t("directorAssets.export.description", locale)
+            .replace("{duration}", scene.duration.toFixed(1))
+            .replace("{frames}", String(total))}
         </p>
-        <div className="director-export-cameras">机位</div>
+        <div className="director-export-cameras">{t("directorAssets.export.cameras", locale)}</div>
         {scene.cameras.map((camera) => {
           const on = ids.includes(camera.id),
             size = directorFrameSize(camera.aspect, longSide, longSide),
@@ -187,14 +201,23 @@ export function DirectorExportDialog({
                   <strong>{camera.name}</strong>
                   <small>
                     {camera.aspect} · {size.width}×{size.height} ·{" "}
-                    {camera.keys.length ? `${camera.keys.length} 个关键帧` : "固定机位"}
+                    {camera.keys.length
+                      ? t("directorAssets.export.keyframeCount", locale).replace(
+                          "{count}",
+                          String(camera.keys.length),
+                        )
+                      : t("directorAssets.export.fixedCamera", locale)}
                   </small>
                   {frames !== undefined && (
                     <>
                       <progress value={frames} max={total} />
                       <small>
                         {errors[camera.id] ??
-                          (frames >= total ? "完成" : `渲染 ${frames}/${total} 帧`)}
+                          (frames >= total
+                            ? t("directorAssets.export.complete", locale)
+                            : t("directorAssets.export.renderingFrames", locale)
+                                .replace("{current}", String(frames))
+                                .replace("{total}", String(total)))}
                       </small>
                     </>
                   )}
@@ -202,14 +225,14 @@ export function DirectorExportDialog({
               </label>
               {errors[camera.id] && !running && (
                 <button type="button" onClick={() => void run([camera.id])}>
-                  重试该机位
+                  {t("directorAssets.export.retryCamera", locale)}
                 </button>
               )}
             </div>
           );
         })}
         <div className="director-export-options">
-          <strong>分辨率</strong>
+          <strong>{t("directorAssets.export.resolution", locale)}</strong>
           {([1280, 1920] as const).map((value) => (
             <label key={value}>
               <input
@@ -229,13 +252,13 @@ export function DirectorExportDialog({
               disabled={locked}
               onChange={(event) => setFirst(event.target.checked)}
             />
-            同时导出首帧图
+            {t("directorAssets.export.includeFirstFrame", locale)}
           </label>
         </div>
         <p className="director-export-estimate">
           {running
-            ? "导出中，请保持页面在前台"
-            : `预计约 ${estimate.toFixed(1)}MB（粗估）· 逐帧离线渲染，不依赖实时播放`}
+            ? t("directorAssets.export.keepForeground", locale)
+            : t("directorAssets.export.estimate", locale).replace("{size}", estimate.toFixed(1))}
         </p>
         {message && <p role="status">{message}</p>}
         <div className="director-export-actions">
@@ -245,29 +268,31 @@ export function DirectorExportDialog({
               disabled={phase === "publishing"}
               onClick={() => job.current?.abort()}
             >
-              取消导出
+              {t("directorAssets.export.cancelExport", locale)}
             </button>
           ) : phase === "done" ? (
             <>
               <button type="button" onClick={back}>
-                回到画布查看
+                {t("directorAssets.export.backToCanvas", locale)}
               </button>
               <button type="button" onClick={close}>
-                继续编辑
+                {t("directorAssets.export.continueEditing", locale)}
               </button>
             </>
           ) : (
             <>
               <button type="button" onClick={close}>
-                {published.current.size ? "完成" : "取消"}
+                {published.current.size
+                  ? t("directorAssets.export.complete", locale)
+                  : t("directorAssets.common.cancel", locale)}
               </button>
               <button
                 type="button"
                 disabled={!chosen.some((camera) => !published.current.has(camera.id))}
-                title={!chosen.length ? "至少选一台机位" : undefined}
+                title={!chosen.length ? t("directorAssets.export.selectCamera", locale) : undefined}
                 onClick={() => void run(ids)}
               >
-                开始导出（{chosen.length}）
+                {t("directorAssets.export.start", locale).replace("{count}", String(chosen.length))}
               </button>
             </>
           )}

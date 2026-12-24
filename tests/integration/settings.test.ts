@@ -64,6 +64,23 @@ async function testRelease(bundle: string) {
   );
 }
 
+it("应用语言设置持久化并保留既有画布偏好", async () => {
+  await withRegistry(async ({ registry }) => {
+    expect(registry.canvasView({}).locale).toBe("zh-CN");
+    expect(registry.canvasView({ locale: "en-US" })).toMatchObject({
+      locale: "en-US",
+      theme: "dark",
+      background: "dots",
+    });
+    expect(registry.canvasView({}).locale).toBe("en-US");
+    expect(registry.agentReplyLocale("session-a", "en-US")).toBe("en-US");
+    expect(registry.agentReplyLocale("session-a")).toBe("en-US");
+    expect(registry.agentReplyLocale("session-a", "zh-CN")).toBe("en-US");
+    registry.forgetAgentReplyLocale("session-a");
+    expect(registry.agentReplyLocale("session-a")).toBe("zh-CN");
+  });
+});
+
 async function withRegistry(
   action: (fixture: {
     registry: SettingsRegistry;
@@ -1359,10 +1376,12 @@ describe("S3 设置持久化", () => {
       await cp("resources/provider-plugins", bundle, { recursive: true });
       const path = join(bundle, "doubao-video.js");
       const upstream = await readFile(path, "utf8");
-      const legacy = upstream.replace(
-        'return failed(errorMessageOf(body) || "上游任务已被取消", errorCodeOf(body) || "cancelled");',
-        'return { status: "cancelled" };',
-      );
+      const legacy = upstream
+        .replace("按 Link Studio Provider Plugin 契约", "按 video-canvas 协议插件契约")
+        .replace(
+          'return failed(errorMessageOf(body) || "上游任务已被取消", errorCodeOf(body) || "cancelled");',
+          'return { status: "cancelled" };',
+        );
       const hash = createHash("sha256").update(legacy).digest("hex");
       expect(hash).toBe("daf15157c770ad76664a2f12e3befc52eeb3ccdf43452c9a52ef7090749bb75e");
       await writeFile(path, legacy);

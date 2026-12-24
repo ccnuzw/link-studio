@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  composeRepairReport,
   normalizeUploadIssues,
   uploadRepairReport,
 } from "../../src/renderer/settings/repair-report";
@@ -33,6 +34,11 @@ it("上传修复信息保留问题路径、整文件问题和续行缩进", () =
   expect(report).toContain(
     "阶段：上传预检\n\n问题：\n- meta.auth.type：无效类型\n- （整个文件）：整文件错误\n   第二行",
   );
+});
+
+it("复制给模型的修复提示使用 Link Studio 品牌", () => {
+  expect(composeRepairReport()).toContain("Link Studio（灵可）");
+  expect(composeRepairReport()).not.toContain("video-canvas");
 });
 
 it("按 UTF-8 字节控制问题和整个报告的长度，保留完整字符", () => {

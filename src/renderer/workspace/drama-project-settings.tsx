@@ -9,6 +9,7 @@ import {
 } from "@link-studio/core";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { getLocale, t, useLocale } from "../i18n";
 import { DramaStartModel } from "./drama-start-model";
 import { legacyBoardPick, PromptEditor, PromptRows, useStartPrompts } from "./drama-start-prompts";
 import { DramaNotice } from "./drama-studio-status";
@@ -26,6 +27,7 @@ export function DramaProjectSettings({
   onSaved: (doc: DramaDocument) => void;
   onClose: () => void;
 }) {
+  const locale = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const [revision] = useState(document.board_settings_revision ?? 1);
   const initial = document.board_settings;
@@ -46,7 +48,18 @@ export function DramaProjectSettings({
   const [template, setTemplate] = useState(initial?.template ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const problem = legacy ? boardTemplateError(template) : undefined;
+  const templateProblem = legacy ? boardTemplateError(template) : undefined;
+  const unknown = templateProblem?.match(/^不认识的占位符 (.+)$/s)?.[1];
+  const problem = unknown
+    ? t("dramaInternal.projectSettings.unknownPlaceholder", locale).replace(
+        "{placeholder}",
+        () => unknown,
+      )
+    : templateProblem === "占位符没写完整，花括号要成对写成 {{名字}}"
+      ? t("dramaInternal.projectSettings.incompletePlaceholder", locale)
+      : templateProblem === "故事板提示词必须保留 {{画面}}"
+        ? t("dramaInternal.projectSettings.requiredPlaceholder", locale)
+        : templateProblem;
   useEffect(() => {
     dialog.current?.showModal();
     let live = true;
@@ -55,10 +68,16 @@ export function DramaProjectSettings({
       .then((result) => {
         if (!live) return;
         if (result.ok) setAgents(dramaAgentModels(result.value.providers));
-        else setError(`无法读取模型列表（${result.code}）`);
+        else
+          setError(
+            t("dramaInternal.projectSettings.modelListFailedCode", getLocale()).replace(
+              "{code}",
+              result.code,
+            ),
+          );
       })
       .catch(() => {
-        if (live) setError("无法读取模型列表");
+        if (live) setError(t("dramaInternal.projectSettings.modelListFailed", getLocale()));
       });
     return () => {
       live = false;
@@ -100,25 +119,31 @@ export function DramaProjectSettings({
         },
       });
       if (!result.ok || !result.value)
-        throw Error(result.ok ? "无法读取项目设置" : result.error.message);
+        throw Error(
+          result.ok ? t("dramaInternal.projectSettings.readFailed", locale) : result.error.message,
+        );
       onSaved(result.value);
       onClose();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "项目设置保存失败");
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : t("dramaInternal.projectSettings.saveFailed", locale),
+      );
     } finally {
       setSaving(false);
     }
   }
   const imageFields = [
-    ["人物", characterModel, setCharacterModel],
-    ["场景", sceneModel, setSceneModel],
-    ["物品", propModel, setPropModel],
+    [t("dramaInternal.projectSettings.character", locale), characterModel, setCharacterModel],
+    [t("dramaInternal.projectSettings.scene", locale), sceneModel, setSceneModel],
+    [t("dramaInternal.projectSettings.prop", locale), propModel, setPropModel],
   ] as const;
   return (
     <dialog
       className="drama-start-dialog drama-project-settings"
       ref={dialog}
-      aria-label="项目设置"
+      aria-label={t("dramaInternal.projectSettings.label", locale)}
       onCancel={(event) => {
         event.preventDefault();
         if (library.draft) library.setDraft(undefined);
@@ -133,21 +158,27 @@ export function DramaProjectSettings({
         }}
       >
         <header className="project-settings-heading">
-          <h2>项目设置</h2>
-          <button type="button" aria-label="关闭项目设置" disabled={saving} onClick={onClose}>
+          <h2>{t("dramaInternal.projectSettings.title", locale)}</h2>
+          <button
+            type="button"
+            aria-label={t("dramaInternal.projectSettings.close", locale)}
+            disabled={saving}
+            onClick={onClose}
+          >
             <X size={16} />
           </button>
         </header>
         <div className="project-settings-scroll">
-          <p className="project-settings-note">
-            修改只影响之后发起的任务，还没生成的资产会换成新的图片模型
-          </p>
-          <section className="project-model-section" aria-label="Agent 模型设置">
-            <h3>Agent 模型</h3>
+          <p className="project-settings-note">{t("dramaInternal.projectSettings.note", locale)}</p>
+          <section
+            className="project-model-section"
+            aria-label={t("dramaInternal.projectSettings.agentSection", locale)}
+          >
+            <h3>{t("dramaInternal.projectSettings.agentModel", locale)}</h3>
             <DramaStartModel
               container={dialog}
-              label="Agent 模型"
-              kind="文本"
+              label={t("dramaInternal.projectSettings.agentModel", locale)}
+              kind="text"
               models={agents}
               plugins={[]}
               loading={false}
@@ -155,13 +186,16 @@ export function DramaProjectSettings({
               change={setTextModel}
             />
           </section>
-          <section className="project-model-section" aria-label="资产图片">
-            <h3>资产图片</h3>
+          <section
+            className="project-model-section"
+            aria-label={t("dramaInternal.projectSettings.assetImages", locale)}
+          >
+            <h3>{t("dramaInternal.projectSettings.assetImages", locale)}</h3>
             {imageFields.map(([prefix, value, change]) => (
               <DramaStartModel
                 key={prefix}
                 container={dialog}
-                kind="图片"
+                kind="image"
                 prefix={prefix}
                 models={models}
                 plugins={[]}
@@ -171,18 +205,21 @@ export function DramaProjectSettings({
               />
             ))}
           </section>
-          <section className="project-model-section" aria-label="故事板">
-            <h3>故事板</h3>
+          <section
+            className="project-model-section"
+            aria-label={t("dramaInternal.projectSettings.storyboard", locale)}
+          >
+            <h3>{t("dramaInternal.projectSettings.storyboard", locale)}</h3>
             <DramaStartModel
               container={dialog}
-              kind="图片"
-              prefix="故事板"
+              kind="image"
+              prefix={t("dramaInternal.projectSettings.storyboard", locale)}
               models={models}
               plugins={[]}
               loading={false}
               value={boardModel}
               change={setBoardModel}
-              defaultLabel="跟随场景图片"
+              defaultLabel={t("dramaInternal.projectSettings.followScene", locale)}
               fallback={models.find((model) => model.id === sceneModel)}
             />
           </section>
@@ -194,8 +231,10 @@ export function DramaProjectSettings({
           />
           {legacy && (
             <section className="project-settings-legacy-field">
-              <label htmlFor="legacy-storyboard-template">故事板模板</label>
-              <small>兼容旧项目的故事板提示词模板，可按需调整。</small>
+              <label htmlFor="legacy-storyboard-template">
+                {t("dramaInternal.projectSettings.legacyTemplate", locale)}
+              </label>
+              <small>{t("dramaInternal.projectSettings.legacyTemplateHint", locale)}</small>
               <textarea
                 id="legacy-storyboard-template"
                 rows={8}
@@ -209,10 +248,10 @@ export function DramaProjectSettings({
         </div>
         <footer>
           <button type="button" disabled={saving} onClick={onClose}>
-            取消
+            {t("dramaInternal.projectSettings.cancel", locale)}
           </button>
           <button disabled={saving || !!problem} type="submit">
-            完成
+            {t("dramaInternal.projectSettings.done", locale)}
           </button>
         </footer>
       </form>

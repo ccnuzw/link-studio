@@ -11,6 +11,7 @@ import {
   promptLang,
   requirePresent,
 } from "@link-studio/core";
+import { getLocale, t } from "../i18n";
 import { composeLinkedPrompt } from "./compose-canvas-prompt";
 import { parsePrompt } from "./prompt-tokens";
 
@@ -31,6 +32,7 @@ function boardView(
   imageLimit: number,
   selection?: BoardSelection,
 ): BoardView {
+  const locale = getLocale();
   if (!selection) return { state: "none", reason: "" };
   const node = graph.nodes.findLast(
     (item) =>
@@ -39,15 +41,16 @@ function boardView(
   const thumbnail = node?.type === "creative" && node.data.assetId;
   if (!thumbnail || ready.get(thumbnail)?.mediaType !== "image")
     return { state: "none", reason: "" };
-  if (selection.off) return { state: "off", reason: "本次已关掉故事板", thumbnail };
+  if (selection.off)
+    return { state: "off", reason: t("dramaInternal.videoInput.boardOff", locale), thumbnail };
   if (!modes.includes("omni") || imageLimit <= 0)
     return {
       state: "unsupported",
       thumbnail,
       reason:
         modes.includes("i2v") && imageLimit > 0
-          ? "当前模型把第一张图当首帧，故事板未带入"
-          : "当前模型不收参考图，故事板未带入",
+          ? t("dramaInternal.videoInput.boardFirstFrame", locale)
+          : t("dramaInternal.videoInput.boardNoImages", locale),
     };
   return {
     state: dramaBoardMeta(node.data)?.sourceHash === selection.sourceHash ? "image" : "stale",
@@ -68,6 +71,7 @@ export function dramaVideoInput(
   selection?: BoardSelection,
   resolution?: string,
 ) {
+  const locale = getLocale();
   const sources = new Map<string, CreativeData>();
   const labels = new Map(
     parsePrompt(prompt).flatMap((part) =>
@@ -92,7 +96,9 @@ export function dramaVideoInput(
       (!meta && node.data.kind !== "audio") ||
       (meta && meta.type === "character" && !node.data.character)
     ) {
-      notices.push(`引用已失效：${label}`);
+      notices.push(
+        t("dramaInternal.videoInput.invalidReference", locale).replace("{label}", () => label),
+      );
       continue;
     }
     const data = node.data;
@@ -103,21 +109,29 @@ export function dramaVideoInput(
     sources.set(id, { ...data, assetId });
     if (data.character) {
       if (assetId && ready.get(assetId)?.mediaType === "image") portraits.push(assetId);
-      else if (data.character.voice) errors.push(`${label} 缺少可用的角色主图`);
+      else if (data.character.voice)
+        errors.push(
+          t("dramaInternal.videoInput.portraitMissing", locale).replace("{label}", () => label),
+        );
       extras.push(
         ...data.character.extraAssetIds.filter((extra) => ready.get(extra)?.mediaType === "image"),
       );
       const voice = data.character.voice?.assetId;
       if (voice && ready.get(voice)?.mediaType === "audio") voices.push(voice);
-      else if (voice) errors.push(`${label} 的音色不可用`);
+      else if (voice)
+        errors.push(
+          t("dramaInternal.videoInput.voiceUnavailable", locale).replace("{label}", () => label),
+        );
       if (running.some((job) => job.purpose === "character-voice"))
-        errors.push(`${label} 的声音仍在生成`);
+        errors.push(
+          t("dramaInternal.videoInput.voiceGenerating", locale).replace("{label}", () => label),
+        );
     } else if (assetId && ready.get(assetId)?.mediaType === data.kind) ordinary.push(assetId);
   }
   const modes = options.modes ?? modelGenerationModes("video", options);
   const board = boardView(graph, ready, modes, options.references.image ?? 0, selection);
   const withBoard = board.state === "image" || board.state === "stale";
-  if (board.state === "stale") notices.push("故事板已过期，原稿在出图之后改过");
+  if (board.state === "stale") notices.push(t("dramaInternal.videoInput.staleBoard", locale));
   const required = [
     ...new Set([
       ...(withBoard && board.thumbnail ? [board.thumbnail] : []),
@@ -148,17 +162,28 @@ export function dramaVideoInput(
       chosen.length >= options.referenceLimit ||
       chosen.filter((entry) => entry.mediaType === asset.mediaType).length >= limit
     ) {
-      if (asset.mediaType === "audio") errors.push("当前模型或生成方式无法带入全部参考音频");
+      if (asset.mediaType === "audio")
+        errors.push(t("dramaInternal.videoInput.audioLimit", locale));
       else if (portraits.includes(id) || (ordinary.includes(id) && imageLimit > 0)) {
         const reason = portraits.includes(id)
-          ? "参考图数量超过模型上限，角色主图无法带入"
-          : `参考图最多 ${imageLimit} 个，请移除多余的`;
-        errors.push(withBoard ? `${reason}（含故事板 1 张，可以在参考素材里关掉故事板）` : reason);
-      } else notices.push(`参考图最多 ${imageLimit} 张，部分图片未带入`);
+          ? t("dramaInternal.videoInput.portraitLimit", locale)
+          : t("dramaInternal.videoInput.imageLimit", locale).replace("{limit}", String(imageLimit));
+        errors.push(
+          withBoard
+            ? t("dramaInternal.videoInput.limitWithBoard", locale).replace("{reason}", () => reason)
+            : reason,
+        );
+      } else
+        notices.push(
+          t("dramaInternal.videoInput.imagesOmitted", locale).replace(
+            "{limit}",
+            String(imageLimit),
+          ),
+        );
     } else chosen.push(asset);
   }
   if (hasAudio && options.defaultParameters.generateAudio === false)
-    errors.push("使用参考音频时请开启声音生成");
+    errors.push(t("dramaInternal.videoInput.enableAudio", locale));
   const durations = options.durations
     .filter((value) => value > 0)
     .sort((left, right) => left - right);
@@ -170,20 +195,32 @@ export function dramaVideoInput(
       : options.manualDuration
         ? Math.min(30, seconds)
         : undefined;
-  if (!prompt.trim()) errors.push("请填写提示词");
-  if (op === "omni" && !chosen.length) errors.push("至少需要一个参考素材");
+  if (!prompt.trim()) errors.push(t("dramaInternal.videoInput.promptRequired", locale));
+  if (op === "omni" && !chosen.length)
+    errors.push(t("dramaInternal.videoInput.referenceRequired", locale));
   if (
     (op === "i2v" || options.requiresImage) &&
     !chosen.some((asset) => asset.mediaType === "image")
   )
-    errors.push("当前模型需要参考图");
+    errors.push(t("dramaInternal.videoInput.imageRequired", locale));
   if (duration && duration !== seconds)
-    notices.push(`片段 ${seconds}s 超出模型范围，按 ${duration}s 生成`);
+    notices.push(
+      t("dramaInternal.videoInput.durationAdjusted", locale)
+        .replace("{seconds}", String(seconds))
+        .replace("{duration}", String(duration)),
+    );
   const chosenIds = new Set(chosen.map((asset) => asset.assetId));
   const refs = [...labels].map(([id, label]) => {
     const source = sources.get(id);
     const used = source?.assetId && chosenIds.has(source.assetId);
     const voice = source?.character?.voice?.assetId;
+    const stateKey = !source
+      ? "invalid"
+      : !used
+        ? "text"
+        : source.kind === "audio"
+          ? "audio"
+          : "image";
     return {
       id,
       label,
@@ -194,17 +231,24 @@ export function dramaVideoInput(
           ? source.assetId
           : undefined,
       voiceId: voice && chosenIds.has(voice) ? voice : undefined,
-      state: !source
-        ? "已失效"
-        : !used
-          ? "只用文字"
-          : source.kind === "audio"
-            ? "参考音频"
-            : "参考图",
+      stateKey,
+      state: t(
+        {
+          invalid: "dramaInternal.reference.invalid",
+          text: "dramaInternal.videoInput.textOnly",
+          audio: "dramaInternal.reference.audioRef",
+          image: "dramaInternal.reference.imageRef",
+        }[stateKey] as Parameters<typeof t>[0],
+        locale,
+      ),
       truncated: source?.character?.extraAssetIds.some(
         (extra) => ready.has(extra) && !chosenIds.has(extra),
       ),
-      voice: voice ? (chosenIds.has(voice) ? "音色" : "声音未带入") : undefined,
+      voice: voice
+        ? chosenIds.has(voice)
+          ? t("dramaInternal.videoInput.voice", locale)
+          : t("dramaInternal.videoInput.voiceOmitted", locale)
+        : undefined,
     };
   });
   const counts = {

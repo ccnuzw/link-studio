@@ -115,7 +115,10 @@ function authChangeReason(from: RegisteredAdapter, to: RegisteredAdapter) {
 const bundledRelease = Object.fromEntries(
   Object.entries(provenance.sha256)
     .filter(([path]) => path.endsWith(".js"))
-    .map(([path, hash]) => [path.slice("resources/provider-plugins/".length), hash]),
+    .map(([path, hash]) => [
+      path.slice("resources/provider-plugins/".length),
+      provenance.localPatches[path as keyof typeof provenance.localPatches]?.sha256 ?? hash,
+    ]),
 );
 type ProviderRecord = Omit<ProviderView, "hasSecret" | "hasSecretKey">;
 type ChannelRecord = ChannelFields & { id: string; revision: number };
@@ -319,7 +322,8 @@ export class SettingsRegistry {
       CREATE TABLE IF NOT EXISTS assistant_preferences(id INTEGER PRIMARY KEY CHECK(id=1), show_thinking INTEGER NOT NULL CHECK(show_thinking IN (0,1)));
       CREATE TABLE IF NOT EXISTS agent_notice_permission(id INTEGER PRIMARY KEY CHECK(id=1), allowed INTEGER NOT NULL CHECK(allowed IN (0,1)));
       CREATE TABLE IF NOT EXISTS assistant_layout(id INTEGER PRIMARY KEY CHECK(id=1), layout TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS canvas_view(id INTEGER PRIMARY KEY CHECK(id=1), background TEXT NOT NULL CHECK(background IN ('dots','lines','cross','none')), wheel_mode TEXT NOT NULL CHECK(wheel_mode IN ('pan','zoom')));
+      CREATE TABLE IF NOT EXISTS assistant_session_locale(session_id TEXT PRIMARY KEY, locale TEXT NOT NULL CHECK(locale IN ('zh-CN','en-US')));
+      CREATE TABLE IF NOT EXISTS canvas_view(id INTEGER PRIMARY KEY CHECK(id=1), background TEXT NOT NULL CHECK(background IN ('dots','lines','cross','none')), wheel_mode TEXT NOT NULL CHECK(wheel_mode IN ('pan','zoom')), locale TEXT NOT NULL DEFAULT 'zh-CN' CHECK(locale IN ('zh-CN','en-US')));
       CREATE TABLE IF NOT EXISTS agent_plugin_checks(run_id TEXT NOT NULL, plugin_key TEXT NOT NULL, token TEXT NOT NULL, attempt INTEGER NOT NULL CHECK(attempt BETWEEN 1 AND 3), PRIMARY KEY(run_id,plugin_key,token), UNIQUE(run_id,plugin_key,attempt));
       CREATE TABLE IF NOT EXISTS gateway_attempts(call_id TEXT NOT NULL, net_attempt INTEGER NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(call_id,net_attempt));
       CREATE TRIGGER IF NOT EXISTS gateway_attempts_limit AFTER INSERT ON gateway_attempts BEGIN
@@ -413,6 +417,10 @@ export class SettingsRegistry {
     if (!viewColumns.some((column) => column.name === "theme"))
       database.exec(
         "ALTER TABLE canvas_view ADD COLUMN theme TEXT NOT NULL DEFAULT 'dark' CHECK(theme IN ('system','light','dark'))",
+      );
+    if (!viewColumns.some((column) => column.name === "locale"))
+      database.exec(
+        "ALTER TABLE canvas_view ADD COLUMN locale TEXT NOT NULL DEFAULT 'zh-CN' CHECK(locale IN ('zh-CN','en-US'))",
       );
     if (!viewColumns.some((column) => column.name === "show_hints"))
       database.exec(
@@ -705,6 +713,23 @@ export class SettingsRegistry {
     };
   }
 
+  agentReplyLocale(sessionId: string, preferred?: "zh-CN" | "en-US") {
+    if (preferred)
+      this.database
+        .prepare(
+          "INSERT INTO assistant_session_locale(session_id,locale) VALUES(?,?) ON CONFLICT(session_id) DO NOTHING",
+        )
+        .run(sessionId, preferred);
+    const row = this.database
+      .prepare("SELECT locale FROM assistant_session_locale WHERE session_id=?")
+      .get(sessionId);
+    return row?.locale === "en-US" ? "en-US" : "zh-CN";
+  }
+
+  forgetAgentReplyLocale(sessionId: string) {
+    this.database.prepare("DELETE FROM assistant_session_locale WHERE session_id=?").run(sessionId);
+  }
+
   agentPreferences({ showThinking, modelId }: SettingsInput<"agentPreferences">) {
     if (showThinking !== undefined || modelId !== undefined) {
       this.database
@@ -739,7 +764,7 @@ export class SettingsRegistry {
   canvasView(patch: SettingsInput<"canvasView">): SettingsValues["canvasView"] {
     const stored = this.database
       .prepare(
-        "SELECT background,wheel_mode AS wheelMode,theme,show_hints AS showHints,default_models AS defaultModels FROM canvas_view WHERE id=1",
+        "SELECT background,wheel_mode AS wheelMode,theme,locale,show_hints AS showHints,default_models AS defaultModels FROM canvas_view WHERE id=1",
       )
       .get();
     const next = {
@@ -756,7 +781,7 @@ export class SettingsRegistry {
     if (Object.keys(patch).length)
       this.database
         .prepare(
-          "INSERT OR REPLACE INTO canvas_view(id,background,wheel_mode,theme,show_hints,default_models) VALUES(1,?,?,?,?,?)",
+          "INSERT OR REPLACE INTO canvas_view(id,background,wheel_mode,theme,show_hints,default_models,locale) VALUES(1,?,?,?,?,?,?)",
         )
         .run(
           next.background,
@@ -764,6 +789,7 @@ export class SettingsRegistry {
           next.theme,
           Number(next.showHints),
           JSON.stringify(next.defaultModels),
+          next.locale,
         );
     return next;
   }

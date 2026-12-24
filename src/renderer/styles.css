@@ -655,6 +655,25 @@ dd {
   overflow-wrap: anywhere;
   text-align: right;
 }
+.asset-preview dl.asset-inspection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 12px 0;
+  color: #aab4bf;
+  font-size: 12px;
+}
+.asset-preview dl.asset-inspection > div {
+  display: flex;
+  gap: 5px;
+}
+.asset-preview dl.asset-inspection dt {
+  font-weight: 600;
+}
+.asset-preview dl.asset-inspection dd {
+  margin: 0;
+  color: inherit;
+}
 .secondary-button,
 .guide button {
   background: #303c52;
@@ -785,6 +804,13 @@ dd {
   border-radius: 5px;
   background: light-dark(var(--desk-border), #242c39);
   font-size: 13px;
+}
+.model-settings .settings-language:where(:not(.skills-page *)) {
+  max-width: 340px;
+  margin-top: 22px;
+}
+.model-settings .settings-language .desk-segments:where(:not(.skills-page *)) {
+  margin-top: 6px;
 }
 .model-settings .settings-primary:where(:not(.skills-page *)) {
   background: light-dark(#0f2c90, #bac8f8);

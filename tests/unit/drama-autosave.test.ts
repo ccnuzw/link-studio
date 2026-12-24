@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { Autosaver } from "../../src/renderer/workspace/drama-autosave";
+import "./unit-cleanup";
 
 test("连续输入等停手 800ms；在保存中切集也按新版本号串行写完", async () => {
   vi.useFakeTimers();
@@ -37,7 +38,6 @@ test("连续输入等停手 800ms；在保存中切集也按新版本号串行�
     expect(saver.getRevision()).toBe(5);
   } finally {
     saver.dispose();
-    vi.useRealTimers();
   }
 });
 

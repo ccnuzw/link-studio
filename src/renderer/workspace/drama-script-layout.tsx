@@ -1,6 +1,7 @@
 import { type DramaDocument, type DramaJobRecord, episodeScriptPhase } from "@link-studio/core";
 import { Clock3, LoaderCircle, Lock } from "lucide-react";
 import { type ReactNode, useRef } from "react";
+import { t, useLocale } from "../i18n";
 import { DramaFieldEditor, type FieldAccess } from "./drama-field-editor";
 import { extractScenes, normalizeSceneTitle } from "./drama-scenes";
 
@@ -19,6 +20,7 @@ export function DramaScriptLayout({
   children: ReactNode;
   sourceKind?: string;
 }) {
+  const locale = useLocale();
   const paper = useRef<HTMLDivElement>(null);
   const scenes = extractScenes(episode.script_md);
   const phase = scriptJob && episodeScriptPhase(scriptJob, episode.episode_no);
@@ -27,18 +29,23 @@ export function DramaScriptLayout({
       <div ref={paper}>
         <header className="dp-paper-head">
           <h2>
-            第 {episode.episode_no} 集 · {episode.title}
+            {t("dramaInternal.scriptLayout.episodeTitle", locale)
+              .replace("{no}", String(episode.episode_no))
+              .replace("{title}", episode.title)}
           </h2>
           {(episode.locked || (!phase && !episode.script_md)) && (
             <small data-locked={episode.locked}>
-              {episode.locked && <Lock size={12} />} {episode.locked ? "已锁定" : "待写剧本"}
+              {episode.locked && <Lock size={12} />}{" "}
+              {episode.locked
+                ? t("dramaInternal.scriptLayout.locked", locale)
+                : t("dramaInternal.scriptLayout.pendingScript", locale)}
             </small>
           )}
         </header>
         {episode.locked && (
           <div className="dp-lock-banner">
             <Lock size={16} />
-            这一集已经拆解资产，剧本已锁定。资产和分镜都以这一版为准。
+            {t("dramaInternal.scriptLayout.lockedHint", locale)}
           </div>
         )}
         {phase && scriptJob ? (
@@ -48,12 +55,18 @@ export function DramaScriptLayout({
             ) : (
               <Clock3 size={24} aria-hidden />
             )}
-            <strong>{phase === "writing" ? "正在生成这一集的剧本…" : "这一集正在排队"}</strong>
+            <strong>
+              {phase === "writing"
+                ? t("dramaInternal.scriptLayout.generating", locale)
+                : t("dramaInternal.scriptLayout.queued", locale)}
+            </strong>
             <small>
-              本批已完成 {scriptJob.done_episodes?.length ?? 0} / {scriptJob.episodes.length} 集
+              {t("dramaInternal.scriptLayout.batchProgress", locale)
+                .replace("{done}", String(scriptJob.done_episodes?.length ?? 0))
+                .replace("{total}", String(scriptJob.episodes.length))}
             </small>
             <progress
-              aria-label="本批剧本进度"
+              aria-label={t("dramaInternal.scriptLayout.batchProgressLabel", locale)}
               value={scriptJob.done_episodes?.length ?? 0}
               max={scriptJob.episodes.length}
             />
@@ -67,10 +80,10 @@ export function DramaScriptLayout({
           children
         )}
       </div>
-      <aside aria-label="本集资料">
+      <aside aria-label={t("dramaInternal.scriptLayout.episodeInfo", locale)}>
         {!phase && episode.script_md && (
           <>
-            <h3>本集场次</h3>
+            <h3>{t("dramaInternal.scriptLayout.scenes", locale)}</h3>
             {scenes.length ? (
               <ol>
                 {scenes.map((title, index) => {
@@ -102,53 +115,66 @@ export function DramaScriptLayout({
                 })}
               </ol>
             ) : (
-              <p>剧本里还没有场次标题</p>
+              <p>{t("dramaInternal.scriptLayout.noScenes", locale)}</p>
             )}
           </>
         )}
-        <h3>梗概</h3>
-        <p>{episode.synopsis || "暂无梗概"}</p>
+        <h3>{t("dramaInternal.scriptLayout.synopsis", locale)}</h3>
+        <p>{episode.synopsis || t("dramaInternal.scriptLayout.noSynopsis", locale)}</p>
         {(
           [
-            ["hook", "开场钩子"],
-            ["cliffhanger", "结尾悬念"],
+            ["hook", "dramaInternal.scriptLayout.hook"],
+            ["cliffhanger", "dramaInternal.scriptLayout.cliffhanger"],
           ] as const
-        ).map(([field, label]) => (
-          <div key={field}>
-            <header className="dp-paper-head">
-              <h3>{label}</h3>
-              {!episode.locked && !phase && (
-                <DramaFieldEditor
-                  {...access}
-                  label={label}
-                  target={{
-                    field,
-                    episode_no: episode.episode_no,
-                    episodeOrder: order,
-                    previous: episode[field] ?? "",
-                    value: episode[field] ?? "",
-                  }}
-                />
-              )}
-            </header>
-            <p>{episode[field] || "尚未填写"}</p>
-          </div>
-        ))}
+        ).map(([field, labelKey]) => {
+          const label = t(labelKey, locale);
+          return (
+            <div key={field}>
+              <header className="dp-paper-head">
+                <h3>{label}</h3>
+                {!episode.locked && !phase && (
+                  <DramaFieldEditor
+                    {...access}
+                    label={label}
+                    target={{
+                      field,
+                      episode_no: episode.episode_no,
+                      episodeOrder: order,
+                      previous: episode[field] ?? "",
+                      value: episode[field] ?? "",
+                    }}
+                  />
+                )}
+              </header>
+              <p>{episode[field] || t("dramaInternal.scriptLayout.notFilled", locale)}</p>
+            </div>
+          );
+        })}
         {episode.unit_from && (
           <>
-            <h3>对应原文</h3>
+            <h3>{t("dramaInternal.scriptLayout.source", locale)}</h3>
             <p>
-              第 {episode.unit_from}
-              {episode.unit_to && episode.unit_to !== episode.unit_from
-                ? `–${episode.unit_to}`
-                : ""}{" "}
-              {sourceKind === "chapter"
-                ? "章"
-                : sourceKind === "scene"
-                  ? "场"
-                  : sourceKind === "episode"
-                    ? "集"
-                    : "段"}
+              {t("dramaInternal.scriptLayout.sourceRange", locale)
+                .replace("{from}", String(episode.unit_from))
+                .replace(
+                  "{to}",
+                  episode.unit_to && episode.unit_to !== episode.unit_from
+                    ? `–${episode.unit_to}`
+                    : "",
+                )
+                .replace(
+                  "{unit}",
+                  t(
+                    sourceKind === "chapter"
+                      ? "dramaInternal.scriptLayout.unitChapter"
+                      : sourceKind === "scene"
+                        ? "dramaInternal.scriptLayout.unitScene"
+                        : sourceKind === "episode"
+                          ? "dramaInternal.scriptLayout.unitEpisode"
+                          : "dramaInternal.scriptLayout.unitSegment",
+                    locale,
+                  ),
+                )}
             </p>
           </>
         )}

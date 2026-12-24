@@ -26,27 +26,49 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
+import { t, useLocale } from "../i18n";
 import "./canvas-view-settings.css";
 import { CanvasAccountPill, fixedMenuSide } from "./canvas-account-pill";
 import type { canvasModelGroups } from "./media-node-model";
 import { NodeAudioIcon } from "./node-audio-icon";
 
-const backgrounds = [
-  ["dots", "点阵"],
-  ["lines", "线条"],
-  ["cross", "十字"],
-  ["none", "无"],
-] as const;
-const wheels = [
-  ["pan", "平移画布"],
-  ["zoom", "缩放画布"],
-] as const;
-const themes = [
-  ["system", "跟随系统"],
-  ["light", "浅色"],
-  ["dark", "深色"],
-] as const;
 const themeIcons = { system: Monitor, dark: Moon, light: Sun };
+const backgroundOptions = (locale: "zh-CN" | "en-US") =>
+  locale === "en-US"
+    ? ([
+        ["dots", "Dots"],
+        ["lines", "Lines"],
+        ["cross", "Crosses"],
+        ["none", "None"],
+      ] as const)
+    : ([
+        ["dots", "点阵"],
+        ["lines", "线条"],
+        ["cross", "十字"],
+        ["none", "无"],
+      ] as const);
+const wheelOptions = (locale: "zh-CN" | "en-US") =>
+  locale === "en-US"
+    ? ([
+        ["pan", "Pan canvas"],
+        ["zoom", "Zoom canvas"],
+      ] as const)
+    : ([
+        ["pan", "平移画布"],
+        ["zoom", "缩放画布"],
+      ] as const);
+const themeOptions = (locale: "zh-CN" | "en-US") =>
+  locale === "en-US"
+    ? ([
+        ["system", "System"],
+        ["light", "Light"],
+        ["dark", "Dark"],
+      ] as const)
+    : ([
+        ["system", "跟随系统"],
+        ["light", "浅色"],
+        ["dark", "深色"],
+      ] as const);
 const sections = {
   canvas: ["画布设置", "底纹、对齐与滚轮，改动即时生效。"],
   general: ["通用设置", "外观与界面上的常驻提示。"],
@@ -101,19 +123,28 @@ function DefaultModelRows({
   change,
   modelGroups = [],
 }: Pick<DialogOptions, "preferences" | "change" | "modelGroups">) {
+  const locale = useLocale();
   return modelGroups.map(({ kind, models }) => {
     const selected =
       models.find((model) => model.id === preferences.defaultModels[kind]) ?? models[0];
     if (!selected) return null;
-    const [label, Icon] = modelKinds[kind];
+    const [rawLabel, Icon] = modelKinds[kind];
+    const label = locale === "en-US" ? kind : rawLabel;
     return (
       <div key={kind} className="canvas-preference-row">
         <div>
-          <strong>{label}节点</strong>
-          <p>{selected.price ? `新建时默认用 ${selected.price}的模型` : "新建时默认选用此模型"}</p>
+          <strong>{locale === "en-US" ? `${label} node` : `${label}节点`}</strong>
+          <p>
+            {selected.price
+              ? t("canvas.modelDefaultPrice", locale).replace("{price}", selected.price)
+              : t("canvas.modelDefault", locale)}
+          </p>
         </div>
         <Menu.Root>
-          <Menu.Trigger className="canvas-model-choice" aria-label={`选择${label}节点的默认模型`}>
+          <Menu.Trigger
+            className="canvas-model-choice"
+            aria-label={t("canvas.chooseModel", locale).replace("{kind}", label)}
+          >
             <Icon size={16} />
             <span>{selected.label}</span>
             <ChevronDown size={16} />
@@ -160,7 +191,9 @@ export function CanvasViewSettings({
   ...options
 }: DialogOptions & { openGuide: () => void; openAppSettings?: () => void }) {
   const [open, setOpen] = useState(false);
+  const locale = useLocale();
   const { preferences, change } = options;
+  const themes = themeOptions(locale);
   const ThemeIcon = themeIcons[preferences.theme];
   return (
     <>
@@ -173,7 +206,7 @@ export function CanvasViewSettings({
                   render={
                     <Menu.Trigger
                       render={<motion.button type="button" whileTap={{ scale: 0.96 }} />}
-                      aria-label="更多"
+                      aria-label={t("canvas.more", locale)}
                     />
                   }
                 >
@@ -182,7 +215,7 @@ export function CanvasViewSettings({
                 <Tooltip.Portal>
                   <Tooltip.Positioner className="strip-tip-pos" side="bottom" sideOffset={8}>
                     <Tooltip.Popup className="strip-tip canvas-more-tip">
-                      更多
+                      {t("canvas.more", locale)}
                       <Tooltip.Arrow />
                     </Tooltip.Popup>
                   </Tooltip.Positioner>
@@ -196,21 +229,29 @@ export function CanvasViewSettings({
                 sideOffset={10}
                 collisionAvoidance={fixedMenuSide}
               >
-                <Menu.Popup aria-label="更多" className="canvas-frame-menu canvas-view-menu">
+                <Menu.Popup
+                  aria-label={t("canvas.more", locale)}
+                  className="canvas-frame-menu canvas-view-menu"
+                >
                   <Menu.Item onClick={() => setOpen(true)}>
                     <Settings size={16} />
-                    画布设置
+                    {t("canvas.settings", locale)}
                   </Menu.Item>
-                  {openAppSettings && <Menu.Item onClick={openAppSettings}>应用设置</Menu.Item>}
+                  {openAppSettings && (
+                    <Menu.Item onClick={openAppSettings}>
+                      {t("canvas.appSettings", locale)}
+                    </Menu.Item>
+                  )}
                   <Menu.Item onClick={openGuide}>
                     <Keyboard size={16} />
-                    快捷键<small>?</small>
+                    {t("canvas.shortcuts", locale)}
+                    <small>?</small>
                   </Menu.Item>
                   <Menu.Separator />
                   <Menu.SubmenuRoot>
                     <Menu.SubmenuTrigger>
                       <ThemeIcon size={16} />
-                      主题
+                      {t("canvas.theme", locale)}
                       <ChevronRight size={16} />
                     </Menu.SubmenuTrigger>
                     <Menu.Portal>
@@ -224,7 +265,7 @@ export function CanvasViewSettings({
                       >
                         <Menu.Popup
                           className="canvas-frame-menu canvas-theme-menu"
-                          aria-label="主题"
+                          aria-label={t("canvas.theme", locale)}
                         >
                           <Menu.RadioGroup
                             value={preferences.theme}
@@ -267,6 +308,10 @@ export function CanvasPreferencesDialog({
   failed,
   modelGroups,
 }: DialogOptions & { open: boolean; setOpen: (open: boolean) => void }) {
+  const locale = useLocale();
+  const backgrounds = backgroundOptions(locale);
+  const wheels = wheelOptions(locale);
+  const themes = themeOptions(locale);
   const [section, setSection] = useState<keyof typeof sections>("canvas");
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -274,14 +319,14 @@ export function CanvasPreferencesDialog({
         <Dialog.Backdrop className="storyboard-backdrop" />
         <Dialog.Popup className="canvas-preferences">
           <div className="canvas-preferences-layout">
-            <nav aria-label="设置分类">
+            <nav aria-label={t("canvas.categories", locale)}>
               <button
                 type="button"
                 aria-pressed={section === "canvas"}
                 onClick={() => setSection("canvas")}
               >
                 <Frame size={16} />
-                画布设置
+                {t("canvas.settings", locale)}
               </button>
               <button
                 type="button"
@@ -289,7 +334,7 @@ export function CanvasPreferencesDialog({
                 onClick={() => setSection("general")}
               >
                 <SlidersHorizontal size={16} />
-                通用设置
+                {t("canvas.general", locale)}
               </button>
               <button
                 type="button"
@@ -297,28 +342,45 @@ export function CanvasPreferencesDialog({
                 onClick={() => setSection("model")}
               >
                 <Cpu size={16} />
-                新节点默认模型
+                {t("canvas.defaultModels", locale)}
               </button>
             </nav>
             <section>
               <header>
-                <Dialog.Title>{sections[section][0]}</Dialog.Title>
-                <Dialog.Description>{sections[section][1]}</Dialog.Description>
+                <Dialog.Title>
+                  {t(
+                    section === "canvas"
+                      ? "canvas.settings"
+                      : section === "general"
+                        ? "canvas.general"
+                        : "canvas.defaultModels",
+                    locale,
+                  )}
+                </Dialog.Title>
+                <Dialog.Description>
+                  {locale === "en-US"
+                    ? section === "canvas"
+                      ? "Changes to the background, alignment, and wheel behavior apply immediately."
+                      : section === "general"
+                        ? "Appearance and persistent interface hints."
+                        : "The model selected by default for new nodes."
+                    : sections[section][1]}
+                </Dialog.Description>
               </header>
               <div className="canvas-preferences-body">
                 <div className="canvas-preferences-rows">
                   {section === "canvas" ? (
                     <>
                       <ChoiceRow
-                        title="背景网格"
-                        hint="画布底纹的样式"
+                        title={t("canvas.background", locale)}
+                        hint={t("canvas.backgroundHint", locale)}
                         options={backgrounds}
                         value={preferences.background}
                         choose={(background) => change({ background })}
                       />
                       <ChoiceRow
-                        title="滚轮行为"
-                        hint="滚轮直接平移，还是直接缩放"
+                        title={t("canvas.wheel", locale)}
+                        hint={t("canvas.wheelHint", locale)}
                         options={wheels}
                         value={preferences.wheelMode}
                         choose={(wheelMode) => change({ wheelMode })}
@@ -341,11 +403,11 @@ export function CanvasPreferencesDialog({
                       />
                       <div className="canvas-preference-row">
                         <div>
-                          <strong>操作提示</strong>
-                          <p>空画布时顶部那条快捷键提示</p>
+                          <strong>{t("canvas.operationHints", locale)}</strong>
+                          <p>{t("canvas.operationHintsHint", locale)}</p>
                         </div>
                         <Switch.Root
-                          aria-label="操作提示"
+                          aria-label={t("canvas.operationHints", locale)}
                           className="canvas-hint-switch"
                           checked={preferences.showHints}
                           onCheckedChange={(showHints) => change({ showHints })}
@@ -355,12 +417,12 @@ export function CanvasPreferencesDialog({
                       </div>
                     </>
                   )}
-                  {failed && <p role="alert">画布偏好未同步，请重新选择。</p>}
+                  {failed && <p role="alert">{t("canvas.syncFailed", locale)}</p>}
                 </div>
               </div>
               <footer>
                 <button type="button" onClick={() => change(defaultCanvasView)}>
-                  恢复默认
+                  {t("canvas.restoreDefaults", locale)}
                 </button>
               </footer>
             </section>

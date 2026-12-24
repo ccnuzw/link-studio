@@ -7,6 +7,7 @@ import {
 import { CircleX, Film, Loader2, Plus } from "lucide-react";
 import { Reorder } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import type { DramaAssetEditor } from "./drama-asset-browser";
 import { clipWidth, playableClips, useDramaPlayback } from "./drama-playback";
 import { segmentAttempt } from "./drama-segment-status";
@@ -56,6 +57,7 @@ export function DramaClipRow({
   fresh?: Set<string>;
   batchHost?: (host: HTMLSpanElement | null) => void;
 }) {
+  const locale = useLocale();
   const playhead = useRef<HTMLDivElement>(null);
   const items = useMemo(
     () => playableClips(segments, editor.jobs, editor.assets),
@@ -101,7 +103,7 @@ export function DramaClipRow({
           <Reorder.Group
             as="div"
             role="group"
-            aria-label="分镜时间线"
+            aria-label={t("dramaInternal.clipRow.timeline", locale)}
             axis="x"
             values={shown.slice(0, limit)}
             onReorder={(next) => {
@@ -141,7 +143,9 @@ export function DramaClipRow({
                   role="button"
                   tabIndex={0}
                   aria-current={id === selected}
-                  aria-label={`片段 ${index + 1}，${segment.seconds} 秒`}
+                  aria-label={t("dramaInternal.clipRow.segmentLabel", locale)
+                    .replace("{segment}", String(index + 1))
+                    .replace("{seconds}", String(segment.seconds))}
                   title={segment.prompt}
                   style={{ width: clipWidth(segment.seconds) }}
                   whileDrag={{ scale: 1.03, zIndex: 2 }}
@@ -192,8 +196,8 @@ export function DramaClipRow({
         <button
           className="drama-add-clip"
           type="button"
-          aria-label="新增片段"
-          title="新增片段"
+          aria-label={t("dramaInternal.clipRow.addSegment", locale)}
+          title={t("dramaInternal.clipRow.addSegment", locale)}
           disabled={busy}
           onClick={add}
         >

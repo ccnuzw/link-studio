@@ -1,6 +1,7 @@
 import type { DramaDocument, ProjectCanvasView } from "@link-studio/core";
 import { Grid2x2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { CanvasPromptEditor } from "./canvas-prompt-editor";
 import { Autosaver, type AutosaveStatus } from "./drama-autosave";
 import { useDramaFlush, useDramaSaveStatus } from "./drama-save-status";
@@ -16,6 +17,7 @@ export function useSegmentPrompt(
   reload: () => Promise<void>,
   format?: "generic" | "h3",
 ) {
+  const locale = useLocale();
   const persisted = format ? (segment.adaptations?.[format]?.prompt ?? "") : segment.prompt;
   const [value, setValue] = useState(persisted);
   const [status, setStatus] = useState<AutosaveStatus>("saved");
@@ -40,7 +42,7 @@ export function useSegmentPrompt(
         });
         if (!result.ok) throw result.error.code;
         const saved = result.value?.segments?.find((item) => item.id === segment.id);
-        if (!saved) throw Error("片段不存在");
+        if (!saved) throw Error(t("dramaInternal.segmentPrompt.segmentMissing", locale));
         return saved.revision;
       },
       onSaved: () => void reload(),
@@ -70,7 +72,8 @@ export function useSegmentPrompt(
   }, [saver]);
   useDramaFlush(async () => {
     await saver.flush();
-    if (saver.getStatus() !== "saved") throw Error("分镜提示词尚未保存");
+    if (saver.getStatus() !== "saved")
+      throw Error(t("dramaInternal.segmentPrompt.promptUnsaved", locale));
   });
   return {
     value,
@@ -83,13 +86,14 @@ export function useSegmentPrompt(
     },
     flush: async () => {
       await saver.flush();
-      if (saver.getStatus() !== "saved") throw Error("原稿尚未保存");
+      if (saver.getStatus() !== "saved")
+        throw Error(t("dramaInternal.segmentPrompt.sourceUnsaved", locale));
       return draft.current;
     },
     restore: async () => {
       const result = await window.desktop.projects.drama({ projectHandle });
       const latest = result.ok && result.value?.segments?.find((item) => item.id === segment.id);
-      if (!latest) throw Error("读取片段原稿失败");
+      if (!latest) throw Error(t("dramaInternal.segmentPrompt.readSourceFailed", locale));
       const text = format ? (latest.adaptations?.[format]?.prompt ?? "") : latest.prompt;
       saver.reset(text, latest.revision);
       draft.current = text;
@@ -120,13 +124,14 @@ export function SegmentPromptEditor({
   adapted?: boolean;
   disabled?: boolean;
 }) {
+  const locale = useLocale();
   const sources = useMemo(() => {
-    const entries = studioAssets(graph, episodeNo)
+    const entries = studioAssets(graph, episodeNo, locale)
       .map(({ source, here }) => ({ source, linked: here }))
       .sort((a, b) => Number(b.linked) - Number(a.linked));
     const byId = new Map(entries.map(({ source }) => [source.id, source]));
     return { byId, linked: new Set(byId.keys()), entries };
-  }, [episodeNo, graph]);
+  }, [episodeNo, graph, locale]);
   const [over, setOver] = useState(false);
   const [expandedLine, setExpandedLine] = useState(false);
   return (
@@ -153,7 +158,7 @@ export function SegmentPromptEditor({
           <button
             className="studio-board-line"
             type="button"
-            aria-label="故事板说明"
+            aria-label={t("dramaInternal.segmentPrompt.boardDescription", locale)}
             aria-expanded={expandedLine}
             title={expandedLine ? undefined : boardLine}
             onClick={() => setExpandedLine(!expandedLine)}
@@ -164,7 +169,11 @@ export function SegmentPromptEditor({
         )}
         <CanvasPromptEditor
           studio
-          editorLabel={adapted ? "片段转写稿" : "片段原稿"}
+          editorLabel={
+            adapted
+              ? t("dramaInternal.segmentPrompt.adaptedLabel", locale)
+              : t("dramaInternal.segmentPrompt.sourceLabel", locale)
+          }
           acceptDrop={(data) => {
             const raw = data.getData(studioAssetDragType);
             if (!raw) return null;
@@ -182,28 +191,36 @@ export function SegmentPromptEditor({
           link={() => {}}
           sources={sources}
           projectHandle={projectHandle}
-          placeholder="描述这个片段的画面，输入 @ 引用角色、场景、道具，或从左侧拖入"
+          placeholder={t("dramaInternal.segmentPrompt.placeholder", locale)}
         />
       </form>
       {prompt.status === "conflict" && (
         <DramaNotice compact tone="warning">
-          原稿版本已变化。
+          {t("dramaInternal.segmentPrompt.sourceChanged", locale)}
           <button
             type="button"
-            onClick={() => void prompt.restore().catch(() => report("读取片段原稿失败"))}
+            onClick={() =>
+              void prompt
+                .restore()
+                .catch(() => report(t("dramaInternal.segmentPrompt.readSourceFailed", locale)))
+            }
           >
-            载入最新原稿
+            {t("dramaInternal.segmentPrompt.loadLatest", locale)}
           </button>
         </DramaNotice>
       )}
       {prompt.status === "error" && (
         <DramaNotice compact tone="error">
-          原稿保存失败。
+          {t("dramaInternal.segmentPrompt.sourceSaveFailed", locale)}
           <button
             type="button"
-            onClick={() => void prompt.flush().catch(() => report("原稿保存失败"))}
+            onClick={() =>
+              void prompt
+                .flush()
+                .catch(() => report(t("dramaInternal.segmentPrompt.sourceSaveFailed", locale)))
+            }
           >
-            重试保存
+            {t("dramaInternal.segmentPrompt.retrySave", locale)}
           </button>
         </DramaNotice>
       )}

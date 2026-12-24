@@ -1,6 +1,8 @@
-import { type DramaDocument, dramaBusyReason } from "@link-studio/core";
+import type { DramaDocument } from "@link-studio/core";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { t, useLocale } from "../i18n";
+import { localizedDramaBusyReason } from "./drama-studio-status";
 
 export function scriptNextStep(doc: DramaDocument) {
   const missing: number[] = [],
@@ -10,7 +12,7 @@ export function scriptNextStep(doc: DramaDocument) {
     if (status === "empty" || status === "failed") missing.push(ep.episode_no);
     if (status === "ready" && !ep.locked) ready.push(ep.episode_no);
   }
-  const blocked = dramaBusyReason(doc);
+  const blocked = localizedDramaBusyReason(doc);
   return missing.length
     ? { kind: "scripts" as const, episodes: missing, blocked }
     : ready.length
@@ -29,6 +31,7 @@ export function DramaScriptNext({
   order: number;
   open: (kind: "scripts" | "breakdown") => void;
 }) {
+  const locale = useLocale();
   const numbers = step.kind === "scripts" ? JSON.stringify(step.episodes.slice(0, 200)) : "";
   const key = JSON.stringify([projectHandle, order, numbers]);
   const [quote, setQuote] = useState<{ key: string; credits: number }>();
@@ -52,6 +55,9 @@ export function DramaScriptNext({
       setQuote(undefined);
     };
   }, [numbers, projectHandle, key]);
+  const [estimateBefore, estimateAfter] = t("dramaInternal.scriptNext.estimate", locale).split(
+    "{credits}",
+  );
   return (
     <AnimatePresence>
       {step.kind !== "none" && (
@@ -66,15 +72,23 @@ export function DramaScriptNext({
         >
           {step.kind === "scripts" ? (
             <>
-              <span>{step.episodes.length} 集还没有剧本</span>
+              <span>
+                {t("dramaInternal.scriptNext.missingScripts", locale).replace(
+                  "{count}",
+                  String(step.episodes.length),
+                )}
+              </span>
               {quote?.key === key && (
                 <small>
-                  {step.episodes.length > 200 && "前 200 集 "}约 <em>{quote.credits}</em> 积分
+                  {step.episodes.length > 200 && t("dramaInternal.scriptNext.first200", locale)}
+                  {estimateBefore}
+                  <em>{quote.credits}</em>
+                  {estimateAfter}
                 </small>
               )}
             </>
           ) : (
-            <span>剧本整理完毕，下一步拆解角色和场景</span>
+            <span>{t("dramaInternal.scriptNext.breakdownReady", locale)}</span>
           )}
           <button
             type="button"
@@ -82,7 +96,9 @@ export function DramaScriptNext({
             title={step.blocked || undefined}
             onClick={() => open(step.kind)}
           >
-            {step.kind === "scripts" ? "生成分集剧本" : "资产拆解"}
+            {step.kind === "scripts"
+              ? t("dramaInternal.scriptNext.generateScripts", locale)
+              : t("dramaInternal.scriptNext.breakdown", locale)}
           </button>
           {step.blocked && <small className="drama-script-blocked">{step.blocked}</small>}
         </motion.div>

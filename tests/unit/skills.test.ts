@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readSkillPackage } from "../../src/main/skills/intake";
 import { SkillLibrary } from "../../src/main/skills/library";
 import { requireTestValue } from "../require-test-value";
+import "./unit-cleanup";
 
 let directory: string;
 let library: SkillLibrary | undefined;
@@ -19,7 +20,6 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "link-skills-test-"));
 });
 afterEach(async () => {
-  vi.restoreAllMocks();
   library?.close();
   library = undefined;
   await rm(directory, { recursive: true, force: true });

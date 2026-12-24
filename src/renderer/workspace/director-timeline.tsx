@@ -10,6 +10,7 @@ import {
   Video,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { t as translate, useLocale } from "../i18n";
 import { DIRECTOR_FPS } from "./director-camera-move";
 import { applyPreset, CAMERA_PRESETS, type CameraPresetId } from "./director-presets";
 import type { PendingPoses } from "./director-sample";
@@ -21,6 +22,36 @@ const ROW = 28,
   RULER = 24,
   FIELD_CLASS = "dt-field";
 const cn = (...classes: (string | false)[]) => classes.filter(Boolean).join(" ");
+const PRESET_LABEL_KEYS: Record<CameraPresetId, Parameters<typeof translate>[0]> = {
+  fixed: "directorTimeline.presetFixedLabel",
+  dollyIn: "directorTimeline.presetDollyInLabel",
+  dollyOut: "directorTimeline.presetDollyOutLabel",
+  panLeft: "directorTimeline.presetPanLeftLabel",
+  panRight: "directorTimeline.presetPanRightLabel",
+  tiltUp: "directorTimeline.presetTiltUpLabel",
+  tiltDown: "directorTimeline.presetTiltDownLabel",
+  truckLeft: "directorTimeline.presetTruckLeftLabel",
+  truckRight: "directorTimeline.presetTruckRightLabel",
+  craneUp: "directorTimeline.presetCraneUpLabel",
+  craneDown: "directorTimeline.presetCraneDownLabel",
+  orbit: "directorTimeline.presetOrbitLabel",
+  follow: "directorTimeline.presetFollowLabel",
+};
+const PRESET_DESCRIPTION_KEYS: Record<CameraPresetId, Parameters<typeof translate>[0]> = {
+  fixed: "directorTimeline.presetFixedDescription",
+  dollyIn: "directorTimeline.presetDollyInDescription",
+  dollyOut: "directorTimeline.presetDollyOutDescription",
+  panLeft: "directorTimeline.presetPanLeftDescription",
+  panRight: "directorTimeline.presetPanRightDescription",
+  tiltUp: "directorTimeline.presetTiltUpDescription",
+  tiltDown: "directorTimeline.presetTiltDownDescription",
+  truckLeft: "directorTimeline.presetTruckLeftDescription",
+  truckRight: "directorTimeline.presetTruckRightDescription",
+  craneUp: "directorTimeline.presetCraneUpDescription",
+  craneDown: "directorTimeline.presetCraneDownDescription",
+  orbit: "directorTimeline.presetOrbitDescription",
+  follow: "directorTimeline.presetFollowDescription",
+};
 type Selection = { id: string; time: number };
 export type DirectorTimelineProps = {
   scene: DirectorScene;
@@ -64,6 +95,7 @@ function DirectorTimelineEditor({
   write,
   move,
 }: DirectorTimelineProps) {
+  const locale = useLocale();
   const [notice, notify] = useState<{ text: string }>();
   useEffect(() => {
     if (!notice) return;
@@ -170,44 +202,76 @@ function DirectorTimelineEditor({
       preset.unit ? strength : undefined,
     );
     write(next);
-    notify({ text: warning ?? `已套用「${preset.label}」，按空格播放` });
+    const localizedWarning = warning?.startsWith("没有可跟随的人物")
+      ? translate("directorTimeline.followNoCharacter", locale)
+      : warning?.includes("还没有走位关键帧")
+        ? translate("directorTimeline.followNoKeys", locale).replace(
+            "{name}",
+            warning.slice(1, warning.indexOf("」")),
+          )
+        : warning;
+    notify({
+      text:
+        localizedWarning ??
+        translate("directorTimeline.presetApplied", locale).replace(
+          "{preset}",
+          translate(PRESET_LABEL_KEYS[preset.id], locale),
+        ),
+    });
   };
 
   return (
-    <section className="dt-timeline" aria-label="时间轴">
+    <section className="dt-timeline" aria-label={translate("directorTimeline.title", locale)}>
       <div className="dt-bar">
-        <IconButton title={playing ? "暂停（空格）" : "播放（空格）"} onClick={() => toggle()}>
+        <IconButton
+          title={
+            playing
+              ? translate("directorTimeline.pause", locale)
+              : translate("directorTimeline.play", locale)
+          }
+          onClick={() => toggle()}
+        >
           {playing ? <Pause className="dt-icon" /> : <Play className="dt-icon" />}
         </IconButton>
-        <IconButton title="回到开头" onClick={() => setTime(0)}>
+        <IconButton
+          title={translate("directorTimeline.backStart", locale)}
+          onClick={() => setTime(0)}
+        >
           <SkipBack className="dt-icon" />
         </IconButton>
         <button
           type="button"
           className="dt-action"
           disabled={scene.cameras.length < 2}
-          title={scene.cameras.length < 2 ? "至少需要两台机位" : "预览两台机位之间的 A→B 运镜"}
+          title={
+            scene.cameras.length < 2
+              ? translate("directorTimeline.needTwoCameras", locale)
+              : translate("directorTimeline.previewAB", locale)
+          }
           onClick={() => {
             if (playing) toggle();
             move.enter();
           }}
         >
-          A→B 运镜
+          {translate("directorTimeline.abMove", locale)}
         </button>
         <span className="dt-clock">
-          F{Math.round(t * 24)} · {t.toFixed(2)}s / {scene.duration.toFixed(1)}s
+          {translate("directorTimeline.clock", locale)
+            .replace("{frame}", String(Math.round(t * 24)))
+            .replace("{current}", t.toFixed(2))
+            .replace("{duration}", scene.duration.toFixed(1))}
         </span>
         <label className="dt-label">
-          时长
+          {translate("directorTimeline.duration", locale)}
           <select
-            aria-label="时长"
+            aria-label={translate("directorTimeline.duration", locale)}
             className={FIELD_CLASS}
             value={scene.duration}
             onChange={(event) => setDuration(Number(event.target.value))}
           >
             {DURATIONS.map((d) => (
               <option key={d} value={d}>
-                {d}s
+                {translate("directorTimeline.seconds", locale).replace("{value}", String(d))}
               </option>
             ))}
           </select>
@@ -216,20 +280,28 @@ function DirectorTimelineEditor({
         <button
           type="button"
           disabled={!keyable}
-          title={keyable ? "把选中对象此刻的样子记成关键帧（K）" : "先选中一个人物或机位"}
+          title={
+            keyable
+              ? translate("directorTimeline.recordHint", locale)
+              : translate("directorTimeline.selectKeyable", locale)
+          }
           onClick={() => selectedId && recordKey(selectedId)}
           className="dt-action"
         >
           <Diamond className="dt-small-icon" />
-          记录关键帧
+          {translate("directorTimeline.recordKey", locale)}
         </button>
         <Divider />
         <select
           className={FIELD_CLASS}
-          aria-label="运镜预设"
+          aria-label={translate("directorTimeline.preset", locale)}
           value={presetId}
           disabled={!isCamera}
-          title={isCamera ? preset.description : "先选中一台机位"}
+          title={
+            isCamera
+              ? translate(PRESET_DESCRIPTION_KEYS[preset.id], locale)
+              : translate("directorTimeline.selectCamera", locale)
+          }
           onChange={(event) => {
             const next = requirePresent(
               CAMERA_PRESETS.find((p) => p.id === event.target.value),
@@ -241,14 +313,15 @@ function DirectorTimelineEditor({
         >
           {CAMERA_PRESETS.map((p) => (
             <option key={p.id} value={p.id}>
-              运镜：{p.label}
+              {translate("directorTimeline.movePrefix", locale)}
+              {translate(PRESET_LABEL_KEYS[p.id], locale)}
             </option>
           ))}
         </select>
         {preset.unit && (
           <label className="dt-label">
             <input
-              aria-label="运镜强度"
+              aria-label={translate("directorTimeline.strength", locale)}
               type="number"
               className={cn(FIELD_CLASS, "dt-strength")}
               disabled={!isCamera}
@@ -266,17 +339,17 @@ function DirectorTimelineEditor({
           </label>
         )}
         <button type="button" disabled={!isCamera} onClick={runPreset} className="dt-action">
-          套用
+          {translate("directorTimeline.apply", locale)}
         </button>
         {selectedKey && (
           <button
             type="button"
-            title="删除选中的关键帧（Delete）"
+            title={translate("directorTimeline.deleteKeyHint", locale)}
             onClick={() => deleteSelectedKey()}
             className="dt-delete"
           >
             <Trash2 className="dt-small-icon" />
-            删除关键帧
+            {translate("directorTimeline.deleteKey", locale)}
           </button>
         )}
       </div>
@@ -302,7 +375,7 @@ function DirectorTimelineEditor({
             {Array.from({ length: Math.floor(scene.duration) + 1 }, (_, second) => second).map(
               (s) => (
                 <span key={s} className="dt-tick" style={{ left: pct(s) }}>
-                  {s}s
+                  {translate("directorTimeline.seconds", locale).replace("{value}", String(s))}
                 </span>
               ),
             )}
@@ -329,8 +402,17 @@ function DirectorTimelineEditor({
                         setTime(key.t);
                       }
                     }}
-                    aria-label={`${item.name} · ${key.t} 秒`}
-                    title={`${key.t.toFixed(2)}s · ${key.ease === "linear" ? "线性" : "缓入缓出"}（右键切换）`}
+                    aria-label={translate("directorTimeline.keyAt", locale)
+                      .replace("{name}", item.name)
+                      .replace("{time}", String(key.t))}
+                    title={translate("directorTimeline.keyTitle", locale)
+                      .replace("{time}", key.t.toFixed(2))
+                      .replace(
+                        "{ease}",
+                        key.ease === "linear"
+                          ? translate("directorTimeline.linear", locale)
+                          : translate("directorTimeline.smooth", locale),
+                      )}
                     onPointerDown={(event) => grabKey(event, item.id, key.t)}
                     onContextMenu={(event) => {
                       event.preventDefault();
@@ -347,7 +429,11 @@ function DirectorTimelineEditor({
                 );
               })}
               {(pending.characters.has(item.id) || pending.cameras.has(item.id)) && (
-                <span title="未记录，按 K 写入" className="dt-pending" style={{ left: pct(t) }} />
+                <span
+                  title={translate("directorTimeline.pending", locale)}
+                  className="dt-pending"
+                  style={{ left: pct(t) }}
+                />
               )}
             </div>
           ))}
@@ -355,9 +441,7 @@ function DirectorTimelineEditor({
             <span className="dt-knob" />
           </div>
           {rows.every(({ item }) => item.keys.length === 0) && (
-            <p className="dt-empty">
-              选中机位，从上方选一个运镜预设点「套用」；或拖动对象后按 K 记录关键帧
-            </p>
+            <p className="dt-empty">{translate("directorTimeline.emptyHint", locale)}</p>
           )}
         </div>
       </div>
@@ -367,21 +451,28 @@ function DirectorTimelineEditor({
 }
 
 function CameraMoveTimeline({ move, scene }: { move: DirectorCameraMove; scene: DirectorScene }) {
+  const locale = useLocale();
   const config = move.config;
   if (!config) return null;
   const picker = (key: "from" | "to") => {
     const other = config[key === "from" ? "to" : "from"];
     return (
       <label className="dt-label">
-        {key === "from" ? "A 机位" : "B 机位"}
+        {key === "from"
+          ? translate("directorTimeline.cameraA", locale)
+          : translate("directorTimeline.cameraB", locale)}
         <select
           className={FIELD_CLASS}
-          aria-label={key === "from" ? "A 机位" : "B 机位"}
+          aria-label={
+            key === "from"
+              ? translate("directorTimeline.cameraA", locale)
+              : translate("directorTimeline.cameraB", locale)
+          }
           value={scene.cameras.some(({ id }) => id === config[key]) ? config[key] : ""}
           onChange={(event) => move.change({ ...config, [key]: event.target.value })}
         >
           <option disabled value="">
-            请选择
+            {translate("directorTimeline.choose", locale)}
           </option>
           {scene.cameras.map((camera) => (
             <option key={camera.id} value={camera.id} disabled={camera.id === other}>
@@ -393,34 +484,34 @@ function CameraMoveTimeline({ move, scene }: { move: DirectorCameraMove; scene: 
     );
   };
   return (
-    <section className="dt-timeline" aria-label="时间轴">
+    <section className="dt-timeline" aria-label={translate("directorTimeline.title", locale)}>
       <div className="dt-bar">
         <button type="button" className="dt-action" onClick={() => move.change(null)}>
-          原始轨道
+          {translate("directorTimeline.originalTrack", locale)}
         </button>
         <button type="button" className="dt-action" aria-pressed="true">
-          A→B 运镜
+          {translate("directorTimeline.abMove", locale)}
         </button>
         <Divider />
         {picker("from")}
         <IconButton
-          title="交换 A/B 机位"
+          title={translate("directorTimeline.swapAB", locale)}
           onClick={() => move.change({ ...config, from: config.to, to: config.from })}
         >
           <ArrowRightLeft className="dt-small-icon" />
         </IconButton>
         {picker("to")}
         <label className="dt-label">
-          时长
+          {translate("directorTimeline.duration", locale)}
           <select
             className={FIELD_CLASS}
-            aria-label="运镜时长"
+            aria-label={translate("directorTimeline.moveDuration", locale)}
             value={config.duration}
             onChange={(event) => move.change({ ...config, duration: Number(event.target.value) })}
           >
             {DURATIONS.map((duration) => (
               <option key={duration} value={duration}>
-                {duration}s
+                {translate("directorTimeline.seconds", locale).replace("{value}", String(duration))}
               </option>
             ))}
           </select>
@@ -430,31 +521,40 @@ function CameraMoveTimeline({ move, scene }: { move: DirectorCameraMove; scene: 
         {move.shot ? (
           <>
             <IconButton
-              title={move.playing ? "暂停运镜（空格）" : "播放运镜（空格）"}
+              title={
+                move.playing
+                  ? translate("directorTimeline.pauseMove", locale)
+                  : translate("directorTimeline.playMove", locale)
+              }
               onClick={move.toggle}
             >
               {move.playing ? <Pause className="dt-icon" /> : <Play className="dt-icon" />}
             </IconButton>
-            <IconButton title="回到运镜开头" onClick={() => move.seek(0)}>
+            <IconButton
+              title={translate("directorTimeline.backMoveStart", locale)}
+              onClick={() => move.seek(0)}
+            >
               <SkipBack className="dt-icon" />
             </IconButton>
-            <span className="dt-clock">A</span>
+            <span className="dt-clock">{translate("directorTimeline.cameraALabel", locale)}</span>
             <input
               type="range"
-              aria-label="运镜播放位置"
+              aria-label={translate("directorTimeline.movePosition", locale)}
               min={0}
               max={move.last}
               value={move.frame}
               onChange={(event) => move.seek(Number(event.target.value))}
             />
-            <span className="dt-clock">B</span>
+            <span className="dt-clock">{translate("directorTimeline.cameraBLabel", locale)}</span>
             <span className="dt-clock">
-              F{move.frame} · {(move.frame / DIRECTOR_FPS).toFixed(2)}s /{" "}
-              {config.duration.toFixed(1)}s
+              {translate("directorTimeline.clock", locale)
+                .replace("{frame}", String(move.frame))
+                .replace("{current}", (move.frame / DIRECTOR_FPS).toFixed(2))
+                .replace("{duration}", config.duration.toFixed(1))}
             </span>
           </>
         ) : (
-          <p role="status">需要两台不同机位才能预览 A→B 运镜。</p>
+          <p role="status">{translate("directorTimeline.needTwoPreview", locale)}</p>
         )}
       </div>
     </section>

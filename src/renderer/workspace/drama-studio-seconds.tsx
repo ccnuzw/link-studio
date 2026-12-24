@@ -1,6 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { ChevronDown, MonitorPlay, Timer } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { t, useLocale } from "../i18n";
 
 const choices = [3, 4, 5, 6, 8, 10, 12, 15, 20, 30];
 
@@ -11,6 +12,7 @@ export function BarPicker({
   label,
   disabled,
   modelMenu,
+  resolutionMenu,
   children,
 }: {
   name: string;
@@ -19,6 +21,7 @@ export function BarPicker({
   label: string;
   disabled?: boolean;
   modelMenu?: boolean;
+  resolutionMenu?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -46,7 +49,7 @@ export function BarPicker({
             className="studio-seconds-menu"
             aria-label={name}
             data-model={modelMenu || undefined}
-            data-resolution={name === "分辨率" || undefined}
+            data-resolution={resolutionMenu || undefined}
           >
             {children(() => setOpen(false))}
           </Popover.Popup>
@@ -75,6 +78,7 @@ export function StudioSegmentSeconds({
   resolution?: string;
   pickResolution?: (value: string) => void;
 }) {
+  const locale = useLocale();
   const hit = resolutionField?.choices.find(
     (value) => value === (resolution || resolutionField.defaultValue),
   );
@@ -84,11 +88,14 @@ export function StudioSegmentSeconds({
   return (
     <div className="drama-studio-seconds">
       <BarPicker
-        name="片段时长"
+        name={t("dramaInternal.segmentSeconds.duration", locale)}
         icon={<Timer size={16} />}
         label={`${seconds}s`}
         disabled={disabled}
-        title={`片段时长 · 模型上限 ${max}s`}
+        title={t("dramaInternal.segmentSeconds.durationTitle", locale).replace(
+          "{max}",
+          String(max),
+        )}
       >
         {(close) =>
           options.map((value) => (
@@ -102,15 +109,21 @@ export function StudioSegmentSeconds({
                 change(value);
               }}
             >
-              {value}s{value > max && <small>超出模型上限</small>}
+              {value}s
+              {value > max && <small>{t("dramaInternal.segmentSeconds.overLimit", locale)}</small>}
             </button>
           ))
         }
       </BarPicker>
       {resolutionField && pickResolution && (
         <BarPicker
-          name="分辨率"
-          label={hit ?? resolutionField.defaultValue ?? "分辨率"}
+          resolutionMenu
+          name={t("dramaInternal.segmentSeconds.resolution", locale)}
+          label={
+            hit ??
+            resolutionField.defaultValue ??
+            t("dramaInternal.segmentSeconds.resolution", locale)
+          }
           icon={<MonitorPlay size={16} />}
         >
           {(close) => (
@@ -133,7 +146,9 @@ export function StudioSegmentSeconds({
           )}
         </BarPicker>
       )}
-      <span className="studio-ratio">{ratio || "比例未定"}</span>
+      <span className="studio-ratio">
+        {ratio || t("dramaInternal.segmentSeconds.ratioUnset", locale)}
+      </span>
     </div>
   );
 }

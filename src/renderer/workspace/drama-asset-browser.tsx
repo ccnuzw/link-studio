@@ -32,24 +32,30 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { useLocalPreviewResult } from "./character-card-body";
 import { characterShowsGenerator } from "./character-pick";
 import { useAssetMarquee } from "./drama-asset-marquee";
 import { assetPoster, dramaAssetStatus } from "./drama-asset-status";
 import { BreakdownProgress, breakdownBlocked } from "./drama-breakdown";
-import { DramaEmptyState, DramaNotice, DramaWorkspaceState } from "./drama-studio-status";
+import {
+  DramaEmptyState,
+  DramaNotice,
+  DramaWorkspaceState,
+  localizedDramaBusyReason,
+} from "./drama-studio-status";
 import { episodeLabel } from "./episode-label";
 import { ImagePlaceholderShape } from "./media-node-placeholder";
 import "./drama-asset-browser.css";
 
 const types = {
-  character: "角色",
-  scene: "场景",
-  prop: "道具",
-  text: "文本",
-  image: "图片",
-  video: "视频",
-  audio: "音频",
+  character: "dramaInternal.asset.character",
+  scene: "dramaInternal.asset.scene",
+  prop: "dramaInternal.asset.prop",
+  text: "dramaInternal.asset.text",
+  image: "dramaInternal.asset.image",
+  video: "dramaInternal.asset.video",
+  audio: "dramaInternal.asset.audio",
 } as const;
 const icons = {
   character: UserRound,
@@ -98,7 +104,7 @@ export type DramaAssetEditor = {
 export function DramaAssetViewToggle({
   view,
   change,
-  listLabel = "列表",
+  listLabel,
   listIcon = LayoutGrid,
 }: {
   view: "list" | "canvas";
@@ -106,12 +112,17 @@ export function DramaAssetViewToggle({
   listLabel?: string;
   listIcon?: typeof LayoutGrid;
 }) {
+  const locale = useLocale();
   return (
-    <fieldset data-ui-group className="drama-asset-toggle" aria-label="视图">
+    <fieldset
+      data-ui-group
+      className="drama-asset-toggle"
+      aria-label={t("dramaInternal.asset.view", locale)}
+    >
       {(
         [
-          ["list", listLabel, listIcon],
-          ["canvas", "画布", Frame],
+          ["list", listLabel ?? t("dramaInternal.asset.list", locale), listIcon],
+          ["canvas", t("dramaInternal.asset.canvas", locale), Frame],
         ] as const
       ).map(([key, label, Icon]) => (
         <button key={key} type="button" aria-pressed={key === view} onClick={() => change(key)}>
@@ -132,18 +143,19 @@ export function DramaNodeEpisodes({
   episodes: DramaDocument["episodes"];
   change: (patch: CreativeData["drama"]) => void;
 }) {
+  const locale = useLocale();
   const { data } = node,
     meta = dramaAssetMeta(data),
     numbers = data.drama?.episodes ?? null;
   const choices: [string, string][] = data.character
-    ? [["character", "角色"]]
+    ? [["character", t("dramaInternal.asset.character", locale)]]
     : data.kind === "image"
       ? [
-          ["", "图片"],
-          ["scene", "场景"],
-          ["prop", "道具"],
+          ["", t("dramaInternal.asset.image", locale)],
+          ["scene", t("dramaInternal.asset.scene", locale)],
+          ["prop", t("dramaInternal.asset.prop", locale)],
         ]
-      : [["", "已分类"]];
+      : [["", t("dramaInternal.asset.classified", locale)]];
   function classify(type: string) {
     if (!type) return change({ episodes: numbers ?? [] });
     if (type === "prop" || type === "character" || type === "scene")
@@ -158,9 +170,13 @@ export function DramaNodeEpisodes({
   }
   return (
     <Popover.Root>
-      <Popover.Trigger className="drama-asset-episodes" aria-label="出现集数" title="出现集数">
+      <Popover.Trigger
+        className="drama-asset-episodes"
+        aria-label={t("dramaInternal.asset.episodeAppearances", locale)}
+        title={t("dramaInternal.asset.episodeAppearances", locale)}
+      >
         <CalendarRange size={16} />
-        出现集数 · {episodeLabel(numbers)}
+        {t("dramaInternal.asset.episodeAppearances", locale)} · {episodeLabel(numbers, locale)}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
@@ -169,8 +185,11 @@ export function DramaNodeEpisodes({
           sideOffset={10}
           className="drama-asset-pop-position"
         >
-          <Popover.Popup className="drama-asset-pop" aria-label="编辑出现集数">
-            <span>资产类型</span>
+          <Popover.Popup
+            className="drama-asset-pop"
+            aria-label={t("dramaInternal.asset.editEpisodes", locale)}
+          >
+            <span>{t("dramaInternal.asset.assetType", locale)}</span>
             <div>
               {choices.map(([key, label]) => (
                 <button
@@ -183,17 +202,17 @@ export function DramaNodeEpisodes({
                 </button>
               ))}
               <button type="button" aria-pressed={!numbers} onClick={() => change(undefined)}>
-                未分类
+                {t("dramaInternal.asset.unclassified", locale)}
               </button>
             </div>
-            <span>出现集数 · 都不勾 = 全集</span>
+            <span>{t("dramaInternal.asset.episodeRule", locale)}</span>
             <div className="drama-asset-ep-grid">
               {episodes.map((ep) => (
                 <button
                   key={ep.episode_no}
                   type="button"
                   disabled={!numbers}
-                  title={numbers ? ep.title : "先选资产类型"}
+                  title={numbers ? ep.title : t("dramaInternal.asset.chooseTypeFirst", locale)}
                   aria-pressed={numbers?.includes(ep.episode_no) ?? false}
                   onClick={() => {
                     if (!numbers || !data.drama) return;
@@ -209,7 +228,7 @@ export function DramaNodeEpisodes({
                 </button>
               ))}
             </div>
-            {!episodes.length && <span>还没有分集，研读完成后可以选择。</span>}
+            {!episodes.length && <span>{t("dramaInternal.asset.noEpisodesYet", locale)}</span>}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -282,11 +301,12 @@ function canReceiveFile(data: CreativeData, state: ReturnType<typeof assetState>
 }
 
 export function AssetFileOverlay() {
+  const locale = useLocale();
   return (
     <div aria-hidden className="drama-asset-file-overlay">
       <span>
         <Upload size={16} />
-        松手上传
+        {t("dramaInternal.asset.dropUpload", locale)}
       </span>
     </div>
   );
@@ -311,26 +331,36 @@ export function AssetBatchToolbar({
   voiceEstimate: number;
   busy: boolean;
 }) {
+  const locale = useLocale();
+  const [selectedBefore, selectedAfter] = t("dramaInternal.asset.selectedCount", locale).split(
+    "{count}",
+  );
   const credits = (value: number) =>
     value > 0 ? (
       <>
-        {" · 约 "}
-        <span>{value}</span> 积分起
+        {t("dramaInternal.asset.estimateFrom", locale)} <span>{value}</span>{" "}
+        {t("dramaInternal.asset.creditsStart", locale)}
       </>
     ) : null;
   return (
     <div className="drama-batch-position">
-      <div className="drama-asset-batch" role="toolbar" aria-label="批量操作">
+      <div
+        className="drama-asset-batch"
+        role="toolbar"
+        aria-label={t("dramaInternal.asset.batchToolbar", locale)}
+      >
         <span>
-          已选 <b>{count}</b> 个
+          {selectedBefore}
+          <b>{count}</b>
+          {selectedAfter}
         </span>
         {selectAll && (
           <button type="button" onClick={selectAll}>
-            全选
+            {t("dramaInternal.asset.selectAll", locale)}
           </button>
         )}
         <button type="button" onClick={cancel}>
-          取消
+          {t("dramaInternal.asset.cancel", locale)}
         </button>
         {character ? (
           <>
@@ -338,24 +368,27 @@ export function AssetBatchToolbar({
               type="button"
               data-outline
               disabled={busy}
-              title="只生成角色形象图"
+              title={t("dramaInternal.asset.characterOnlyHint", locale)}
               onClick={() => run(false)}
             >
-              生成角色图{credits(estimate)}
+              {t("dramaInternal.asset.generateCharacter", locale)}
+              {credits(estimate)}
             </button>
             <button
               type="button"
               data-primary
               disabled={busy}
-              title="生成角色形象图，并按音色描述生成声音"
+              title={t("dramaInternal.asset.generateCharacterVoiceHint", locale)}
               onClick={() => run(true)}
             >
-              生成（含音色）{credits(voiceEstimate)}
+              {t("dramaInternal.asset.generateWithVoice", locale)}
+              {credits(voiceEstimate)}
             </button>
           </>
         ) : (
           <button type="button" data-primary disabled={busy} onClick={() => run(false)}>
-            生成 {count} 个{credits(estimate)}
+            {t("dramaInternal.asset.generateCount", locale).replace("{count}", String(count))}
+            {credits(estimate)}
           </button>
         )}
       </div>
@@ -388,6 +421,7 @@ export function AssetCard({
   askAssistant?: () => void;
   index?: number;
 }) {
+  const locale = useLocale();
   const { node, type, name, look, numbers } = item,
     Icon = icons[type],
     { data } = node;
@@ -431,7 +465,11 @@ export function AssetCard({
                 style={{ backgroundImage: assetPoster(name + (look ?? "")) }}
               />
             )}
-            {uploaded && <span className="drama-cover-uploaded">上传</span>}
+            {uploaded && (
+              <span className="drama-cover-uploaded">
+                {t("dramaInternal.asset.uploaded", locale)}
+              </span>
+            )}
             <div className="drama-cover-scrim">
               <strong>{name}</strong>
             </div>
@@ -448,23 +486,30 @@ export function AssetCard({
               )}
               {status.state === "idle" ? (
                 type === "character" ? (
-                  "待生成形象"
+                  t("dramaInternal.asset.pendingCharacter", locale)
                 ) : (
-                  "待生成"
+                  t("dramaInternal.asset.pending", locale)
                 )
               ) : status.state === "running" ? (
-                "生成中"
+                t("dramaInternal.asset.generating", locale)
               ) : status.state === "analyzing" ? (
-                "正在分析设定"
+                t("dramaInternal.asset.analyzing", locale)
               ) : status.state === "uploading" ? (
-                <span className="drama-cover-progress">上传中 {status.progress}%</span>
+                <span className="drama-cover-progress">
+                  {t("dramaInternal.asset.uploading", locale).replace(
+                    "{percent}",
+                    String(status.progress),
+                  )}
+                </span>
               ) : status.upload ? (
-                "上传失败"
+                t("dramaInternal.asset.uploadFailed", locale)
               ) : (
-                "生成失败"
+                t("dramaInternal.asset.generationFailed", locale)
               )}
               {status.state === "error" && (
-                <small>{status.message?.slice(0, 24) || "可以重试"}</small>
+                <small>
+                  {status.message?.slice(0, 24) || t("dramaInternal.asset.retryHint", locale)}
+                </small>
               )}
             </div>
           </div>
@@ -474,12 +519,12 @@ export function AssetCard({
             <div className="drama-asset-fill">
               <button type="button" onClick={() => editor.fill(node, "upload")}>
                 <Upload size={14} />
-                上传
+                {t("dramaInternal.asset.upload", locale)}
               </button>
               <i />
               <button type="button" onClick={() => editor.fill(node, "library")}>
                 <FolderOpen size={14} />
-                资产库
+                {t("dramaInternal.asset.library", locale)}
               </button>
             </div>
           </div>
@@ -489,7 +534,11 @@ export function AssetCard({
             type="button"
             className="drama-asset-check"
             aria-pressed={checked}
-            aria-label={checked ? "取消选择" : "选择"}
+            aria-label={
+              checked
+                ? t("dramaInternal.asset.deselect", locale)
+                : t("dramaInternal.asset.select", locale)
+            }
             onClick={toggle}
           >
             <span>{checked && <Check size={14} />}</span>
@@ -498,8 +547,11 @@ export function AssetCard({
         {!multi && (
           <button
             type="button"
-            title="在画布中打开"
-            aria-label={`在画布中打开 ${name}`}
+            title={t("dramaInternal.asset.openCanvas", locale)}
+            aria-label={t("dramaInternal.asset.openCanvasItem", locale).replace(
+              "{name}",
+              () => name,
+            )}
             onClick={open}
           />
         )}
@@ -512,8 +564,11 @@ export function AssetCard({
         {!uploaded && ["character", "scene", "prop"].includes(type) && (
           <button
             type="button"
-            aria-label={`编辑 ${name} 的提示词`}
-            title="提示词与生成设置"
+            aria-label={t("dramaInternal.asset.editPromptItem", locale).replace(
+              "{name}",
+              () => name,
+            )}
+            title={t("dramaInternal.asset.promptSettings", locale)}
             onClick={edit}
           >
             <PencilLine size={14} />
@@ -522,8 +577,11 @@ export function AssetCard({
         {data.character && (
           <button
             type="button"
-            aria-label={`编辑 ${name} 的角色详情与音色`}
-            title="角色详情与音色"
+            aria-label={t("dramaInternal.asset.editCharacterItem", locale).replace(
+              "{name}",
+              () => name,
+            )}
+            title={t("dramaInternal.asset.characterSettings", locale)}
             onClick={() => editor.character(node.id)}
           >
             <AudioLines size={14} />
@@ -532,8 +590,8 @@ export function AssetCard({
         {askAssistant && !multi && (
           <button
             type="button"
-            aria-label={`把 ${name} 交给小灵`}
-            title="交给小灵"
+            aria-label={t("dramaInternal.asset.askAssistant", locale).replace("{name}", () => name)}
+            title={t("dramaInternal.asset.askAssistantTitle", locale)}
             onClick={askAssistant}
           >
             <Sparkles size={14} aria-hidden="true" />
@@ -542,22 +600,26 @@ export function AssetCard({
       </div>
       <div className="drama-asset-badges">
         {typeof filingAsset?.metadata.filingHumanName === "string" ? (
-          <span title="已加入真人库">真人 · {filingAsset.metadata.filingHumanName}</span>
+          <span title={t("dramaInternal.asset.filingAdded", locale)}>
+            {t("dramaInternal.asset.filingHuman", locale)} · {filingAsset.metadata.filingHumanName}
+          </span>
         ) : (
           filingAsset?.metadata.filingEnabled === true &&
           !multi &&
           editor.enroll && (
             <button type="button" onClick={() => editor.enroll?.(filingAsset)}>
-              加入真人库
+              {t("dramaInternal.asset.addToFiling", locale)}
             </button>
           )
         )}
-        {data.character?.voice && <AudioLines size={12} aria-label="已设定音色" />}
+        {data.character?.voice && (
+          <AudioLines size={12} aria-label={t("dramaInternal.asset.voiceSet", locale)} />
+        )}
         {numbers?.length ? (
           numbers.map((no) => <i key={no}>{no}</i>)
         ) : (
           <span className={numbers ? "drama-cover-all" : "drama-cover-none"}>
-            {episodeLabel(numbers)}
+            {episodeLabel(numbers, locale)}
           </span>
         )}
       </div>
@@ -584,7 +646,8 @@ export function StageAssets({
   askAssistant?: (id: string) => void;
   enterCanvas: () => void;
 }) {
-  const blocked = breakdownBlocked(doc);
+  const locale = useLocale();
+  const blocked = localizedDramaBusyReason(doc, locale) || breakdownBlocked(doc, locale);
   const [view, setView] = useState<"list" | "canvas">("list"),
     [type, setType] = useState<AssetType>("character"),
     [query, setQuery] = useState(""),
@@ -636,7 +699,7 @@ export function StageAssets({
     setRepairBusy(true);
     setRepairError("");
     try {
-      if (!(await editor.save())) throw Error("画布尚未保存，请先保存后再试");
+      if (!(await editor.save())) throw Error(t("dramaInternal.asset.canvasNotSaved", locale));
       if (repairQuote?.key !== repairKey) {
         const quote = await window.desktop.projects.estimateDramaBreakdown({
           projectHandle: handle,
@@ -661,7 +724,9 @@ export function StageAssets({
       setRepairQuote(undefined);
     } catch (error) {
       setRepairQuote(undefined);
-      setRepairError(error instanceof Error ? error.message : "补写失败，请重试");
+      setRepairError(
+        error instanceof Error ? error.message : t("dramaInternal.asset.repairFailed", locale),
+      );
     } finally {
       setRepairBusy(false);
     }
@@ -742,8 +807,16 @@ export function StageAssets({
     setPending(id);
   };
   return (
-    <section className="drama-asset-browser" aria-label="资产列表">
-      <h2 className="sr-only">资产管理 · {ep ? `第 ${ep} 集` : "全集"}</h2>
+    <section
+      className="drama-asset-browser"
+      aria-label={t("dramaInternal.asset.listLabel", locale)}
+    >
+      <h2 className="sr-only">
+        {t("dramaInternal.asset.managementTitle", locale)} ·{" "}
+        {ep
+          ? t("dramaInternal.asset.episode", locale).replace("{no}", String(ep))
+          : t("dramaInternal.asset.allEpisodes", locale)}
+      </h2>
       {editing && (
         <div className="canvas-workspace drama-asset-prompt-host">
           {editor.prompt(
@@ -787,8 +860,14 @@ export function StageAssets({
             onClick={repairMissing}
           >
             {repairQuote?.key === repairKey
-              ? `确认补写 · 约 ${repairQuote.estimate} 积分`
-              : `继续补写 · ${missing.length} 个资产待补提示词`}
+              ? t("dramaInternal.asset.confirmRepair", locale).replace(
+                  "{credits}",
+                  String(repairQuote.estimate),
+                )
+              : t("dramaInternal.asset.continueRepair", locale).replace(
+                  "{count}",
+                  String(missing.length),
+                )}
           </button>
         )}
         {repairError && <DramaNotice tone="error">{repairError}</DramaNotice>}
@@ -813,7 +892,7 @@ export function StageAssets({
                 setChecked(new Set(pendingCards.map((item) => item.node.id)));
               }}
             >
-              全部生成
+              {t("dramaInternal.asset.generateAll", locale)}
             </button>
           )}
         </div>
@@ -821,25 +900,28 @@ export function StageAssets({
           className="drama-generate-all"
           type="button"
           disabled={!!blocked}
-          title={blocked ?? "从已写好的剧本里拆出角色、场景和道具"}
+          title={blocked ?? t("dramaInternal.asset.breakdownHint", locale)}
           onClick={openBreakdown}
         >
-          资产拆解
+          {t("dramaInternal.asset.breakdown", locale)}
         </button>
       </div>
       {view === "canvas" ? (
         <div className="drama-asset-surface">
           <div className="drama-canvas-slot" ref={editor.mount} />
-          <aside aria-label="画布资产定位" className="drama-asset-float">
+          <aside
+            aria-label={t("dramaInternal.asset.canvasLocator", locale)}
+            className="drama-asset-float"
+          >
             <div className="drama-asset-float-heading">
-              <strong>资产库</strong>
+              <strong>{t("dramaInternal.asset.library", locale)}</strong>
               <span>{items.length}</span>
             </div>
             <label>
               <Search size={14} />
               <input
-                aria-label="搜索资产"
-                placeholder="搜索资产"
+                aria-label={t("dramaInternal.asset.search", locale)}
+                placeholder={t("dramaInternal.asset.search", locale)}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -850,7 +932,7 @@ export function StageAssets({
                 group.length > 0 && (
                   <div key={key}>
                     <small>
-                      {types[key]} {group.length}
+                      {t(types[key], locale)} {group.length}
                     </small>
                     {group.map((item) => (
                       <button
@@ -861,7 +943,9 @@ export function StageAssets({
                         {item.name}
                         {item.look && ` · ${item.look}`}
                         {assetState(editor, item.node, analyzing).state !== "done" && (
-                          <span className="drama-cover-missing">无图</span>
+                          <span className="drama-cover-missing">
+                            {t("dramaInternal.asset.missingImage", locale)}
+                          </span>
                         )}
                       </button>
                     ))}
@@ -873,15 +957,15 @@ export function StageAssets({
               <DramaEmptyState
                 compact
                 icon={<Search size={18} />}
-                title="未找到匹配的资产"
-                description="换个关键词，或清空搜索查看全部资产。"
+                title={t("dramaInternal.asset.noMatch", locale)}
+                description={t("dramaInternal.asset.noMatchHint", locale)}
               />
             )}
           </aside>
         </div>
       ) : (
         <>
-          <div role="tablist" aria-label="资产类型">
+          <div role="tablist" aria-label={t("dramaInternal.asset.types", locale)}>
             {keys.map((key) => (
               <button
                 key={key}
@@ -893,15 +977,16 @@ export function StageAssets({
                   clear();
                 }}
               >
-                {types[key]} <small>{filtered.filter((item) => item.type === key).length}</small>
+                {t(types[key], locale)}{" "}
+                <small>{filtered.filter((item) => item.type === key).length}</small>
               </button>
             ))}
           </div>
           {!editor.ready ? (
             <DramaWorkspaceState
               kind="loading"
-              title="正在读取资产"
-              description="正在准备角色、场景、道具和媒体素材。"
+              title={t("dramaInternal.asset.loading", locale)}
+              description={t("dramaInternal.asset.loadingHint", locale)}
             />
           ) : (
             <div className="drama-asset-drop-scroll">
@@ -982,8 +1067,20 @@ export function StageAssets({
                       onClick={() => editor.create(type, ep)}
                     >
                       <Plus size={20} />
-                      {type === "character" ? "引入角色卡" : `新建${types[type]}`}
-                      <span>{ep ? `出现在第 ${ep} 集` : "全集出现"}</span>
+                      {type === "character"
+                        ? t("dramaInternal.asset.importCharacter", locale)
+                        : t("dramaInternal.asset.createType", locale).replace(
+                            "{type}",
+                            t(types[type], locale),
+                          )}
+                      <span>
+                        {ep
+                          ? t("dramaInternal.asset.appearsInEpisode", locale).replace(
+                              "{no}",
+                              String(ep),
+                            )
+                          : t("dramaInternal.asset.appearsAll", locale)}
+                      </span>
                     </button>
                   </li>
                 </ul>

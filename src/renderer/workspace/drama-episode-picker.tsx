@@ -1,5 +1,6 @@
 import { Check, Lock } from "lucide-react";
 import { useState } from "react";
+import { t, useLocale } from "../i18n";
 
 export function DramaEpisodePicker({
   choices,
@@ -14,6 +15,7 @@ export function DramaEpisodePicker({
   busy: boolean;
   mode: "scripts" | "breakdown" | "storyboard";
 }) {
+  const locale = useLocale();
   const limit = mode === "storyboard" ? 50 : 200;
   const available = choices.filter((item) => !item.reason),
     chosen = new Set(selection);
@@ -31,8 +33,17 @@ export function DramaEpisodePicker({
   return (
     <fieldset disabled={busy}>
       <div className="script-selection">
-        <b>{mode === "breakdown" ? "解析范围" : "选择集数"}</b>
-        <small>已选 {selection.length} 集</small>
+        <b>
+          {mode === "breakdown"
+            ? t("dramaInternal.episodePicker.breakdownRange", locale)
+            : t("dramaInternal.episodePicker.selectEpisodes", locale)}
+        </b>
+        <small>
+          {t("dramaInternal.episodePicker.selectedCount", locale).replace(
+            "{count}",
+            String(selection.length),
+          )}
+        </small>
         <span />
         {mode === "scripts" && (
           <button
@@ -40,7 +51,7 @@ export function DramaEpisodePicker({
             disabled={!unscripted.length}
             onClick={() => setSelected(unscripted)}
           >
-            没有剧本的
+            {t("dramaInternal.episodePicker.withoutScript", locale)}
           </button>
         )}
         <button
@@ -48,19 +59,21 @@ export function DramaEpisodePicker({
           disabled={!available.length}
           onClick={() => setSelected(available.slice(0, limit).map((item) => item.no))}
         >
-          {mode === "scripts" ? "全选" : "全选可用"}
+          {mode === "scripts"
+            ? t("dramaInternal.episodePicker.selectAll", locale)
+            : t("dramaInternal.episodePicker.selectAllAvailable", locale)}
         </button>
         <button type="button" disabled={!selection.length} onClick={() => setSelected([])}>
-          清空
+          {t("dramaInternal.episodePicker.clear", locale)}
         </button>
       </div>
       <div className="script-range">
-        按范围选：第{" "}
+        {t("dramaInternal.episodePicker.rangePrefix", locale)}{" "}
         <input
           type="number"
           min={1}
           max={max}
-          aria-label="起始集"
+          aria-label={t("dramaInternal.episodePicker.startEpisode", locale)}
           value={from}
           onChange={(event) => setFrom(event.target.value)}
         />{" "}
@@ -69,11 +82,11 @@ export function DramaEpisodePicker({
           type="number"
           min={1}
           max={max}
-          aria-label="结束集"
+          aria-label={t("dramaInternal.episodePicker.endEpisode", locale)}
           value={to}
           onChange={(event) => setTo(event.target.value)}
         />{" "}
-        集{" "}
+        {t("dramaInternal.episodePicker.episodeSuffix", locale)}{" "}
         <button
           type="button"
           onClick={() => {
@@ -85,7 +98,7 @@ export function DramaEpisodePicker({
             );
           }}
         >
-          选中
+          {t("dramaInternal.episodePicker.select", locale)}
         </button>
       </div>
       <div
@@ -118,13 +131,16 @@ export function DramaEpisodePicker({
                   <i>
                     {chosen.has(item.no) ? (
                       <Check size={12} />
-                    ) : item.reason === "已拆解" ? (
+                    ) : item.reason ===
+                      t("dramaInternal.scriptsDialog.reasonBrokenDown", locale) ? (
                       <Lock size={10} />
                     ) : null}
                   </i>
                   <span>{item.no}.</span>
                   <span>{item.title}</span>
-                  {mode === "scripts" && item.ready && !item.reason && <small>已有剧本</small>}
+                  {mode === "scripts" && item.ready && !item.reason && (
+                    <small>{t("dramaInternal.episodePicker.hasScript", locale)}</small>
+                  )}
                 </button>
               ))}
             </div>

@@ -1,10 +1,11 @@
 import type { DramaDocument } from "@link-studio/core";
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { t, useLocale } from "../i18n";
 import { BackdropDialog } from "./backdrop-dialog";
 import { canvasModifier } from "./canvas-keys";
 import { DramaEmptyState } from "./drama-studio-status";
-import { type Stage, stages } from "./drama-workspace-nav";
+import type { Stage } from "./drama-workspace-nav";
 
 export function DramaCommandMenu({
   doc,
@@ -25,6 +26,7 @@ export function DramaCommandMenu({
   assistant?: { open: boolean; toggle: () => void };
   makeIndependentCanvas?: () => void;
 }) {
+  const locale = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -47,25 +49,66 @@ export function DramaCommandMenu({
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
   }, [open]);
+  const stageLabels: Record<Stage, string> = {
+    overview: t("drama.stageOverview", locale),
+    script: t("drama.stageScript", locale),
+    assets: t("drama.stageAssets", locale),
+    studio: t("drama.stageStudio", locale),
+    final: t("drama.stageFinal", locale),
+  };
   const options = [
-    ...Object.entries(stages).map(([stage, label]) => ({
+    ...Object.entries(stageLabels).map(([stage, label]) => ({
       label,
-      group: "工序",
+      group: t("drama.groupStage", locale),
       run: () => go(stage as Stage),
     })),
-    { label: "项目设置", group: "操作", run: settings },
-    { label: "资产拆解", group: "操作", run: breakdown },
+    {
+      label: t("drama.projectSettings", locale),
+      group: t("drama.groupAction", locale),
+      run: settings,
+    },
+    { label: t("drama.breakdown", locale), group: t("drama.groupAction", locale), run: breakdown },
     ...(makeIndependentCanvas
-      ? [{ label: "转为独立画布", group: "操作", run: makeIndependentCanvas }]
+      ? [
+          {
+            label: t("drama.independentCanvas", locale),
+            group: t("drama.groupAction", locale),
+            run: makeIndependentCanvas,
+          },
+        ]
       : []),
-    ...(rewriteScripts ? [{ label: "重新生成分集剧本", group: "操作", run: rewriteScripts }] : []),
-    ...(toggleTheme ? [{ label: "切换明暗主题", group: "操作", run: toggleTheme }] : []),
+    ...(rewriteScripts
+      ? [
+          {
+            label: t("drama.regenerateScripts", locale),
+            group: t("drama.groupAction", locale),
+            run: rewriteScripts,
+          },
+        ]
+      : []),
+    ...(toggleTheme
+      ? [
+          {
+            label: t("drama.toggleTheme", locale),
+            group: t("drama.groupAction", locale),
+            run: toggleTheme,
+          },
+        ]
+      : []),
     ...(assistant
-      ? [{ label: assistant.open ? "收起小灵" : "打开小灵", group: "操作", run: assistant.toggle }]
+      ? [
+          {
+            label: t(assistant.open ? "drama.closeAssistant" : "drama.openAssistant", locale),
+            group: t("drama.groupAction", locale),
+            run: assistant.toggle,
+          },
+        ]
       : []),
     ...doc.episodes.map((ep) => ({
-      label: `第 ${ep.episode_no} 集 · ${ep.title}`,
-      group: "分集",
+      label: t("drama.episodeOption", locale)
+        .replace("{episode}", String(ep.episode_no))
+        .replace("{title}", ep.title),
+      group: t("drama.groupEpisode", locale),
       run: () =>
         go(
           ep.storyboard_status === "ready" || ep.storyboard_status === "generating"
@@ -91,25 +134,30 @@ export function DramaCommandMenu({
   }, [active, list, query]);
   return (
     <>
-      <button type="button" aria-label="命令面板" title="命令面板（⌘/Ctrl K）" onClick={open}>
+      <button
+        type="button"
+        aria-label={t("drama.commandPalette", locale)}
+        title={t("drama.commandPaletteShortcut", locale)}
+        onClick={open}
+      >
         <Search size={16} />
         <kbd>{canvasModifier}K</kbd>
       </button>
       <BackdropDialog
         ref={dialog}
         className="dp-dialog dp-commands"
-        aria-label="命令面板"
+        aria-label={t("drama.commandPalette", locale)}
         dismiss={() => dialog.current?.close()}
       >
         <input
           ref={search}
           role="combobox"
-          aria-label="搜索命令"
+          aria-label={t("drama.commandSearch", locale)}
           aria-expanded
           aria-controls={list}
           aria-autocomplete="list"
           aria-activedescendant={options.length ? `${list}-${active}` : undefined}
-          placeholder="跳转到工序、分集，或执行操作…"
+          placeholder={t("drama.commandPlaceholder", locale)}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -132,7 +180,7 @@ export function DramaCommandMenu({
             }
           }}
         />
-        <div role="listbox" id={list} aria-label="匹配的命令">
+        <div role="listbox" id={list} aria-label={t("drama.commandMatches", locale)}>
           {options.map((option, position) => (
             <button
               key={option.group + option.label}
@@ -152,8 +200,8 @@ export function DramaCommandMenu({
           <DramaEmptyState
             compact
             icon={<Search size={18} />}
-            title="没有找到匹配的内容"
-            description="尝试搜索工序、分集或项目操作。"
+            title={t("drama.noCommandMatch", locale)}
+            description={t("drama.noCommandMatchHint", locale)}
           />
         )}
       </BackdropDialog>
