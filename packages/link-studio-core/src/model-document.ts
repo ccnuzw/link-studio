@@ -382,8 +382,8 @@ export function decodeModelBody(raw: unknown, plugins: readonly PluginView[]) {
         continue;
       }
       const step = field.step ?? 1;
-      if (field.min < 1 || field.max > 30 || field.min > field.max || step < 1 || step > 30)
-        throw new DocumentIssue(path, "时长范围须在 1 至 30 秒之间，步长须为正整数且不超过 30");
+      if (field.min < 1 || field.max > 45 || field.min > field.max || step < 1 || step > 45)
+        throw new DocumentIssue(path, "时长范围须在 1 至 45 秒之间，步长须为正整数且不超过 45");
       const values = Array.from(
         { length: Math.floor((field.max - field.min) / step) + 1 },
         (_, index) => String(field.min + index * step),

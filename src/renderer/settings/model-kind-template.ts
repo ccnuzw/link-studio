@@ -49,14 +49,35 @@ function mediaTemplate(kind: ModelKind, binding: TemplateBinding) {
   const modes: ModelConfig["modes"] =
     kind === "image" ? ["t2i", "i2i"] : modelGenerationModes(kind, options);
   const refs: NonNullable<ModelConfig["refs"]> = {};
+  const happyWan =
+    kind === "video" && /^happywan(?:-prime)?(?:-\d{4}-\d{2}-\d{2})?$/.test(binding.model);
+  const seedance26 =
+    kind === "video" &&
+    binding.adapter === "doubao-video" &&
+    binding.model.toLowerCase() === "doubao-seedance-2-6-261215";
   if (kind === "image") {
-    refs.image = { max: 4, mb: 10 };
+    refs.image = {
+      max:
+        binding.adapter === "atlascloud-image"
+          ? binding.model === "openai/gpt-image-2/edit"
+            ? Math.min(options.references.image ?? 0, 10)
+            : 0
+          : 4,
+      mb: 10,
+    };
   } else {
     for (const key of ["image", "video", "audio"] as const) {
       const count = options.references[key];
       if (count)
         refs[key] = {
-          max: kind === "audio" ? 0 : Math.min(count, key === "image" ? 4 : 1),
+          max:
+            kind === "audio"
+              ? 0
+              : happyWan
+                ? Math.min(count, key === "image" ? 50 : 10)
+                : seedance26
+                  ? Math.min(count, key === "image" ? 30 : 10)
+                  : Math.min(count, key === "image" ? 4 : 1),
           mb: key === "image" ? 10 : key === "audio" ? 15 : 100,
         };
     }
@@ -86,7 +107,15 @@ function mediaTemplate(kind: ModelKind, binding: TemplateBinding) {
         label: "清晰度",
         spec: true,
       };
-    const seconds = choices.duration.filter((value) => value >= 5 && value <= 10);
+    const minDuration = happyWan
+      ? (options.durationRange?.min ?? 2)
+      : binding.adapter === "atlascloud-video"
+        ? (options.durationRange?.min ?? 4)
+        : 5;
+    const maxDuration = happyWan ? (options.durationRange?.max ?? 45) : 10;
+    const seconds = choices.duration.filter(
+      (value) => value >= minDuration && value <= maxDuration,
+    );
     const duration = seconds.length ? seconds : choices.duration.filter((value) => value > 0);
     const first = duration[0],
       last = duration.at(-1);

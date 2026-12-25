@@ -8,6 +8,8 @@
     "resources/provider-plugins/alibaba-image.js": "e7ec846149c0481e878d054bc97ba9860b36b5918708f73d8f3821ade5d9ec90",
     "resources/provider-plugins/alibaba-video.js": "42496fb918878ed10d4e4b426bcde3d44f9e110d8409d19b7faeda030e9ce460",
     "resources/provider-plugins/anthropic.js": "bc78c532b0e681148ed957e83d0abfd15bad5497818bcafdc4ac98711348fe1a",
+    "resources/provider-plugins/atlascloud-image.js": "43c95f72dc772fa9ea58f73bb032ae04802dc0e90cecf24d4d4c0af1bb8667c0",
+    "resources/provider-plugins/atlascloud-video.js": "5a1bff8029765da97e47059f34f23c6b8b01d73b7045032529e3fb30010f9c84",
     "resources/provider-plugins/doubao-audio.js": "2958d0add8a8abe71b936d196ae737b27c00589280b2f475b81676a7ce39524a",
     "resources/provider-plugins/doubao-image.js": "7ecfdb5d464302103f4c98e633d01aadc1c02f91765ac59e233deb0fdbe9dfd0",
     "resources/provider-plugins/doubao-video.js": "95a1eb9127f75b5626aab66dffa2ab74740107ac4f8fde0b31b51875ab4dc3ee",
@@ -29,64 +31,72 @@
     "resources/provider-plugins/UPSTREAM-LICENSE": "8bb70702420ee56a5842b67f89aab6df1275a5fb9f68537c682c9c70f9a3d3cf"
   },
   "localPatches": {
+    "resources/provider-plugins/atlascloud-image.js": {
+      "sha256": "43c95f72dc772fa9ea58f73bb032ae04802dc0e90cecf24d4d4c0af1bb8667c0",
+      "reason": "Link Studio Atlas Cloud image adapter; verified edit images mapping only for openai/gpt-image-2/edit and omits an unsupported connection-check endpoint."
+    },
+    "resources/provider-plugins/atlascloud-video.js": {
+      "sha256": "5a1bff8029765da97e47059f34f23c6b8b01d73b7045032529e3fb30010f9c84",
+      "reason": "Link Studio Atlas Cloud video adapter; validates documented Veo 3.1 duration, aspect-ratio and resolution constraints and omits an unsupported connection-check endpoint."
+    },
     "resources/provider-plugins/alibaba-image.js": {
-      "sha256": "d52b030e55759b07d4429dea32b6aefeafe4d56c225fb38608135b07b2bdc7bb",
+      "sha256": "f2ff3c8eef0068d91d942530e6eddf3c6b675c5afd29efb3e85986003d456245",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/alibaba-video.js": {
-      "sha256": "4dc1542cb6cfcbe8a4bbd603e4dd2479999721e13f87e670fce70068a2fb764f",
+      "sha256": "43f2151942bae013dd0b38fb48e09c8acf9cc9fcef53beaec122176776abfe19",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/doubao-image.js": {
-      "sha256": "74894ad4694274dfd3db517b02fafdff94f9f4c746816df0e50fce7b1908c7ae",
+      "sha256": "88e0d4527df191ac886bce5575d3a06e87cc6d1b5a48461e9a7ce52249473e64",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/doubao-video.js": {
-      "sha256": "f5201dc17e7e07a65c77ec3e815e99ce01f890bc44b58bf7ee74d01bf8880a62",
+      "sha256": "b74e52d380c440a28daaf19769cd8569a9e51ebd1ccac061383fb9edb07a593b",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/google.js": {
-      "sha256": "cf53d32a7fbd16f49eeafb84f9dc3af84bc5c7cded4334657d779f797679a8fb",
+      "sha256": "6bc1b980fab71d7b78db65e3f254e5ede628ae03095bb075afb0a5a9c54fed80",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/hailuo.js": {
-      "sha256": "f6e6897b409bb432f58845ce1721105b946fbacc83cbbfdc70b63dbd13c6784c",
+      "sha256": "1b5f5971a49277def1e5c9afd08fd1bc2cce759b9b4ddf49e4419629b818c7ce",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/incho.js": {
-      "sha256": "4543e197b8b4e34e072651b3686f27e47ea27aa4fc49fac1f01faea6545480b2",
+      "sha256": "eb63b161e17d52fbab6d3aaf572293d26f072ea7f2ede85705a527f7b3a550ad",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/jimeng.js": {
-      "sha256": "80fa775ac6108211628a8ff5c1c609965feeabc53b401bcc0fddb24cf941b8bd",
+      "sha256": "5b27a4c65d16983129bfc7f5f92279c9c616e6dab28aeec0e2a067346940ae08",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/kling.js": {
-      "sha256": "40e46c5706d078b4d07d2a8f3d5a20bdfc5754de754b90109e41f299b690c0ab",
+      "sha256": "1e13f49d51417d7c12eb0753799b146fa02fd6a530effad7007f67020a677cc4",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/sora.js": {
-      "sha256": "1433fdde73ea04b600f46e6b288e98f9ac5e78b20525d55e9a1c90b6f1209ea1",
+      "sha256": "d555710ecac62ea835a52ff75f099ecda2b7368a6c1907db550495abec376c80",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/sunoapi-lyrics.js": {
-      "sha256": "07d3908aab817c2dc377922878ea51709e4cc2ca6126cabbb4d6cdb69690b704",
+      "sha256": "9c04fc91f81065851f59e814047dc60f053496c3b93aa1d1a7aadb5a7cfe58b0",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/sunoapi-music.js": {
-      "sha256": "48106cb3bc23cb50869177dce2e6db805dc25fdb08191e6d0ff3322a8aeafbf4",
+      "sha256": "fc9740518b91acae3c0e12a8600a75194bc9866cec7bbf4e5052efc75e5f1135",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/vertex-ai.js": {
-      "sha256": "b92cb525ac04c9d51df8f97c163fbc294f0e75be370fa2b381ca7dd248222b6f",
+      "sha256": "b513b1587d162c29b626dce771549e93f99a717f84024a176f4af23fbd8f7cf9",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/vidu.js": {
-      "sha256": "e6a4fafea8c08c8b3175b9d45f25485a161f00fb32a70bb59cddb7d6c662c5c2",
+      "sha256": "b993c4fd24c6ff1656309fb627dbc422861783a220f89bd370ef67e696b6491a",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/xai.js": {
-      "sha256": "f13b8e22265325386f016d2c5e8f44c87773c1a8ff2ca7480aadd072061c22b5",
+      "sha256": "73fa389d799bc498b47d2128475a8024cac2798a55838b2c4095f630d445f707",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     }
   }

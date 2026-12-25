@@ -3,6 +3,7 @@ import {
   configuredGenerationInput,
   type GenerationInput,
   type GenerationJob,
+  generationDurationRange,
   isPublicReferenceURL,
   jobFailureReason,
   jobIsTerminal,
@@ -369,6 +370,9 @@ export function GenerationForm({
       : options.resolutions.filter(
           (resolution) =>
             (!referenceResolution || resolution.toLowerCase() !== "1080p") &&
+            (plugin?.key !== "atlascloud-video" ||
+              Number(params.duration) === 8 ||
+              resolution.toLowerCase() === "720p") &&
             (plugin?.key !== "vidu" ||
               target?.model !== "vidu2.0" ||
               params.duration !== 8 ||
@@ -661,14 +665,15 @@ export function GenerationForm({
             togglePicker("parameters", parametersButton.current);
           return;
         }
-        if (
-          duration &&
-          (!/^\d+$/.test(duration) || Number(duration) < 1 || Number(duration) > 30)
-        ) {
-          setError("时长须为 1 到 30 秒的整数。");
-          if (compact && parametersButton.current && picker !== "parameters")
-            togglePicker("parameters", parametersButton.current);
-          return;
+        if (duration) {
+          const seconds = Number(duration);
+          const range = pickerOptions.durationRange ?? generationDurationRange;
+          if (!/^\d+$/.test(duration) || seconds < range.min || seconds > range.max) {
+            setError(`时长须为 ${range.min} 到 ${range.max} 秒的整数。`);
+            if (compact && parametersButton.current && picker !== "parameters")
+              togglePicker("parameters", parametersButton.current);
+            return;
+          }
         }
         const input = {
           nodeId: node.id,

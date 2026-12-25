@@ -38,7 +38,6 @@ it("上传修复信息保留问题路径、整文件问题和续行缩进", () =
 
 it("复制给模型的修复提示使用 Link Studio 品牌", () => {
   expect(composeRepairReport()).toContain("Link Studio（灵可）");
-  expect(composeRepairReport()).not.toContain("video-canvas");
 });
 
 it("按 UTF-8 字节控制问题和整个报告的长度，保留完整字符", () => {

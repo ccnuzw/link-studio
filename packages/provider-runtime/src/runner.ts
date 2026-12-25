@@ -13,6 +13,13 @@ export class ProviderError extends Error {
   }
 }
 
+export class DramaAssetDraftTooLongError extends ProviderError {
+  constructor() {
+    super("DRAMA_ASSET_DRAFT_TOO_LONG");
+    this.message = "创作稿不能超过 20000 字";
+  }
+}
+
 export class DramaOutputTruncatedError extends ProviderError {
   constructor() {
     super("DRAMA_OUTPUT_TRUNCATED");

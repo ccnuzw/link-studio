@@ -1,5 +1,7 @@
 import { type Static, Type } from "@sinclair/typebox";
 
+export const generationDurationRange = { min: 1, max: 45 } as const;
+
 export const GenerationParameters = Type.Object(
   {
     customParams: Type.Optional(
@@ -11,7 +13,13 @@ export const GenerationParameters = Type.Object(
     ),
     size: Type.Optional(Type.String({ pattern: "^(?:auto|[1-9][0-9]{1,3}x[1-9][0-9]{1,3})$" })),
     duration: Type.Optional(
-      Type.Union([Type.Literal(-1), Type.Integer({ minimum: 1, maximum: 30 })]),
+      Type.Union([
+        Type.Literal(-1),
+        Type.Integer({
+          minimum: generationDurationRange.min,
+          maximum: generationDurationRange.max,
+        }),
+      ]),
     ),
     count: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
     quality: Type.Optional(

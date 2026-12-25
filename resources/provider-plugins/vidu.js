@@ -1,6 +1,6 @@
 /**
  * 生数 Vidu 视频插件（内置，契约 v1）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/vidu/1.0.2，按 Link Studio Provider Plugin 契约 v1 重写。
+
  *
  * 对接 Vidu 企业版开放接口（渠道 base_url 填 https://api.vidu.cn，国际站是 https://api.vidu.com，不带路径）：
  *   - 提交：POST /ent/v2/{text2video | img2video | start-end2video | reference2video}，按参考图张数选路径：

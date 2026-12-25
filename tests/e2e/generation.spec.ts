@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, type Page, test } from "@playwright/test";
-import { openStore } from "../../packages/agent-runtime/upstream/src/store/store";
+import { openStore } from "../../packages/agent-runtime/runtime-core/src/store/store";
 import type { ProjectState } from "../../packages/link-studio-core/src/project";
 import { runMediaProcess } from "../../packages/media-runtime/src/process";
 import { projectCanvas } from "../../src/main/project/canvas";
