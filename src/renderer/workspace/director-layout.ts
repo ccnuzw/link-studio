@@ -86,3 +86,100 @@ export function panelMax(
   if (kind === "timeline") room = area.height - HEADER_HEIGHT - MIN_VIEWPORT.height;
   return Math.max(min, Math.min(max, room));
 }
+
+export const COMPACT_LAYOUT_WIDTH = 768;
+export const COLLAPSED_TIMELINE_HEIGHT = 44;
+
+export type TimelineLayoutMode = "expanded" | "compact" | "overlay";
+
+export interface WorkbenchLayoutInput {
+  area: { width: number; height: number };
+  sizes: PanelSizes;
+  assetsOpen: boolean;
+  sidebarOpen?: boolean;
+  timelineOpen?: boolean;
+}
+
+export interface WorkbenchLayout {
+  preview: { limited: boolean; share: number; maxShare: number };
+  sizes: PanelSizes;
+  canDockAssets: boolean;
+  assetsOpen: boolean;
+  sidebarOpen: boolean;
+  timelineMode: TimelineLayoutMode;
+  timelineHeight: number;
+  viewport: Frame;
+  autoCollapsed: { assets: boolean; sidebar: boolean; timeline: boolean };
+}
+
+export function resolveWorkbenchLayout(input: WorkbenchLayoutInput): WorkbenchLayout {
+  const width = Number.isFinite(input.area.width) ? Math.max(0, input.area.width) : 0;
+  const height = Number.isFinite(input.area.height) ? Math.max(0, input.area.height) : 0;
+  const sizes: PanelSizes = {
+    assets: clampPanel("assets", input.sizes.assets),
+    sidebar: clampPanel("sidebar", input.sizes.sidebar),
+    timeline: clampPanel("timeline", input.sizes.timeline),
+    split: clampPanel("split", input.sizes.split),
+  };
+  const compact = width < COMPACT_LAYOUT_WIDTH;
+  const sidebarRequested = input.sidebarOpen ?? true;
+  const timelineRequested = input.timelineOpen ?? true;
+  const fitsWidth = (assets: number, sidebar: number) =>
+    NAV_WIDTH + assets + sidebar + MIN_VIEWPORT.width <= width;
+
+  const roomForPanels =
+    !compact && height >= HEADER_HEIGHT + MIN_VIEWPORT.height + COLLAPSED_TIMELINE_HEIGHT;
+  const canDockAssets =
+    roomForPanels &&
+    height >= HEADER_HEIGHT + MIN_VIEWPORT.height + sizes.timeline &&
+    fitsWidth(sizes.assets, sidebarRequested ? sizes.sidebar : 0);
+  const assetsOpen = input.assetsOpen && canDockAssets;
+  const sidebarOpen = sidebarRequested && roomForPanels && fitsWidth(0, sizes.sidebar);
+
+  const bodyHeight = Math.max(0, height - HEADER_HEIGHT);
+  let timelineMode: TimelineLayoutMode;
+  if (!timelineRequested) {
+    timelineMode =
+      bodyHeight >= MIN_VIEWPORT.height + COLLAPSED_TIMELINE_HEIGHT ? "compact" : "overlay";
+  } else if (!compact && bodyHeight >= sizes.timeline + MIN_VIEWPORT.height) {
+    timelineMode = "expanded";
+  } else if (bodyHeight >= MIN_VIEWPORT.height + COLLAPSED_TIMELINE_HEIGHT) {
+    timelineMode = "compact";
+  } else {
+    timelineMode = "overlay";
+  }
+  const timelineHeight =
+    timelineMode === "expanded"
+      ? sizes.timeline
+      : timelineMode === "compact"
+        ? COLLAPSED_TIMELINE_HEIGHT
+        : 0;
+  const viewport: Frame = {
+    width: Math.max(
+      0,
+      width - NAV_WIDTH - (assetsOpen ? sizes.assets : 0) - (sidebarOpen ? sizes.sidebar : 0),
+    ),
+    height: Math.max(0, bodyHeight - timelineHeight),
+  };
+
+  const limited = compact || viewport.height < 330;
+  const available = viewport.width > 0 ? 1 - MIN_VIEWPORT.width / viewport.width : 0;
+  const maxShare =
+    limited || available < PANEL_LIMITS.split.min ? 0 : Math.min(available, PANEL_LIMITS.split.max);
+
+  return {
+    preview: { limited, maxShare, share: Math.min(sizes.split, maxShare) },
+    sizes,
+    canDockAssets,
+    assetsOpen,
+    sidebarOpen,
+    timelineMode,
+    timelineHeight,
+    viewport,
+    autoCollapsed: {
+      assets: input.assetsOpen && !assetsOpen,
+      sidebar: sidebarRequested && !sidebarOpen,
+      timeline: timelineRequested && timelineMode !== "expanded",
+    },
+  };
+}

@@ -7,11 +7,11 @@ import {
   clampPanel,
   DEFAULT_PANELS,
   fitFrame,
-  fitPanels,
   floatingFrame,
   type PanelKind,
   type PanelSizes,
   panelMax,
+  resolveWorkbenchLayout,
 } from "./director-layout";
 import { readFlag, readNumber, writeFlag, writeNumber } from "./director-prefs";
 import { createDirectorRenderer } from "./director-renderer";
@@ -65,12 +65,19 @@ export function useDirectorPanels() {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  const compact = area.width < 768;
-  const sizes = fitPanels(preferences, area, assets && !compact);
+  const layout = resolveWorkbenchLayout({
+    sizes: preferences,
+    area,
+    assetsOpen: assets,
+    sidebarOpen: sidebar,
+  });
+  const { sizes } = layout;
   function update(kind: PanelKind, value: number) {
+    const maximum =
+      kind === "split" ? layout.preview.maxShare : panelMax(kind, sizes, area, layout.assetsOpen);
     latest.current = {
       ...latest.current,
-      [kind]: clampPanel(kind, Math.min(panelMax(kind, sizes, area, assets), value)),
+      [kind]: clampPanel(kind, Math.min(maximum, value)),
     };
     setPreferences(latest.current);
   }
@@ -85,10 +92,13 @@ export function useDirectorPanels() {
   return {
     assets,
     sidebar,
-    compact,
-    dockAssets: assets && !compact,
-    dockSidebar: sidebar && !compact,
-    split,
+    compact: area.width < 768,
+    dockAssets: layout.assetsOpen,
+    dockSidebar: layout.sidebarOpen,
+    split: split && layout.preview.share > 0,
+    preview: layout.preview,
+    timelineMode: layout.timelineMode,
+    timelineHeight: layout.timelineHeight,
     sizes,
     update,
     save,

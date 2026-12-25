@@ -384,20 +384,21 @@ export function DirectorDialog({
   function divider(kind: PanelKind, label: string, style: React.CSSProperties) {
     const vertical = kind !== "timeline",
       sign = kind === "assets" ? 1 : -1,
-      unit = () => (kind === "split" ? main.current?.clientWidth || 1 : 1);
+      unit = () => (kind === "split" ? main.current?.clientWidth || 1 : 1),
+      value = kind === "split" ? panels.preview.share : sizes[kind];
     return (
       <ResizeHandle
-        value={sizes[kind]}
+        value={value}
         limits={PANEL_LIMITS[kind]}
         orientation={vertical ? "vertical" : "horizontal"}
         label={label}
         style={style}
-        onStart={() => sizes[kind] * unit()}
+        onStart={() => value * unit()}
         onMove={(start, delta) => panels.update(kind, (start + sign * delta) / unit())}
         onEnd={panels.save}
         onReset={() => panels.reset(kind)}
         onNudge={(direction) =>
-          panels.update(kind, sizes[kind] + (direction * NUDGE_STEP * sign) / unit())
+          panels.update(kind, value + (direction * NUDGE_STEP * sign) / unit())
         }
       />
     );
@@ -539,9 +540,9 @@ export function DirectorDialog({
       transition={{ duration: 0.24, ease: [0.2, 0, 0, 1] }}
       ref={dialog}
       tabIndex={-1}
-      className={`image-doodle-dialog director-dialog${panels.compact ? " director-dialog-compact" : ""}`}
+      className={`image-doodle-dialog director-dialog${panels.compact ? " director-dialog-compact" : ""}${panels.timelineMode === "compact" ? " director-dialog-timeline-compact" : ""}`}
       style={{
-        gridTemplateRows: `${HEADER_HEIGHT}px minmax(0,1fr) ${panels.compact ? 44 : sizes.timeline}px`,
+        gridTemplateRows: `${HEADER_HEIGHT}px minmax(0,1fr) ${panels.timelineHeight}px`,
       }}
       aria-label={t("directorAssets.dialog.label", locale).replace("{label}", label)}
       onCancel={(event) => {
@@ -664,7 +665,7 @@ export function DirectorDialog({
         <main ref={main} className="director-preview">
           <div
             className="director-view-shell"
-            style={{ right: panels.split ? `${sizes.split * 100}%` : 0 }}
+            style={{ right: panels.split ? `${panels.preview.share * 100}%` : 0 }}
           >
             <DirectorView
               models={models}
@@ -702,7 +703,7 @@ export function DirectorDialog({
             time={move.shot ? frameTime(move.frame) : previewTime}
             pending={pending}
             split={panels.split}
-            share={sizes.split}
+            share={panels.preview.share}
             toggle={panels.toggleSplit}
             select={choose}
             add={() => {
@@ -714,7 +715,7 @@ export function DirectorDialog({
             divider("split", t("directorAssets.resize.cameraViewWidth", locale), {
               top: 0,
               bottom: 0,
-              left: `${(1 - sizes.split) * 100}%`,
+              left: `${(1 - panels.preview.share) * 100}%`,
               width: 8,
               marginLeft: -4,
             })}
@@ -831,7 +832,7 @@ export function DirectorDialog({
           }));
         }}
       />
-      {!panels.compact &&
+      {panels.timelineMode === "expanded" &&
         divider("timeline", t("directorAssets.resize.timelineHeight", locale), {
           left: 0,
           right: 0,
