@@ -1,13 +1,54 @@
-import type { ProjectAsset } from "@link-studio/core";
+import type { CreativeData, ProjectAsset } from "@link-studio/core";
 import { expect, test } from "vitest";
 import { videoDisplayAspect } from "../../packages/media-runtime/src/probe";
 import {
+  canReplaceImageNode,
   pickAsset,
   planAssetNodes,
   replaceImageAsset,
 } from "../../src/renderer/workspace/asset-node-batch";
 import { mediaNodeFrame } from "../../src/renderer/workspace/media-node-model";
 import { requireTestValue } from "../require-test-value";
+
+test("短剧场景和道具替换追加版本，不覆盖提示词与短剧归属", () => {
+  for (const type of ["scene", "prop"] as const) {
+    const before = {
+      kind: "image" as const,
+      label: type,
+      text: "夜雨中的巷口",
+      assetId: "old",
+      activeOutputId: "old",
+      outputs: [{ id: "old", kind: "image" as const, assetId: "old", createdAt: "old" }],
+      drama: { type, name: type, look: "", description: "", aliases: [], episodes: [1] },
+    } satisfies CreativeData;
+    expect(canReplaceImageNode(before)).toBe(true);
+    const after = replaceImageAsset(before, asset("new", "image", { width: 2, height: 1 }), "now");
+    expect(after).toMatchObject({
+      assetId: "new",
+      activeOutputId: "new",
+      text: before.text,
+      drama: before.drama,
+    });
+    expect(after.outputs?.map((item) => item.assetId)).toEqual(["old", "new"]);
+  }
+});
+
+test("activeOutputId 优先于过期 assetId 镜像，替换不会丢当前版本", () => {
+  const before = {
+    kind: "image" as const,
+    label: "场景",
+    text: "",
+    assetId: "old-mirror",
+    activeOutputId: "current",
+    outputs: [
+      { id: "old", kind: "image" as const, assetId: "old-mirror", createdAt: "old" },
+      { id: "current", kind: "image" as const, assetId: "current", createdAt: "current" },
+    ],
+  } satisfies CreativeData;
+  const after = replaceImageAsset(before, asset("newer", "image"), "now");
+  expect(after.outputs?.map((item) => item.assetId)).toEqual(["old-mirror", "current", "newer"]);
+  expect(after.assetId).toBe("newer");
+});
 
 function asset(
   assetId: string,

@@ -455,6 +455,12 @@ describe.skipIf(process.platform !== "darwin")("S1-02 项目资产导入", () =>
     expect(
       containsAssetReference({ inputAssetIds: [imported.asset.assetId] }, imported.asset.assetId),
     ).toBe(true);
+    expect(
+      containsAssetReference(
+        { character: { voice: { assetId: imported.asset.assetId } } },
+        imported.asset.assetId,
+      ),
+    ).toBe(true);
     expect(containsAssetReference({ otherAssetIds: [randomUUID()] }, imported.asset.assetId)).toBe(
       false,
     );

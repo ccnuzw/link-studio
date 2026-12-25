@@ -236,7 +236,9 @@ test("项目文件选本机原图，新建真人并上传，立即显示归属�
       for (let number = 1; number <= 43; number++) {
         const assetId = crypto.randomUUID();
         folderFixture
-          .prepare("INSERT INTO library_items VALUES(?,?,?,?)")
+          .prepare(
+            "INSERT INTO library_items (id, source_project, source_asset, record) VALUES(?,?,?,?)",
+          )
           .run(
             assetId,
             collection,

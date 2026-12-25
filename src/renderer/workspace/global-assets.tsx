@@ -29,6 +29,7 @@ import { VoiceLibrary } from "./home-asset-voices";
 import { LibraryFolderForm } from "./library-folder-form";
 import { DeleteLibraryFolder, LibraryLocationDialog } from "./library-management";
 import { formatMediaDuration } from "./node-video-state";
+import { ShotConfirm } from "./shot-confirm";
 import { ShotImagePreview } from "./shot-image-preview";
 import { usePersonalLibrary } from "./use-personal-library";
 import "./global-assets.css";
@@ -238,6 +239,18 @@ function HistoryResults({
     [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(""),
     [notice, setNotice] = useState("");
+  const [hiding, setHiding] = useState("");
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const hideButton = useRef<HTMLButtonElement>(null);
+  const hidePending = useRef(false);
+  useEffect(
+    () =>
+      window.desktop.projectEvents?.onLibraryChanged?.(() => {
+        setCursor(undefined);
+        setRetry((value) => value + 1);
+      }),
+    [],
+  );
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -284,13 +297,14 @@ function HistoryResults({
     observer.observe(more.current);
     return () => observer.disconnect();
   }, [next, loading, error]);
-  async function collect(id: string, folderId: string | null) {
+  async function collect(id: string, folderId: string | null, name?: string) {
     setSaving(id);
     setNotice("");
     try {
       const result = await window.desktop.projects.collectHistory({
         id,
         ...(folderId && { folderId }),
+        ...(name && { name }),
       });
       if (!result.ok) throw Error(result.error.message ?? "无法加入资产库");
       setItems((current) =>
@@ -302,11 +316,33 @@ function HistoryResults({
       setSaving("");
     }
   }
-  const entries = items.map((item) => ({
-    ...item,
-    media,
-    src: `link-media://global-assets/history/${item.id}`,
-  }));
+  async function hide(id: string) {
+    if (hidePending.current) return;
+    hidePending.current = true;
+    setHiding("");
+    setNotice("");
+    setHidden((current) => new Set(current).add(id));
+    try {
+      const result = await window.desktop.projects.hideHistory({ id });
+      if (!result.ok && result.error.code !== "ASSET_NOT_FOUND") throw new Error();
+      if (preview === id) setPreview("");
+      setNotice(result.ok ? "已从生成历史隐藏" : "该记录已不存在");
+      setCursor(undefined);
+      setRetry((value) => value + 1);
+    } catch {
+      setHidden((current) => new Set([...current].filter((value) => value !== id)));
+      setNotice("无法隐藏记录，请重试");
+    } finally {
+      hidePending.current = false;
+    }
+  }
+  const entries = items
+    .filter((item) => !hidden.has(item.id))
+    .map((item) => ({
+      ...item,
+      media,
+      src: `link-media://global-assets/history/${item.id}`,
+    }));
   return (
     <>
       <div className="global-masonry">
@@ -321,6 +357,7 @@ function HistoryResults({
                 ? [{ label: "加入资产库…", icon: FolderPlus, run: () => setAdding(entry.id) }]
                 : []),
               { label: "在画布中打开", icon: ExternalLink, run: () => resume(entry.canvasId) },
+              { label: "从生成历史隐藏…", icon: Trash2, run: () => setHiding(entry.id) },
             ]}
           />
         ))}
@@ -345,10 +382,23 @@ function HistoryResults({
       {adding && (
         <LibraryLocationDialog
           close={() => setAdding("")}
-          confirm={(folder) => collect(adding, folder)}
+          confirm={(folder, name) => collect(adding, folder, name)}
         />
       )}
-      {!loading && !error && !items.length && (
+      <ShotConfirm
+        open={!!hiding}
+        change={(open) => {
+          if (!open) setHiding("");
+        }}
+        focus={hideButton}
+        title="从生成历史隐藏？"
+        description="不会删除原文件，也不会影响画布和个人资产库中的引用。"
+      >
+        <button ref={hideButton} type="button" onClick={() => void hide(hiding)}>
+          隐藏
+        </button>
+      </ShotConfirm>
+      {!loading && !error && !entries.length && (
         <Empty>
           没有符合条件的生成记录
           {(query || days || canvas) && (
@@ -428,6 +478,7 @@ function MediaLibrary({
   const [edit, setEdit] = useState<NonNullable<(typeof library.folders)[number]> | "new">(),
     [deleting, setDeleting] = useState<(typeof library.folders)[number]>(),
     [move, setMove] = useState<(typeof library.items)[number]>(),
+    [renaming, setRenaming] = useState<{ id: string; name: string }>(),
     [preview, setPreview] = useState("");
   const run = async (task: Promise<{ ok: boolean }>, label: string) => {
     try {
@@ -458,11 +509,11 @@ function MediaLibrary({
   const rows = library.items.filter(
     (row) =>
       (query ? true : (row.folderId ?? "") === folder) &&
-      row.asset.displayName.toLowerCase().includes(query.toLowerCase()),
+      (row.libraryName ?? row.asset.displayName).toLowerCase().includes(query.toLowerCase()),
   );
-  const entries = rows.map(({ asset }) => ({
+  const entries = rows.map(({ asset, libraryName }) => ({
     id: asset.assetId,
-    name: asset.displayName,
+    name: libraryName ?? asset.displayName,
     src: `link-media://global-assets/personal/${asset.assetId}`,
     media: asset.mediaType,
     humanName:
@@ -669,6 +720,13 @@ function MediaLibrary({
           }}
         />
       )}
+      {renaming && (
+        <LibraryFolderForm
+          item={renaming}
+          close={() => setRenaming(undefined)}
+          done={() => void library.reload()}
+        />
+      )}
       {move && (
         <LibraryLocationDialog
           currentFolder={move.folderId ?? null}
@@ -727,6 +785,11 @@ function MediaLibrary({
                     ...(channels.length && entry.media === "image" && !entry.humanName
                       ? [{ label: "加入真人库", icon: UserRound, run: () => setEnroll(entry) }]
                       : []),
+                    {
+                      label: "重命名",
+                      icon: Pencil,
+                      run: () => setRenaming({ id: entry.id, name: entry.name }),
+                    },
                     { label: "移动到…", icon: FolderInput, run: () => setMove(rows[index]) },
                     {
                       label: "移出资产库",

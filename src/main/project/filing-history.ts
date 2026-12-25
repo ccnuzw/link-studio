@@ -73,7 +73,8 @@ export class FilingHistory {
           database.exec(`PRAGMA foreign_keys=ON;
           CREATE TABLE IF NOT EXISTS canvases(id TEXT PRIMARY KEY,project TEXT NOT NULL,device TEXT NOT NULL,inode TEXT NOT NULL,commit_hash TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY,canvas TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,asset TEXT NOT NULL,record TEXT NOT NULL,prompt TEXT NOT NULL,model TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(canvas,asset));
-          CREATE INDEX IF NOT EXISTS images_by_date ON images(created DESC,id DESC)`);
+          CREATE INDEX IF NOT EXISTS images_by_date ON images(created DESC,id DESC);
+          CREATE TABLE IF NOT EXISTS hidden_generated(project TEXT NOT NULL,asset TEXT NOT NULL,PRIMARY KEY(project,asset))`);
         } catch (error) {
           database.close();
           throw error;
@@ -207,7 +208,10 @@ export class FilingHistory {
       ids.length && !filter.conversation
         ? db
             .prepare(
-              `SELECT images.*,project FROM images JOIN canvases ON canvas=canvases.id WHERE canvas IN (${ids.map(() => "?").join(",")}) AND json_extract(record,'$.mediaType')=? AND created>=? AND instr(lower(prompt),lower(?))>0 AND (? IS NULL OR (created,images.id)${oldest ? ">" : "<"}(?,?)) ORDER BY created ${order},images.id ${order} LIMIT 41`,
+              `SELECT images.*,project FROM images JOIN canvases ON canvas=canvases.id
+              WHERE canvas IN (${ids.map(() => "?").join(",")}) AND NOT EXISTS (
+                SELECT 1 FROM hidden_generated h WHERE h.project=canvases.project AND h.asset=images.asset
+              ) AND json_extract(record,'$.mediaType')=? AND created>=? AND instr(lower(prompt),lower(?))>0 AND (? IS NULL OR (created,images.id)${oldest ? ">" : "<"}(?,?)) ORDER BY created ${order},images.id ${order} LIMIT 41`,
             )
             .all(
               ...ids,
@@ -250,13 +254,23 @@ export class FilingHistory {
       model: String(row.model),
     };
   }
-  async lookup(key: string) {
+  async hide(id: string) {
+    const item = await this.lookup(`history:${id}`, true);
+    if (!item) throw new ProjectError("ASSET_NOT_FOUND", "生成记录已失效");
+    (await this.index())
+      .prepare("INSERT OR IGNORE INTO hidden_generated(project,asset) VALUES(?,?)")
+      .run(item.origin.project, item.origin.asset);
+  }
+  async lookup(key: string, includeHidden = false) {
     const db = await this.index();
     const row = db
       .prepare(
-        "SELECT images.*,canvases.project,device,inode,commit_hash FROM images JOIN canvases ON canvas=canvases.id WHERE images.id=?",
+        `SELECT images.*,canvases.project,device,inode,commit_hash FROM images JOIN canvases ON canvas=canvases.id
+        WHERE images.id=? AND (? OR NOT EXISTS (
+          SELECT 1 FROM hidden_generated h WHERE h.project=canvases.project AND h.asset=images.asset
+        ))`,
       )
-      .get(key.slice(8));
+      .get(key.slice(8), Number(includeHidden));
     const canvas = row && (await this.current(row));
     return row && canvas ? { row, canvas, ...this.item(row) } : undefined;
   }

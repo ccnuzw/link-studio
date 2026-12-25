@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const previewRetryDelays = [100, 250, 500] as const;
+const previewRetryDelays = [2000, 4000, 8000, 16000, 25000] as const;
 
 export function LocalVideoPoster({
   assetId,
