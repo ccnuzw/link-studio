@@ -30,10 +30,13 @@ export function dramaJobTargetHash(doc: DramaDocument, request: DramaJobRequest)
     overview: doc.overview_revision ?? doc.revision,
     episodes: doc.episodes
       .filter((episode) => !selected.size || selected.has(episode.episode_no))
-      .map(({ episode_no, revision, segment_version }) => ({
+      .map(({ episode_no, revision, segment_version, timeline }) => ({
         episode_no,
         revision: revision ?? 1,
-        ...(request.step === "compose" && { segment_version: segment_version ?? 0 }),
+        ...(request.step === "compose" && {
+          segment_version: segment_version ?? 0,
+          timeline_revision: timeline?.revision ?? 0,
+        }),
       })),
     ...(request.step === "storyboard" && {
       segments: storyboardClearHash(doc, request.episodes[0] ?? 0),
@@ -103,6 +106,14 @@ export async function submitApprovedDramaJob(
       throw new ProjectError("AGENT_APPROVAL_STALE", "分集已变更，请重新选择并确认");
     if (payload.targetHash && payload.targetHash !== dramaJobTargetHash(doc, payload.args))
       throw new ProjectError("AGENT_APPROVAL_STALE", "任务目标已变更，请重新确认");
+    if (payload.args.step === "compose") {
+      const episode = doc.episodes.find((item) => item.episode_no === payload.args.episodes[0]);
+      if (
+        payload.args.timelineRevision !== undefined &&
+        payload.args.timelineRevision !== (episode?.timeline?.revision ?? 0)
+      )
+        throw new ProjectError("AGENT_APPROVAL_STALE", "时间线已改变，请重新确认合成");
+    }
     const { step } = payload.args;
     const jobs = doc.jobs ?? [];
     const active = jobs.filter((job) => job.status === "queued" || job.status === "running");
@@ -166,7 +177,12 @@ export async function submitApprovedDramaJob(
       frozen_credits: quote.estimate,
       approval_id: approvalId,
       approval_hash: contentHash({ runId, payload }),
-      ...(quote.compose_input && { compose_input: quote.compose_input }),
+      ...(quote.compose_input && {
+        compose_input: {
+          ...quote.compose_input,
+          ...(payload.args.spec && { spec: payload.args.spec }),
+        },
+      }),
       ...(textSteps.has(step) && { known_cast: dramaKnownCast(state, doc) }),
       ...(stages.length && {
         prompt_snapshots: Object.fromEntries(

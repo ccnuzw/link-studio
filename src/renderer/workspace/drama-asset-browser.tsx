@@ -17,6 +17,7 @@ import {
   FolderOpen,
   Frame,
   Gem,
+  History,
   Image,
   LayoutGrid,
   Loader2,
@@ -88,6 +89,7 @@ export type DramaAssetEditor = {
   canCreate: boolean;
   prompt: (id: string, close: () => void, locate: (id: string) => void) => ReactNode;
   character: (id: string) => void;
+  history: (id: string) => void;
   fill: (node: Creative, source: "upload" | "library") => void;
   drop: (
     type: Exclude<AssetType, "text">,
@@ -436,6 +438,13 @@ export function AssetCard({
       ? editor.assets.find((asset) => asset.assetId === data.assetId)
       : undefined;
   const fillable = canReceiveFile(data, status.state);
+  const replaceable =
+    !multi &&
+    status.state === "done" &&
+    (type === "scene" || type === "prop") &&
+    data.kind === "image" &&
+    !!data.assetId &&
+    !data.character;
   return (
     <motion.li
       data-asset-id={node.id}
@@ -514,17 +523,17 @@ export function AssetCard({
             </div>
           </div>
         )}
-        {!multi && fillable && (
+        {!multi && (fillable || replaceable) && (
           <div className="drama-asset-fill-anchor">
             <div className="drama-asset-fill">
               <button type="button" onClick={() => editor.fill(node, "upload")}>
                 <Upload size={14} />
-                {t("dramaInternal.asset.upload", locale)}
+                {replaceable ? "上传替换" : t("dramaInternal.asset.upload", locale)}
               </button>
               <i />
               <button type="button" onClick={() => editor.fill(node, "library")}>
                 <FolderOpen size={14} />
-                {t("dramaInternal.asset.library", locale)}
+                {replaceable ? "素材库替换" : t("dramaInternal.asset.library", locale)}
               </button>
             </div>
           </div>
@@ -574,6 +583,19 @@ export function AssetCard({
             <PencilLine size={14} />
           </button>
         )}
+        {data.outputs &&
+          data.outputs.length > 1 &&
+          !multi &&
+          (type === "scene" || type === "prop") && (
+            <button
+              type="button"
+              aria-label={`查看 ${name} 的历史版本`}
+              title="历史版本"
+              onClick={() => editor.history(node.id)}
+            >
+              <History size={14} />
+            </button>
+          )}
         {data.character && (
           <button
             type="button"

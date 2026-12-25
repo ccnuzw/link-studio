@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
-import { boardPrompt, boardTemplateError } from "../../packages/link-studio-core/src/drama-board";
+import {
+  boardPrompt,
+  boardTemplateError,
+  shotLines,
+} from "../../packages/link-studio-core/src/drama-board";
 
 test("故事板提示词必须含画面，占位符成对且受支持", () => {
   expect(boardTemplateError("{{行数}} × {{列数}}，{{格数}}格 {{比例}}\n{{画面}}")).toBeUndefined();
@@ -28,6 +32,22 @@ test("保留画面、站位和素材引用，过滤对白与音效，超过九�
   expect(built.text).toContain("3×3/9/16:9\n站位：@[林宁](role)在门外。");
   expect(built.text).toContain("9. 第9镜推门。；第10镜推门。");
   expect(built.text).not.toMatch(/台词|吱呀|不绘制/);
+});
+
+test("含句号的对白和带逗号的语气整段移除，保留终点画面", () => {
+  const prompt = [
+    "【时间轴】",
+    "0-4秒：近景。@[甲](a)（压低声，迟疑）：『先等一下。走吧。』终点是她回头。",
+    "4-8秒：中景，螺旋楼梯，@[乙](b)(轻声, 带笑)：『好。』终点是两人并肩。",
+    "8-12秒：全景。旁白（画外、平叙）：『她离开了。风还在吹。』终点是空巷。",
+    "12-15秒：固定。画外音：人群呼喊。旁白：无。灯灭。",
+  ].join("\n");
+  expect(shotLines(prompt)).toEqual([
+    "近景。终点是她回头。",
+    "中景，螺旋楼梯。终点是两人并肩。",
+    "全景。终点是空巷。",
+    "固定。灯灭。",
+  ]);
 });
 
 test("五镜与六镜用三列两行，缺时间轴按四格并保留整段原稿", () => {

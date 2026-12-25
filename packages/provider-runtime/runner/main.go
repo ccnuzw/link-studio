@@ -158,7 +158,10 @@ func decodeDramaAssetOutput(args []json.RawMessage) response {
 		MaxSeconds int      `json:"max_seconds"`
 		MaxAudios  int      `json:"max_audios"`
 		Voiced     []string `json:"voiced"`
+		Images     []string `json:"image_nodes"`
+		Voices     []string `json:"voice_nodes"`
 		Source     string   `json:"source_prompt"`
+		Mode       string   `json:"mode"`
 		UnitFrom   int      `json:"unit_from"`
 		UnitTo     int      `json:"unit_to"`
 	}
@@ -167,6 +170,9 @@ func decodeDramaAssetOutput(args []json.RawMessage) response {
 	}
 	value, err := dramaoutput.DecodeOutput(step, []byte(text))
 	if err != nil {
+		if step == "asset_prompts" && errors.Is(err, dramaoutput.ErrDraftTooLong) {
+			return response{Code: "DRAMA_ASSET_DRAFT_TOO_LONG"}
+		}
 		return response{Code: err.Error()}
 	}
 	switch output := value.(type) {
@@ -174,7 +180,15 @@ func decodeDramaAssetOutput(args []json.RawMessage) response {
 		if scope.MaxSeconds < 1 || scope.Source == "" {
 			return response{Code: "AGENT_ARGUMENT_INVALID"}
 		}
-		if err := dramaoutput.ValidateAdapt(step[len("adapt_"):], scope.Source, output.Prompt, scope.MaxSeconds); err != nil {
+		imageNodes := map[string]bool{}
+		for _, node := range scope.Images {
+			imageNodes[node] = true
+		}
+		voiceNodes := map[string]bool{}
+		for _, node := range scope.Voices {
+			voiceNodes[node] = true
+		}
+		if err := dramaoutput.ValidateAdapt(step[len("adapt_"):], scope.Source, output.Prompt, scope.MaxSeconds, scope.Mode, imageNodes, voiceNodes); err != nil {
 			return response{Code: err.Error()}
 		}
 	case dramaoutput.PlanOutput:

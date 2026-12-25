@@ -65,6 +65,12 @@ const prompt = "@[林川](role)走进@[村口](scene)，@[旁白](audio)，回�
 const plan = (overrides: Partial<typeof options> = {}, jobs: GenerationJob[] = []) =>
   dramaVideoInput(prompt, 40, "4:3", { ...options, ...overrides }, graph, assets, jobs);
 
+test("手动视频时长按宿主 45 秒契约保留，不再截断到 30 秒", () => {
+  expect(
+    plan({ durations: [], durationRange: undefined, manualDuration: true }).input.duration,
+  ).toBe(40);
+});
+
 test("切换模型后只提交开放且仍可选的分辨率", () => {
   const render = (open: boolean, values: string[], selected: string) => {
     const profile = modelGenerationOptions(
@@ -148,6 +154,55 @@ test("角色、场景与旁白分别按图片和音频编号，重复提及复�
   expect(result.input.prompt).toContain("林川（图片2中的人物）走进图片1，音频1，回望图片1");
   expect(result.input.prompt).toContain("补充视角：图片3");
   expect(result.input.prompt).toContain("音色参考音频2");
+});
+
+const h3Prompt = [
+  "subject_definitions:",
+  "<Subject 1> is @[林川](role).",
+  "<Subject 2> is @[村口](scene).",
+  "@[旁白](audio) is the narrator's voice reference.",
+  "summary:",
+  "[reference generation + audio reference] <Subject 1> enters.",
+  "retention_analysis:",
+  "@[旁白](audio): reference - timbre only.",
+  "detailed_description:",
+  "[Shot 1] <Subject 1> (S1) enters <Subject 2>.",
+  "overall_soundscape:",
+  "Rain.",
+  "non_diegetic_music:",
+  "N/A",
+].join("\n");
+
+test("H3 按六段稿中图像和声音的用途编排实际素材编号", () => {
+  const result = dramaVideoInput(h3Prompt, 5, "4:3", options, graph, assets, []);
+  expect(result.errors).toEqual([]);
+  expect(result.input).toMatchObject({
+    op: "omni",
+    referenceAssetIds: ["village", "narrator", "portrait", "voice", "side"],
+  });
+  expect(result.input.prompt).toContain("<Subject 1> is <Picture 2> and <Picture 3>.");
+  expect(result.input.prompt).toContain("<Subject 2> is <Picture 1>.");
+  expect(result.input.prompt).toContain("<Audio 1>: reference - timbre only.");
+  expect(result.input.prompt).toContain(
+    "<Audio 2> is the voice-timbre reference for <Subject 1> (S1).",
+  );
+  expect(result.input.prompt).not.toMatch(/@\[|【人物参考】|【人物音色对应】/u);
+});
+
+test("H3 声音参考不夹带后来补上的形象图，错类型或零素材阻止提交", () => {
+  const voiceOnlyPrompt = h3Prompt.replace(
+    "<Subject 1> is @[林川](role).",
+    "@[林川](role) is a voice reference.",
+  );
+  const ready = assets.filter(
+    (asset) => asset.assetId !== "narrator" && asset.assetId !== "village",
+  );
+  const result = dramaVideoInput(voiceOnlyPrompt, 5, "4:3", options, graph, ready, []);
+  expect(result.input.referenceAssetIds).toEqual(["voice"]);
+  expect(result.errors.join("\n")).toMatch(/村口.*缺少可用图片/u);
+  expect(result.errors.join("\n")).toMatch(/旁白.*缺少可用音频/u);
+  const empty = dramaVideoInput(voiceOnlyPrompt, 5, "4:3", options, graph, [], []);
+  expect(empty.errors.join("\n")).toContain("H3 全参考稿需要至少一个可用参考素材");
 });
 
 test("参考图限额优先保留角色主图，声音超限时阻止提交", () => {

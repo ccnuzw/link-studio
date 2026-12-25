@@ -1,3 +1,4 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: Feature namespaces are intentionally disjoint; component rules are grouped by screen, not global specificity. */
 .drama-studio:has(> .drama-workbar) {
   box-sizing: border-box;
   display: flex;
@@ -221,6 +222,226 @@
 .drama-reading-paper > :last-child {
   margin-bottom: 0;
 }
+.drama-script-modebar {
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 3px;
+  width: max-content;
+  border: 1px solid var(--desk-border);
+  border-radius: 8px;
+  background: var(--desk-bg);
+}
+.drama-script-modebar button {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--desk-muted);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.drama-script-modebar button[aria-pressed="true"] {
+  color: var(--desk-text);
+  background: var(--desk-card);
+  box-shadow: 0 0 0 1px var(--desk-border);
+}
+.drama-script-modebar button:focus-visible,
+.drama-script-element :is(input, select, textarea):focus-visible,
+.drama-scene-fields :is(input, select):focus-visible {
+  outline: 2px solid var(--desk-focus);
+  outline-offset: 2px;
+}
+.drama-structured-script {
+  display: grid;
+  gap: 20px;
+  padding: clamp(16px, 2.5vw, 28px);
+  border: 1px solid var(--rail-line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+.drama-script-mode-group {
+  display: contents;
+}
+.drama-script-mode-group legend {
+  display: none;
+}
+.drama-script-scene {
+  min-width: 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--rail-line);
+}
+.drama-script-scene:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.drama-script-scene > header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rail-line);
+  font-size: 16px;
+}
+.drama-script-scene > header strong {
+  flex: 1 1 180px;
+}
+.drama-script-scene > header button,
+.drama-structured-script > button,
+.drama-script-element > button {
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid var(--rail-line);
+  border-radius: 6px;
+  color: var(--paper-ink);
+  background: var(--paper);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.drama-script-scene button:disabled,
+.drama-structured-script button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.drama-structured-script button:focus-visible,
+.drama-structured-script :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--desk-focus);
+  outline-offset: 2px;
+}
+.drama-scene-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  padding: 12px 0;
+}
+.drama-scene-fields label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--desk-muted);
+}
+.drama-scene-fields :is(input, select),
+.drama-script-element :is(select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid var(--rail-line);
+  border-radius: 6px;
+  color: var(--paper-ink);
+  background: var(--paper);
+  font: inherit;
+}
+.drama-script-elements {
+  display: grid;
+  gap: 8px;
+}
+.drama-script-element {
+  display: grid;
+  grid-template-columns: minmax(54px, 90px) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.drama-script-element-kind {
+  padding-top: 8px;
+  color: var(--desk-muted);
+  font-size: 12px;
+}
+.drama-script-element textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.drama-script-element[data-type="character"] select {
+  max-width: 320px;
+}
+.drama-script-marker {
+  padding: 7px 0;
+}
+.drama-script-warnings {
+  padding: 8px 12px;
+  border-left: 3px solid var(--desk-focus);
+  background: var(--desk-bg);
+}
+.drama-script-warnings p {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.drama-script-empty {
+  padding: 20px;
+  color: var(--desk-muted);
+}
+.drama-script-preface {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--rail-line);
+}
+.drama-script-preface label,
+.drama-script-entity label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--desk-muted);
+  font-size: 12px;
+}
+.drama-script-preface :is(input, textarea),
+.drama-script-entity input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 1px solid var(--rail-line);
+  border-radius: 6px;
+  color: var(--paper-ink);
+  background: var(--paper);
+  font: inherit;
+}
+.drama-script-entities {
+  display: grid;
+  gap: 10px;
+}
+.drama-script-entities h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.drama-script-entity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.drama-script-entity small {
+  padding-bottom: 8px;
+  white-space: nowrap;
+}
+.drama-script-entity-error {
+  color: var(--desk-danger, #b42318);
+}
+@media (max-width: 560px) {
+  .drama-script-entity,
+  .drama-script-preface {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.drama-script-raw-hidden {
+  display: none;
+}
+.drama-episode-paper small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.drama-episode-paper small button {
+  color: var(--desk-focus);
+}
 @media (prefers-reduced-motion: no-preference) {
   .drama-reading-spinner {
     animation: drama-reading-spin 1.2s linear infinite;
@@ -250,51 +471,706 @@
     padding-inline: 4px;
   }
 }
-.drama-project-tabs {
+/* Script editor parity with video-canvas */
+.drama-structured-script {
   display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.drama-script-elementbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  min-height: 56px;
   align-items: center;
-  flex: none;
-  gap: 4px;
-  padding: 4px 12px;
+  justify-content: center;
+  gap: 2px;
   overflow-x: auto;
-  scrollbar-width: thin;
-  color: var(--desk-muted);
-  background: var(--desk-bg);
+  padding: 6px 8px;
   border-bottom: 1px solid var(--desk-border);
+  background: color-mix(in srgb, var(--desk-bg) 88%, transparent);
+  backdrop-filter: blur(18px);
+  scrollbar-width: none;
 }
-.drama-project-tabs > div {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  border-radius: 6px;
+.drama-script-elementbar::-webkit-scrollbar {
+  display: none;
 }
-.drama-project-tabs > div[data-current="true"] {
-  background: var(--desk-card);
+.drama-script-elementbar button {
+  min-width: 52px;
+  min-height: 40px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--desk-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.drama-script-elementbar button:hover,
+.drama-script-elementbar button[aria-pressed="true"] {
+  background: var(--desk-hover);
   color: var(--desk-text);
 }
-.drama-project-tabs button {
+.drama-script-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 188px;
+  gap: 22px;
+  align-items: start;
+  min-height: 0;
+}
+.drama-script-paper {
+  position: relative;
+  min-width: 0;
+  min-height: 62vh;
+  padding: 38px clamp(28px, 6vw, 82px) 88px;
+  border: 1px solid var(--desk-border);
+  border-radius: 0 0 20px 20px;
+  background: var(--paper);
+  color: var(--paper-ink);
+  box-shadow: 0 28px 58px -34px rgb(0 0 0 / 42%);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 16px;
+  line-height: 2.05;
+}
+.drama-script-paper::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 36px;
+  width: 1px;
+  pointer-events: none;
+  background: repeating-linear-gradient(var(--desk-border) 0 3px, transparent 3px 9px);
+}
+.drama-script-heading {
+  margin: 0 0 12px;
+  text-align: center;
+  font-size: 20px;
+}
+.drama-script-preface-text {
+  margin: 0 0 28px;
+  color: var(--desk-muted);
+  white-space: pre-wrap;
+}
+.drama-script-scene {
+  margin: 0 0 42px;
+  padding: 0;
+  border: 0;
+  scroll-margin-top: 72px;
+}
+.drama-scene-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 2px;
+  border: 0;
+  padding: 0;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.drama-scene-number {
+  min-width: 42px;
+  color: var(--rail-primary);
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+.drama-scene-heading :is(select, input) {
+  width: auto;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px dashed transparent;
+  border-radius: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.7;
+}
+.drama-scene-heading :is(select, input):hover,
+.drama-scene-heading :is(select, input):focus {
+  border-bottom-color: color-mix(in srgb, currentColor 35%, transparent);
+  outline: 0;
+}
+.drama-scene-title {
+  margin-left: auto;
+  max-width: 180px;
+  color: var(--desk-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  text-align: right;
+}
+.drama-scene-delete {
+  border: 0;
+  background: transparent;
+  color: var(--desk-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.drama-scene-cast {
+  margin: -2px 0 8px 42px;
+  color: var(--desk-muted);
+  font-family: "Geist Variable", sans-serif;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.drama-script-elements {
+  display: grid;
+  gap: 0;
+}
+.drama-script-element {
+  position: relative;
+  display: block;
+  min-height: 32px;
+  padding-left: 14px;
+}
+.drama-script-caret {
+  position: absolute;
+  inset: 5px auto 5px 0;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+}
+.drama-script-element[data-active="true"] .drama-script-caret {
+  background: var(--rail-primary);
+}
+.drama-script-element textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  resize: none;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 2.05;
+}
+.drama-script-element textarea:focus {
+  outline: 0;
+}
+.drama-script-element[data-type="action"] textarea::before {
+  content: "△";
+}
+.drama-script-element[data-type="dialogue"] {
+  width: min(72%, 470px);
+  margin-left: 15%;
+}
+.drama-script-element[data-type="parenthetical"] {
+  width: min(62%, 400px);
+  margin-left: 20%;
+  color: var(--desk-muted);
+}
+.drama-script-element[data-type="transition"] {
+  text-align: right;
+}
+.drama-script-element[data-type="subtitle"] {
+  text-align: center;
+  font-weight: 700;
+}
+.drama-script-element[data-type="note"] {
+  color: var(--desk-muted);
+  font-style: italic;
+}
+.drama-script-character-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 3px 7px;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.drama-script-character-row select {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+}
+.drama-extension {
   border: 0;
   border-radius: 6px;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
+  padding: 2px 5px;
+  background: var(--desk-inset);
+  color: var(--desk-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 10px;
+  cursor: pointer;
 }
-.drama-project-tabs button:hover {
+.drama-script-marker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  color: var(--desk-muted);
+  font-family: "Geist Variable", sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.24em;
+}
+.drama-script-marker::before,
+.drama-script-marker::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--desk-border);
+}
+.drama-script-line-delete {
+  position: absolute;
+  top: 3px;
+  right: -28px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--desk-muted);
+  opacity: 0;
+  cursor: pointer;
+}
+.drama-script-element:hover .drama-script-line-delete,
+.drama-script-line-delete:focus-visible {
+  opacity: 1;
+}
+.drama-script-scene-rail {
+  position: sticky;
+  top: 66px;
+  max-height: calc(100vh - 160px);
+  overflow: auto;
+  padding-top: 8px;
+}
+.drama-script-scene-rail h3 {
+  margin: 0 0 8px;
+  color: var(--desk-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+.drama-script-scene-rail ol {
+  display: grid;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.drama-script-scene-rail li {
+  border-radius: 10px;
+}
+.drama-script-scene-rail li[data-active="true"] {
   background: var(--desk-hover);
 }
-.drama-project-tabs button span {
-  max-width: 16ch;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.drama-project-tabs small {
+.drama-script-scene-rail li button {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  border: 0;
+  border-radius: inherit;
+  padding: 4px 7px;
+  background: transparent;
   color: var(--desk-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.drama-script-scene-rail li button span {
+  font-family: ui-monospace, monospace;
+  font-size: 10.5px;
+}
+.drama-script-scene-rail li button strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+.drama-script-add-scene {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px dashed var(--desk-border);
+  border-radius: 9px;
+  padding: 7px;
+  background: transparent;
+  color: var(--desk-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.drama-script-entities {
+  margin-top: 14px;
+  border-top: 1px solid var(--desk-border);
+  padding: 12px 0 0;
+}
+.drama-script-entities summary {
+  cursor: pointer;
+  color: var(--desk-muted);
+  font-size: 12px;
+}
+@media (max-width: 980px) {
+  .drama-script-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .drama-script-scene-rail {
+    display: none;
+  }
+}
+
+/* The structured editor owns the scene rail. Keep the outer metadata rail for synopsis and source details. */
+.drama-studio .dp-script {
+  max-width: 1320px;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 230px);
+}
+.drama-studio .dp-script:has(.drama-script-scene-rail) .dp-script-scenes {
+  display: none;
+}
+.drama-studio .dp-script .drama-episode-paper:has(.drama-structured-script) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.drama-studio .dp-script .drama-episode-paper:has(.drama-structured-script)::before {
+  display: none;
+}
+@media (max-width: 1279px) {
+  .drama-studio .dp-script {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .drama-studio .dp-script aside {
+    display: none;
+  }
+}
+
+/* Fixed manuscript and shared right rail, matching the reference script editor. */
+.drama-script-frame:has(.dp-script) .drama-script-area {
+  display: flex;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+.drama-studio .dp-script {
+  width: min(100%, 980px);
+  height: 100%;
+  min-height: 0;
+  max-width: none;
+  grid-template-columns: minmax(0, 720px) minmax(155px, 208px);
+  justify-content: center;
+  gap: 28px;
+  padding: 12px 8px;
+  margin-inline: 0;
+}
+.drama-studio .dp-script > div:first-child {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.drama-studio .dp-script .drama-episode-paper:has(.drama-structured-script) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.drama-studio .dp-script .drama-episode-paper:has(.drama-structured-script) > small {
+  flex: none;
+  width: 100%;
+  margin-top: 8px;
+}
+.drama-studio .dp-script .drama-episode-paper:has(.drama-structured-script)::before {
+  display: none;
+}
+.drama-studio .dp-script .drama-structured-script {
+  flex: 1;
+  min-height: 0;
+}
+.drama-studio .dp-script .drama-script-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.drama-studio .dp-script .drama-script-paper {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.drama-studio .dp-script .drama-script-elementbar {
+  flex: none;
+  justify-content: flex-start;
+  width: 100%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--desk-bg) 92%, transparent);
+  box-shadow: 0 1px 0 var(--desk-border);
+}
+.drama-studio .dp-script .drama-script-elementbar .drama-script-mode-action {
+  margin-left: auto;
+  min-width: auto;
+  border-left: 1px solid var(--desk-border);
+  border-radius: 0;
+  padding-inline: 12px;
+  font-size: 12px;
+  white-space: nowrap;
+  writing-mode: horizontal-tb;
+}
+.drama-studio .dp-script aside {
+  min-height: 0;
+  max-height: calc(100% - 52px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.drama-studio .dp-script .drama-script-scene-rail {
+  position: static;
+  max-height: none;
+  overflow: visible;
+  padding-top: 0;
+}
+@media (max-width: 1279px) {
+  .drama-studio .dp-script {
+    width: 100%;
+    grid-template-columns: minmax(0, 720px);
+  }
+  .drama-studio .dp-script > aside {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .drama-studio .dp-script {
+    padding-inline: 0;
+  }
+  .drama-studio .dp-script .drama-script-paper {
+    padding-inline: 24px;
+  }
+}
+
+/* Fine-grained parity with video-canvas' screenplay editor. */
+.drama-script-elementbar button {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 48px;
+  min-width: 48px;
+  padding-inline: 2px;
+  line-height: 1;
+  white-space: nowrap;
+  word-break: keep-all;
+}
+.drama-studio .dp-script .drama-script-paper {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 40px clamp(20px, 7vw, 88px) 96px;
+  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 60%);
+  text-align: left;
+}
+.drama-studio .dp-script .drama-script-paper::before {
+  display: none;
+}
+.drama-scene-heading {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 14px;
+  text-align: left;
+}
+.drama-scene-number {
+  min-width: 32px;
+}
+.drama-scene-heading :is(select, input) {
+  appearance: none;
+}
+.drama-scene-title {
+  max-width: 200px;
+}
+.drama-scene-cast {
+  margin: -8px 0 8px 32px;
+}
+.drama-script-element {
+  padding-left: 0;
+  border-radius: 6px;
+}
+.drama-script-caret {
+  left: -20px;
+}
+.drama-script-element[data-type="action"],
+.drama-script-element[data-type="shot"] {
+  padding-left: 22px;
+}
+.drama-script-element[data-type="action"]::before {
+  content: "△";
+  position: absolute;
+  top: 0.9em;
+  left: 0;
+  color: var(--desk-muted);
+  font-family: "Geist Variable", sans-serif;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.6;
+}
+.drama-script-element[data-type="shot"]::before {
+  content: "空镜　";
+  position: absolute;
+  top: 0.45em;
+  left: 0;
+  color: var(--desk-muted);
+  font-family: "Geist Variable", sans-serif;
+  font-size: 13px;
+}
+.drama-script-element[data-type="dialogue"] {
+  width: auto;
+  margin-left: 0;
+  padding-left: 44px;
+}
+.drama-script-element[data-type="dialogue"]::before {
+  content: "";
+  position: absolute;
+  top: 0.7em;
+  left: 22px;
+  width: 10px;
+  height: 9px;
+  border-left: 1px solid var(--desk-border);
+  border-bottom: 1px solid var(--desk-border);
+  border-radius: 0 0 0 3px;
+}
+.drama-script-element[data-type="parenthetical"] {
+  width: auto;
+  margin-left: 0;
+  padding-left: 44px;
+  color: var(--desk-muted);
+  font-size: 14.5px;
+}
+.drama-script-element[data-type="transition"] {
+  margin-top: 12px;
+  color: var(--desk-muted);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-align: right;
+}
+.drama-script-element[data-type="subtitle"] {
+  margin-block: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-align: center;
+}
+.drama-script-element[data-type="note"] {
+  margin-block: 6px;
+  border-left: 2px solid color-mix(in srgb, var(--desk-focus) 30%, transparent);
+  border-radius: 0;
+  padding-left: 14px;
+  color: var(--desk-focus);
+  font-family: "Geist Variable", sans-serif;
+  font-size: 13px;
+}
+.drama-script-heading,
+.drama-script-preface-text,
+.drama-script-elements,
+.drama-script-element textarea {
+  text-align: left;
+}
+.drama-script-character-row {
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 34px;
+  margin-top: 20px;
+}
+.drama-script-character-row select {
+  width: auto;
+  max-width: min(320px, 70%);
+  border-radius: 6px;
+  padding: 0 6px;
+  text-align: left;
+}
+.drama-script-character-row select:hover,
+.drama-script-character-row select:focus {
+  background: var(--desk-hover);
+}
+.drama-script-character-colon {
+  margin-left: -4px;
+  font-weight: 700;
+}
+.drama-script-scene-rail li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 4px;
+}
+.drama-script-scene-rail li button {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  width: auto;
+  padding: 4px 6px;
+}
+.drama-script-scene-grip {
+  flex: none;
+  color: var(--desk-muted);
+  cursor: grab;
+}
+.drama-script-scene-cast {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+  padding-right: 2px;
+}
+.drama-script-scene-cast i {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  place-items: center;
+  border: 2px solid var(--desk-bg);
+  border-radius: 50%;
+  background: var(--desk-inset);
+  color: var(--desk-muted);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+}
+.drama-script-entities {
+  display: none;
+}
+.drama-studio .dp-script .drama-script-elementbar .drama-script-mode-action {
+  margin-left: auto;
+  width: auto;
+  min-width: auto;
+  border-left: 1px solid var(--desk-border);
+  border-radius: 0;
+  padding-inline: 12px;
+  font-size: 12px;
+  white-space: nowrap;
+  writing-mode: horizontal-tb;
+}
+@media (max-width: 639px) {
+  .drama-studio .dp-script .drama-script-paper {
+    padding-inline: 20px;
+  }
+  .drama-script-elementbar {
+    justify-content: flex-start;
+  }
+  .drama-script-caret {
+    left: -12px;
+  }
+}
+@media (max-width: 1100px) {
+  .drama-script-elementbar {
+    justify-content: flex-start;
+  }
 }

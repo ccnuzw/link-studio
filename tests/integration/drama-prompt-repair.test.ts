@@ -2,7 +2,10 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test } from "vitest";
-import { DramaOutputTruncatedError } from "../../packages/provider-runtime/src/runner";
+import {
+  DramaAssetDraftTooLongError,
+  DramaOutputTruncatedError,
+} from "../../packages/provider-runtime/src/runner";
 import { applyCanvas, projectCanvas } from "../../src/main/project/canvas";
 import { createDrama, dramaDocument } from "../../src/main/project/drama";
 import { estimateDramaJob } from "../../src/main/project/drama-estimate";
@@ -145,96 +148,106 @@ test("已锁定集仅补缺失提示词，中断重开保留人工修改与节�
   }
 });
 
-test("截断只缩小受影响范围，单卡补词失败不阻断其他集；重开不重做已拆集和已暂缓卡", async () => {
-  const root = await mkdtemp(join(tmpdir(), "drama-split-"));
-  let store = await ProjectStore.create(root, "分批恢复");
-  const controller = new AbortController();
-  const episodeCalls: number[][] = [];
-  const promptCalls: string[][] = [];
-  let missing: string | undefined;
-  const registry = {
-    dramaJobQuote: async () => ({
-      model: { id: "764da0df-7117-448b-8dd8-f25ba29e09e6", revision: 1 },
-      estimate: 2,
-    }),
-    agentBinding: () => ({ profile: {} }),
-    redact: (reason: string) => reason,
-    async dramaAssetStage(
-      _model: unknown,
-      stage: string,
-      _input: unknown,
-      scope: { episodes: number[]; nodes: string[] },
-    ) {
-      if (stage === "breakdown") {
-        episodeCalls.push(scope.episodes);
-        if (scope.episodes[0] === 3 && !controller.signal.aborted) {
-          controller.abort();
-          throw controller.signal.reason;
+test.each([DramaOutputTruncatedError, DramaAssetDraftTooLongError])(
+  "截断或超长只对半缩小受影响范围，重开不重做已拆集和已暂缓卡 (%p)",
+  async (AssetDraftError) => {
+    const root = await mkdtemp(join(tmpdir(), "drama-split-"));
+    let store = await ProjectStore.create(root, "分批恢复");
+    const controller = new AbortController();
+    const episodeCalls: number[][] = [];
+    const promptCalls: string[][] = [];
+    let missing: string | undefined;
+    const registry = {
+      dramaJobQuote: async () => ({
+        model: { id: "764da0df-7117-448b-8dd8-f25ba29e09e6", revision: 1 },
+        estimate: 2,
+      }),
+      agentBinding: () => ({ profile: {} }),
+      redact: (reason: string) => reason,
+      async dramaAssetStage(
+        _model: unknown,
+        stage: string,
+        _input: unknown,
+        scope: { episodes: number[]; nodes: string[] },
+      ) {
+        if (stage === "breakdown") {
+          episodeCalls.push(scope.episodes);
+          if (scope.episodes[0] === 4 && !controller.signal.aborted) {
+            controller.abort();
+            throw controller.signal.reason;
+          }
+          return "草稿";
         }
-        return "草稿";
-      }
-      if (stage === "breakdown_format") {
-        if (scope.episodes.length > 2) throw new DramaOutputTruncatedError();
-        return {
-          assets: scope.episodes.map((no) => ({
-            name: `门铃${no}`,
-            type: "prop",
-            look: "",
-            aliases: [],
-            description: "门铃",
-            episodes: [no],
-            voice_prompt: "",
-          })),
-        };
-      }
-      if (stage === "asset_prompts") {
-        missing ??= scope.nodes[0];
-        promptCalls.push(scope.nodes);
-        if (scope.nodes.includes(requireTestValue(missing))) throw new DramaOutputTruncatedError();
-        return "草稿";
-      }
-      return { prompts: scope.nodes.map((node_id) => ({ node_id, prompt: "铜铃" })) };
-    },
-  } as unknown as SettingsRegistry;
-  const episodes = [1, 2, 3, 4];
-  try {
-    await createDrama(store, {
-      title: "门铃",
-      script: episodes.map((no) => `第${no}集 门铃\n门响了。`).join("\n"),
-    });
-    const job = await submitApprovedDramaJob(store, registry, "fixture", "split", {
-      args: { step: "breakdown", episodes },
-      estimate: 2,
-    });
-    await runDramaAssetJob(store, registry, job.id, controller.signal);
-    const checkpoint = requireTestValue(
-      requireTestValue(requireTestValue(dramaDocument(store.snapshot)).jobs)[0],
-    );
-    expect(checkpoint).toMatchObject({
-      status: "running",
-      done_episodes: [1, 2],
-      deferred_nodes: [missing],
-    });
-    const directory = store.directory;
-    await store.close();
-    store = await ProjectStore.open(directory);
-    await runDramaAssetJob(store, registry, job.id, new AbortController().signal);
-    expect(episodeCalls).toEqual([episodes, [1, 2], [3, 4], [3, 4]]);
-    expect(promptCalls.map((group) => group.length)).toEqual([2, 1, 1, 2]);
-    const result = requireTestValue(dramaDocument(store.snapshot));
-    expect(result.jobs).toMatchObject([
-      { status: "succeeded", done_episodes: episodes, deferred_nodes: [missing], progress: 100 },
-    ]);
-    expect(requireTestValue(requireTestValue(result.jobs)[0]).prompted_nodes).toHaveLength(3);
-    expect(result.episodes.every((ep) => ep.locked)).toBe(true);
-    expect(
-      await estimateDramaJob(result, { step: "asset_prompts", episodes }, registry, store.snapshot),
-    ).toMatchObject({ nodes: [missing], estimate: 2 });
-  } finally {
-    await store.close();
-    await rm(root, { recursive: true, force: true });
-  }
-});
+        if (stage === "breakdown_format") {
+          if (scope.episodes.length > 3) throw new DramaOutputTruncatedError();
+          return {
+            assets: scope.episodes.map((no) => ({
+              name: `门铃${no}`,
+              type: "prop",
+              look: "",
+              aliases: [],
+              description: "门铃",
+              episodes: [no],
+              voice_prompt: "",
+            })),
+          };
+        }
+        if (stage === "asset_prompts") {
+          missing ??= scope.nodes[0];
+          promptCalls.push(scope.nodes);
+          if (scope.nodes.includes(requireTestValue(missing))) throw new AssetDraftError();
+          return "草稿";
+        }
+        return { prompts: scope.nodes.map((node_id) => ({ node_id, prompt: "铜铃" })) };
+      },
+    } as unknown as SettingsRegistry;
+    const episodes = [1, 2, 3, 4, 5, 6];
+    try {
+      await createDrama(store, {
+        title: "门铃",
+        script: episodes.map((no) => `第${no}集 门铃\n门响了。`).join("\n"),
+      });
+      const job = await submitApprovedDramaJob(store, registry, "fixture", "split", {
+        args: { step: "breakdown", episodes },
+        estimate: 2,
+      });
+      await runDramaAssetJob(store, registry, job.id, controller.signal);
+      const checkpoint = requireTestValue(
+        requireTestValue(requireTestValue(dramaDocument(store.snapshot)).jobs)[0],
+      );
+      expect(checkpoint).toMatchObject({
+        status: "running",
+        done_episodes: [1, 2, 3],
+        deferred_nodes: [missing],
+      });
+      const directory = store.directory;
+      await store.close();
+      store = await ProjectStore.open(directory);
+      await runDramaAssetJob(store, registry, job.id, new AbortController().signal);
+      expect(episodeCalls).toEqual([episodes, [1, 2, 3], [4, 5, 6], [4, 5, 6]]);
+      const firstGroup = requireTestValue(promptCalls[0]);
+      expect(promptCalls.slice(1, 3)).toEqual([firstGroup.slice(0, 1), firstGroup.slice(1)]);
+      expect(promptCalls.map((group) => group.length)).toEqual([3, 1, 2, 3]);
+      const result = requireTestValue(dramaDocument(store.snapshot));
+      expect(result.jobs).toMatchObject([
+        { status: "succeeded", done_episodes: episodes, deferred_nodes: [missing], progress: 100 },
+      ]);
+      expect(requireTestValue(requireTestValue(result.jobs)[0]).prompted_nodes).toHaveLength(5);
+      expect(result.episodes.every((ep) => ep.locked)).toBe(true);
+      expect(
+        await estimateDramaJob(
+          result,
+          { step: "asset_prompts", episodes },
+          registry,
+          store.snapshot,
+        ),
+      ).toMatchObject({ nodes: [missing], estimate: 2 });
+    } finally {
+      await store.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test.each([
   [false, [[1, 2]]],

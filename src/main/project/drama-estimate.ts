@@ -24,6 +24,7 @@ import {
   runeCount,
 } from "./drama-source.ts";
 import { readDramaText } from "./drama-source-blob.ts";
+import { reconcileDramaTimeline } from "./drama-timeline.ts";
 import { ProjectError } from "./errors.ts";
 
 async function quoteNovelBatches(
@@ -270,29 +271,62 @@ export async function estimateDramaJob(
   }
   if (step === "compose") {
     const episode = requirePresent(scope[0], "scope[0]");
-    const segments = (doc.segments ?? [])
-      .filter((segment) => segment.episode_no === episode.episode_no)
-      .sort((left, right) => left.seq - right.seq);
-    const asset_ids: string[] = [];
-    const skipped_seqs: number[] = [];
-    for (const segment of segments) {
-      if (!segment.chosen_task_id) {
-        skipped_seqs.push(segment.seq);
-        continue;
+    if (!episode.timeline) {
+      const asset_ids: string[] = [];
+      const skipped_seqs: number[] = [];
+      const segments = (doc.segments ?? [])
+        .filter((segment) => segment.episode_no === episode.episode_no)
+        .sort((a, b) => a.seq - b.seq);
+      for (const segment of segments) {
+        if (!segment.chosen_task_id) {
+          skipped_seqs.push(segment.seq);
+          continue;
+        }
+        const take =
+          state &&
+          segmentTakes(state, segment).find((entry) => entry.task_id === segment.chosen_task_id);
+        if (take?.status !== "succeeded" || !take.asset)
+          throw new ProjectError("ASSET_READ_FAILED", "采用视频不可用，请重新采用片段");
+        asset_ids.push(take.asset.id);
       }
-      const take =
-        state &&
-        segmentTakes(state, segment).find((entry) => entry.task_id === segment.chosen_task_id);
-      if (take?.status !== "succeeded" || !take.asset)
-        throw new ProjectError("ASSET_READ_FAILED", "采用视频不可用，请重新采用片段");
-      asset_ids.push(take.asset.id);
+      if (!asset_ids.length)
+        throw new ProjectError("DRAMA_NOTHING_TO_COMPOSE", "这一集还没有可合成的片段");
+      return {
+        estimate: 0,
+        episodes: [episode.episode_no],
+        compose_input: { segment_version: episode.segment_version ?? 0, asset_ids, skipped_seqs },
+      };
     }
-    if (!asset_ids.length)
+    const timeline = state
+      ? reconcileDramaTimeline(state, episode.episode_no, episode.timeline)
+      : episode.timeline;
+    const tracks = timeline?.tracks ?? [];
+    const main = tracks.find((track) => track.kind === "main");
+    const asset_ids =
+      main?.clips.flatMap((clip) => (clip.ref?.startsWith("asset:") ? [clip.ref.slice(6)] : [])) ??
+      [];
+    const skipped_seqs = (doc.segments ?? [])
+      .filter(
+        (segment) =>
+          segment.episode_no === episode.episode_no &&
+          !main?.clips.some(
+            (clip) => clip.host?.kind === "segment" && clip.host.segmentId === segment.id,
+          ),
+      )
+      .map((segment) => segment.seq);
+    if (!main?.clips.some((clip) => clip.type === "video" || clip.type === "image"))
       throw new ProjectError("DRAMA_NOTHING_TO_COMPOSE", "这一集还没有可合成的片段");
     return {
       estimate: 0,
       episodes: [episode.episode_no],
-      compose_input: { segment_version: episode.segment_version ?? 0, asset_ids, skipped_seqs },
+      compose_input: {
+        segment_version: episode.segment_version ?? 0,
+        asset_ids,
+        skipped_seqs,
+        timeline_revision: timeline?.revision ?? 0,
+        timeline,
+        ...(input.spec && { spec: input.spec }),
+      },
     };
   }
   const limits =

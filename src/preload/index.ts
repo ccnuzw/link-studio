@@ -82,7 +82,10 @@ const projectChannels: Record<ProjectMethod, string> = {
   listAssets: "link-studio:assets:list",
   listLibrary: "link-studio:library:list",
   globalHistory: "link-studio:library:globalHistory",
+  dramaCanvasImportPreview: "link-studio:drama:canvasImportPreview",
+  dramaCanvasImport: "link-studio:drama:canvasImport",
   collectHistory: "link-studio:library:collectHistory",
+  hideHistory: "link-studio:library:hideHistory",
   globalLibrary: "link-studio:library:globalList",
   importGlobalAsset: "link-studio:library:importGlobalAsset",
   dropGlobalAsset: "link-studio:library:dropGlobalAsset",
@@ -96,6 +99,7 @@ const projectChannels: Record<ProjectMethod, string> = {
   deleteLibraryFolder: "link-studio:library:deleteFolder",
   moveLibraryItem: "link-studio:library:moveItem",
   removeLibraryItem: "link-studio:library:removeItem",
+  renameLibraryItem: "link-studio:library:renameItem",
   removeAsset: "link-studio:assets:remove",
 };
 
@@ -304,7 +308,10 @@ const desktop: DesktopAPI = {
     importGlobalAsset: (input) => invokeProject("importGlobalAsset", input),
     cancelGlobalImport: (input) => invokeProject("cancelGlobalImport", input),
     globalHistory: (input) => invokeProject("globalHistory", input),
+    dramaCanvasImportPreview: (input) => invokeProject("dramaCanvasImportPreview", input),
+    dramaCanvasImport: (input) => invokeProject("dramaCanvasImport", input),
     collectHistory: (input) => invokeProject("collectHistory", input),
+    hideHistory: (input) => invokeProject("hideHistory", input),
     registerLibrary: (input) => invokeProject("registerLibrary", input),
     attachOfficialVoice: (input) => invokeProject("attachOfficialVoice", input),
     attachLibrary: (input) => invokeProject("attachLibrary", input),
@@ -314,6 +321,7 @@ const desktop: DesktopAPI = {
     deleteLibraryFolder: (input) => invokeProject("deleteLibraryFolder", input),
     moveLibraryItem: (input) => invokeProject("moveLibraryItem", input),
     removeLibraryItem: (input) => invokeProject("removeLibraryItem", input),
+    renameLibraryItem: (input) => invokeProject("renameLibraryItem", input),
     removeAsset: (input) => invokeProject("removeAsset", input),
   },
   projectEvents: {

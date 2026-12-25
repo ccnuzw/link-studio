@@ -13,6 +13,7 @@ import (
 
 // ErrOutputInvalid 表示模型输出不符合步骤的 JSON 结构或语义约束。
 var ErrOutputInvalid = errors.New("模型输出无法解析")
+var ErrDraftTooLong = errors.New("创作稿不能超过 20000 字")
 
 // Asset 是一次拆解识别出的角色造型、场景或道具；Episodes 空数组表示全集。
 type Asset struct {
@@ -385,7 +386,7 @@ func decodeDraft(data []byte) (string, error) {
 		return "", invalidOutput("创作稿不能为空")
 	}
 	if utf8.RuneCountInString(text) > draftMaxChars {
-		return "", invalidOutput("创作稿不能超过 20000 字")
+		return "", fmt.Errorf("%w：%w", ErrOutputInvalid, ErrDraftTooLong)
 	}
 	return text, nil
 }

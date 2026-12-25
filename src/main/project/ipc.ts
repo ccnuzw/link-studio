@@ -6,6 +6,7 @@ import {
   lstat,
   mkdir,
   open,
+  readdir,
   readFile,
   rename,
   rm,
@@ -31,6 +32,7 @@ import {
 } from "../../../packages/link-studio-core/src/drama.ts";
 import { dramaImageFields } from "../../../packages/link-studio-core/src/drama-image-params.ts";
 import {
+  fileNameCollisionKey,
   hasAsciiControl,
   sanitizeFileName,
 } from "../../../packages/link-studio-core/src/file-name.ts";
@@ -88,6 +90,7 @@ import {
   updateDramaBoardSettings,
 } from "./drama.ts";
 import { adaptDramaSegment } from "./drama-adaptation.ts";
+import { planDramaCanvasImport } from "./drama-canvas-import.ts";
 import { DramaDrafts, expiredDramaSource } from "./drama-drafts.ts";
 import {
   estimateDramaJob,
@@ -99,6 +102,7 @@ import { dramaImageModels } from "./drama-image-models.ts";
 import { storyboardClearHash, submitApprovedDramaJob } from "./drama-job.ts";
 import { controlDramaPlanning, extendDramaPlanning } from "./drama-planning.ts";
 import { preflightDramaSource } from "./drama-source.ts";
+import { saveDramaTimeline } from "./drama-timeline.ts";
 import { contentHash } from "./encoding.ts";
 import { CanvasGenerationFeedback, ProjectError } from "./errors.ts";
 import { type ExportTargetTransaction, installExportTarget } from "./export-target.ts";
@@ -1808,6 +1812,7 @@ export class ProjectIpc {
                 addSegment,
                 addEpisode,
                 saveScript,
+                saveTimeline,
                 editField,
                 compose,
                 deleteEpisode,
@@ -1834,6 +1839,7 @@ export class ProjectIpc {
                   addSegment,
                   addEpisode,
                   saveScript,
+                  saveTimeline,
                   editField,
                   compose,
                   deleteEpisode,
@@ -1858,6 +1864,10 @@ export class ProjectIpc {
                 throw new ProjectError("VALIDATION_FAILED", "一次只能执行一个短剧操作");
               if (editField)
                 return (await editDramaField(store, editField)) as ProjectValues[Method];
+              if (saveTimeline) {
+                await saveDramaTimeline(store, saveTimeline);
+                return dramaDocument(store.snapshot) as ProjectValues[Method];
+              }
               if (compose) {
                 const job = await submitApprovedDramaJob(
                   store,
@@ -1865,7 +1875,14 @@ export class ProjectIpc {
                   "workspace",
                   `workspace:${compose.operationId}`,
                   {
-                    args: { step: "compose", episodes: [compose.episodeNo] },
+                    args: {
+                      step: "compose",
+                      episodes: [compose.episodeNo],
+                      ...(compose.timelineRevision !== undefined && {
+                        timelineRevision: compose.timelineRevision,
+                      }),
+                      ...(compose.spec && { spec: compose.spec }),
+                    },
                     estimate: 0,
                     episodeOrder: compose.episodeOrder,
                   },
@@ -2124,6 +2141,7 @@ export class ProjectIpc {
         const source = media?.projectHandle
           ? this.coordinator.getStore(id, media.projectHandle)
           : undefined;
+        const originals = source?.snapshot.assets;
         const session = await this.coordinator.create(
           id,
           input.directoryToken as string,
@@ -2137,7 +2155,6 @@ export class ProjectIpc {
               ...(canvasSeed.origin && { origin: canvasSeed.origin }),
               loadAssets: async (directory) => {
                 if (!media) return {};
-                const originals = source?.snapshot.assets;
                 const copies: Record<string, AssetRecord> = {};
                 for (const assetId of media.assetIds) {
                   const original = originals
@@ -2614,25 +2631,19 @@ export class ProjectIpc {
         if (!directory)
           return { cancelled: true, exported: [], skipped: [] } as ProjectValues[Method];
         const exported: { assetId: string; fileName: string }[] = [];
-        const reserved = new Set<string>();
+        const reserved = new Set(
+          (await readdir(directory)).map((fileName) => fileNameCollisionKey(fileName)),
+        );
         const candidateName = async (displayName: string) => {
           const safe = sanitizeFileName(basename(displayName)).trim() || "asset";
           const extension = extname(safe);
           const stem = extension ? safe.slice(0, -extension.length) : safe;
           for (let index = 1; ; index += 1) {
             const fileName = index === 1 ? safe : `${stem} (${index})${extension}`;
-            if (reserved.has(fileName)) continue;
-            const exists = await lstat(join(directory, fileName)).then(
-              () => true,
-              (error: NodeJS.ErrnoException) => {
-                if (error.code === "ENOENT") return false;
-                throw error;
-              },
-            );
-            if (!exists) {
-              reserved.add(fileName);
-              return fileName;
-            }
+            const collisionKey = fileNameCollisionKey(fileName);
+            if (reserved.has(collisionKey)) continue;
+            reserved.add(collisionKey);
+            return fileName;
           }
         };
         for (const { assetId, asset } of ready) {
@@ -2829,6 +2840,53 @@ export class ProjectIpc {
         }
         return page as ProjectValues[Method];
       }
+      case "dramaCanvasImportPreview": {
+        const input = request as ProjectRequest<"dramaCanvasImportPreview">;
+        const store = this.coordinator.getStore(id, input.projectHandle);
+        const plan = planDramaCanvasImport(store.snapshot, {
+          episodes: input.episodes,
+          content: input.content,
+        });
+        return {
+          sourceRevision: store.snapshot.revision,
+          report: plan.report,
+        } as ProjectValues[Method];
+      }
+      case "dramaCanvasImport": {
+        const input = request as ProjectRequest<"dramaCanvasImport">;
+        const source = this.coordinator.getStore(id, input.projectHandle);
+        const snapshot = source.snapshot;
+        if (snapshot.revision !== input.sourceRevision)
+          throw new ProjectError("PROJECT_CONFLICT", "短剧已发生变化，请重新预览导入范围");
+        const plan = planDramaCanvasImport(snapshot, {
+          episodes: input.episodes,
+          content: input.content,
+        });
+        if ((plan.report.gaps.length || plan.report.pending.length) && !input.allowGaps)
+          throw new ProjectError("VALIDATION_FAILED", "请确认导入范围中的缺口和未完成任务");
+        if (!plan.operations.length)
+          throw new ProjectError("VALIDATION_FAILED", "没有可导入的内容");
+        const create = {
+          requestId: input.requestId,
+          directoryToken: input.directoryToken,
+          operationId: input.operationId,
+          projectKind: "canvas" as const,
+          name: input.name,
+          canvasSeed: {
+            operations: plan.operations,
+            origin: {
+              kind: "drama" as const,
+              projectId: snapshot.projectId,
+              projectName: snapshot.name,
+              sourceRevision: snapshot.revision,
+            },
+            media: { projectHandle: input.projectHandle, assetIds: plan.assetIds },
+          },
+        };
+        if (!Value.Check(ProjectRequests.create, create))
+          throw new ProjectError("PAYLOAD_TOO_LARGE", "导入画布超出限制，请缩小导入范围");
+        return (await this.invoke("create", create, window)) as ProjectValues[Method];
+      }
       case "globalHistory": {
         const { filter, search, before, media, oldest } =
           request as ProjectRequest<"globalHistory">;
@@ -2858,8 +2916,15 @@ export class ProjectIpc {
           })),
         } as ProjectValues[Method];
       }
+      case "hideHistory": {
+        const { id: entryId } = request as ProjectRequest<"hideHistory">;
+        await this.loadRecents();
+        await this.filingHistory.hide(entryId);
+        this.libraryChanged();
+        return { hidden: true } as ProjectValues[Method];
+      }
       case "collectHistory": {
-        const { id: entryId, folderId } = request as ProjectRequest<"collectHistory">;
+        const { id: entryId, folderId, name } = request as ProjectRequest<"collectHistory">;
         const item = await this.filingHistory.lookup(`history:${entryId}`);
         if (!item) throw new ProjectError("ASSET_NOT_FOUND", "生成记录已失效");
         await this.library.registerSource(
@@ -2869,6 +2934,7 @@ export class ProjectIpc {
             assetId: item.origin.asset,
           },
           folderId,
+          name,
         );
         this.libraryChanged();
         return { saved: true } as ProjectValues[Method];
@@ -2900,9 +2966,10 @@ export class ProjectIpc {
         return (await this.library.listFolders()) as ProjectValues[Method];
       }
       case "registerLibrary": {
-        const { projectHandle, assetId, folderId } = request as ProjectRequest<"registerLibrary">;
+        const { projectHandle, assetId, folderId, name } =
+          request as ProjectRequest<"registerLibrary">;
         const value = await this.coordinator.withStore(id, projectHandle, (store) =>
-          this.library.register(store, assetId, folderId),
+          this.library.register(store, assetId, folderId, name),
         );
         this.libraryChanged();
         return value as ProjectValues[Method];
@@ -2934,6 +3001,13 @@ export class ProjectIpc {
         await this.library.moveItem(itemId, folderId);
         this.libraryChanged();
         return { updated: true } as ProjectValues[Method];
+      }
+      case "renameLibraryItem": {
+        const { projectHandle, itemId, name } = request as ProjectRequest<"renameLibraryItem">;
+        if (projectHandle) this.coordinator.getSession(id, projectHandle);
+        const updated = await this.library.renameItem(itemId, name);
+        this.libraryChanged();
+        return { updated: true, name: updated } as ProjectValues[Method];
       }
       case "removeLibraryItem": {
         const { projectHandle, itemId } = request as ProjectRequest<"removeLibraryItem">;

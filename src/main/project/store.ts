@@ -7,6 +7,8 @@ import {
   type CanvasOperation,
   CanvasOperations,
 } from "../../../packages/link-studio-core/src/canvas.ts";
+import { DramaDocument } from "../../../packages/link-studio-core/src/drama.ts";
+import { ensureStructuredDramaScript } from "../../../packages/link-studio-core/src/drama-script.ts";
 import {
   isOperationId,
   isProjectState,
@@ -27,12 +29,18 @@ export function containsAssetReference(value: unknown, assetId: string): boolean
   if (!value || typeof value !== "object") return false;
   for (const [key, item] of Object.entries(value)) {
     if (
-      ["assetId", "bgmAssetId", "audioAssetId", "directorThumbnailId"].includes(key) &&
-      item === assetId
+      (["assetId", "bgmAssetId", "audioAssetId", "directorThumbnailId", "final_asset_id"].includes(
+        key,
+      ) &&
+        item === assetId) ||
+      (key === "ref" && item === `asset:${assetId}`)
     )
       return true;
     if (
-      (key === "assetIds" || key.endsWith("AssetIds")) &&
+      (key === "assetIds" ||
+        key === "asset_ids" ||
+        key === "imports" ||
+        key.endsWith("AssetIds")) &&
       Array.isArray(item) &&
       item.includes(assetId)
     )
@@ -232,6 +240,7 @@ export class ProjectStore {
     try {
       await store.prepare();
       await store.recover();
+      await store.migrateStructuredDramaScripts();
       await store.rebuildManifest();
       return store;
     } catch (error) {
@@ -458,7 +467,8 @@ export class ProjectStore {
       if (
         containsAssetReference(this.state.canvas, input.assetId) ||
         containsAssetReference(this.state.compositions, input.assetId) ||
-        containsAssetReference(this.state.jobs, input.assetId)
+        containsAssetReference(this.state.jobs, input.assetId) ||
+        containsAssetReference(this.state.extensions["link-studio:drama"], input.assetId)
       )
         throw new ProjectError("ASSET_IN_USE", "资产仍被项目内容引用");
       if (input.expectedRevision !== this.state.revision)
@@ -659,6 +669,20 @@ export class ProjectStore {
       this.warnings.push(`已保留 ${invalid.length} 个损坏尾快照并恢复到修订 ${current.revision}`);
     }
     this.state = current;
+  }
+
+  private async migrateStructuredDramaScripts(): Promise<void> {
+    const value = this.state.extensions["link-studio:drama"];
+    if (!Value.Check(DramaDocument, value) || value.structured_script) return;
+    const state = this.snapshot;
+    const drama = state.extensions["link-studio:drama"];
+    if (!Value.Check(DramaDocument, drama) || !ensureStructuredDramaScript(drama)) return;
+    state.extensions["link-studio:drama"] = drama;
+    const { commitHash: parentHash, ...body } = state;
+    body.parentHash = parentHash;
+    body.revision++;
+    body.updatedAt = new Date().toISOString();
+    await this.publish({ ...body, commitHash: contentHash(body) });
   }
 
   private async recoverFailedCommit() {

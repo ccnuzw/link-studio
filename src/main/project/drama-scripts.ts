@@ -1,6 +1,10 @@
 import { requirePresent } from "@link-studio/core";
 import type { DramaJobRecord } from "../../../packages/link-studio-core/src/drama.ts";
 import { dramaStyles } from "../../../packages/link-studio-core/src/drama.ts";
+import {
+  ensureStructuredDramaScript,
+  syncStructuredDramaEpisode,
+} from "../../../packages/link-studio-core/src/drama-script.ts";
 import type { SettingsRegistry } from "../settings/registry.ts";
 import { dramaDocument } from "./drama.ts";
 import { progressBucket } from "./drama-job.ts";
@@ -121,6 +125,8 @@ export async function writeDramaScripts(
         target.revision = expected + 1;
         if (text !== undefined) {
           target.script_md = text;
+          ensureStructuredDramaScript(current);
+          syncStructuredDramaEpisode(current, number, text);
           active.done_episodes ??= [];
           active.done_episodes.push(number);
           active.progress = progressBucket(

@@ -53,10 +53,16 @@ func (o StoryboardOutput) ValidateVoices(limit int, voiced map[string]bool) erro
 }
 
 var storyboardMention = regexp.MustCompile(`@\[([^\]\r\n]+)\]\(([^)\r\n]+)\)`)
+var storyboardDialogue = regexp.MustCompile(`『[^』]*』`)
+var storyboardSpeech = regexp.MustCompile(`(?m)(^|[。！？!?；;\n])\s*[^：:，,。！？!?；;\n]{1,32}(?:[（(][^）)\n]{0,40}[）)])?\s*[：:]\s*『[^』\n]*』\s*`)
 
 func (o *StoryboardOutput) SanitizeReferences(ids map[string]bool) {
 	for i := range o.Segments {
-		o.Segments[i].Prompt = storyboardMention.ReplaceAllStringFunc(o.Segments[i].Prompt, func(token string) string {
+		prompt := storyboardSpeech.ReplaceAllString(o.Segments[i].Prompt, "$1")
+		prompt = storyboardDialogue.ReplaceAllStringFunc(prompt, func(quoted string) string {
+			return storyboardMention.ReplaceAllString(quoted, "$1")
+		})
+		o.Segments[i].Prompt = storyboardMention.ReplaceAllStringFunc(prompt, func(token string) string {
 			parts := storyboardMention.FindStringSubmatch(token)
 			if ids[parts[2]] {
 				return token

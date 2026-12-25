@@ -36,7 +36,11 @@ export async function adaptDramaSegment(
     for (const [, label, id] of source.matchAll(/@\[([^\]\r\n]+)\]\(([^)\r\n]+)\)/g)) {
       if (id && label && !assets.has(id)) assets.set(id, label);
     }
+    const mode =
+      input.format === "h3" ? (input.h3?.mode ?? (assets.size ? "reference" : "text")) : undefined;
+    const hints = new Map(input.h3?.refs.map((ref) => [ref.node_id, ref]));
     const variables = {
+      ...(mode && { mode }),
       source_prompt: source,
       seconds: segment.seconds,
       ratio: doc.ratio ?? "9:16",
@@ -44,14 +48,36 @@ export async function adaptDramaSegment(
         dramaStyles.styles.find((style) => style.key === doc.style_key)?.prompt ||
         doc.style_custom ||
         "",
-      assets: Array.from(assets, ([node_id, name]) => ({ node_id, name })),
+      assets: Array.from(assets, ([node_id, name]) => {
+        const hint = hints.get(node_id);
+        return mode
+          ? {
+              node_id,
+              name,
+              image: hint?.image ?? mode === "reference",
+              voice: hint?.voice ?? false,
+            }
+          : { node_id, name };
+      }),
     };
     const output = await registry.withDramaTextModel(doc.board_settings?.textModel ?? "", (model) =>
       registry.dramaAssetStage(
         model,
         `adapt_${input.format}`,
         variables,
-        { source_prompt: source, max_seconds: segment.seconds },
+        {
+          source_prompt: source,
+          max_seconds: segment.seconds,
+          ...(mode && { mode }),
+          ...(mode && {
+            image_nodes: Array.from(assets, ([node_id]) => node_id).filter(
+              (node_id) => hints.get(node_id)?.image ?? mode === "reference",
+            ),
+            voice_nodes: Array.from(assets, ([node_id]) => node_id).filter(
+              (node_id) => hints.get(node_id)?.voice === true,
+            ),
+          }),
+        },
         deadline,
       ),
     );

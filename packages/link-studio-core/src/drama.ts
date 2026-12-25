@@ -2,7 +2,13 @@ import { type Static, Type } from "@sinclair/typebox";
 import { CanvasId } from "./canvas.ts";
 import { DramaImageParams } from "./drama-image-params.ts";
 import { PromptChanges, PromptPicks, PromptSnapshots } from "./drama-prompts.ts";
+import {
+  StructuredDramaEpisodeScript,
+  StructuredDramaScript,
+  StructuredDramaScriptEntityPatch,
+} from "./drama-script.ts";
 import styleCatalog from "./drama-styles.json" with { type: "json" };
+import { DramaExportSpec, DramaTimeline } from "./drama-timeline.ts";
 import { modelGenerationModes, modelGenerationOptions } from "./media-generation.ts";
 import type { PluginView, ProviderView } from "./settings-api.ts";
 
@@ -91,6 +97,21 @@ export const AdaptDramaSegment = Type.Object(
     episodeOrder: Type.Integer({ minimum: 0 }),
     revision,
     format: Type.Union([Type.Literal("generic"), Type.Literal("h3")]),
+    h3: Type.Optional(
+      Type.Object(
+        {
+          mode: Type.Union([Type.Literal("reference"), Type.Literal("text")]),
+          refs: Type.Array(
+            Type.Object(
+              { node_id: Type.String(), image: Type.Boolean(), voice: Type.Boolean() },
+              strict,
+            ),
+            { maxItems: 1000 },
+          ),
+        },
+        strict,
+      ),
+    ),
   },
   strict,
 );
@@ -160,6 +181,8 @@ export const DramaJobRequest = Type.Object(
     max_audios: Type.Optional(Type.Integer({ minimum: 0 })),
     video_model: Type.Optional(imageModelChoice),
     max_seconds: Type.Optional(Type.Integer({ minimum: 4, maximum: 60 })),
+    timelineRevision: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+    spec: Type.Optional(DramaExportSpec),
   },
   strict,
 );
@@ -183,8 +206,11 @@ export const DramaJobRecord = Type.Object(
       Type.Object(
         {
           segment_version: Type.Integer({ minimum: 0 }),
-          asset_ids: Type.Array(Type.String(), { minItems: 1 }),
+          asset_ids: Type.Array(Type.String(), { maxItems: 10000 }),
           skipped_seqs: Type.Array(Type.Integer({ minimum: 0 })),
+          timeline_revision: Type.Optional(Type.Integer({ minimum: 0 })),
+          timeline: Type.Optional(DramaTimeline),
+          spec: Type.Optional(DramaExportSpec),
         },
         strict,
       ),
@@ -283,7 +309,9 @@ export const SaveDramaScript = Type.Object(
     revision,
     episodeOrder: Type.Optional(episodeOrder),
     episode_no: episodeNo,
-    script_md: Type.String({ maxLength: 120000 }),
+    script_md: Type.Optional(Type.String({ maxLength: 120000 })),
+    structured: Type.Optional(StructuredDramaEpisodeScript),
+    entities: Type.Optional(Type.Array(StructuredDramaScriptEntityPatch, { maxItems: 10000 })),
   },
   strict,
 );
@@ -504,6 +532,7 @@ export const DramaDocument = Type.Object(
         { maxItems: 5000 },
       ),
     ),
+    structured_script: Type.Optional(StructuredDramaScript),
     episodes: Type.Array(
       Type.Object(
         {
@@ -531,6 +560,9 @@ export const DramaDocument = Type.Object(
           segment_version: Type.Optional(Type.Integer({ minimum: 0 })),
           final_segment_version: Type.Optional(Type.Integer({ minimum: 0 })),
           final_asset_id: Type.Optional(Type.String()),
+          timeline: Type.Optional(DramaTimeline),
+          final_timeline_revision: Type.Optional(Type.Integer({ minimum: 0 })),
+          final_spec: Type.Optional(DramaExportSpec),
         },
         strict,
       ),

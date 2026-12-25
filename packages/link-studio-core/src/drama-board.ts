@@ -75,7 +75,12 @@ export function boardLine(shots: number, ratio: string, lang: PromptLang = "zh")
 }
 
 const SHOT_RE = /^\s*\d+(?:\.\d+)?\s*[-–~]\s*\d+(?:\.\d+)?\s*秒\s*[:：]\s*(.*)$/;
-const SPOKEN_RE = /^(台词|对白|声音|音效|环境声)/;
+const SPOKEN_RE = /^(台词|对白|旁白|画外音|声音|音效|环境声)/;
+/**
+ * 完整台词：「说话人（语气）：『原文』」。括号整体属于说话人，因此括号里的逗号不会截断匹配。
+ * 用句号替换整段台词，确保台词后的终点画面仍能作为下一句保留。
+ */
+const SPEECH_RE = /(?:[^。！？!?；;，,（(]|[（(][^）)]*[）)])*[:：]\s*『[^』]*』/g;
 
 function section(prompt: string, name: string): string {
   const line = prompt.split("\n").find((item) => item.trim().startsWith(`【${name}】`));
@@ -89,9 +94,10 @@ function section(prompt: string, name: string): string {
 
 function visual(text: string): string {
   return text
+    .replace(SPEECH_RE, "。")
     .split("。")
-    .map((part) => part.trim())
-    .filter((part) => part && !part.includes("『") && !SPOKEN_RE.test(part))
+    .map((part) => part.trim().replace(/[，,、；;]+$/, ""))
+    .filter((part) => part && !/[『』]/.test(part) && !SPOKEN_RE.test(part))
     .map((part) => `${part}。`)
     .join("");
 }

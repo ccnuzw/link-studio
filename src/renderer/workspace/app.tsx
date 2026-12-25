@@ -11,7 +11,9 @@ import type {
   ProjectActivation,
   ProjectAsset,
   ProjectCanvasView,
+  ProjectResult,
   ProjectSession,
+  ProjectValues,
   ProviderView,
   RecentProject,
 } from "@link-studio/core";
@@ -34,6 +36,7 @@ import {
   requirePresent,
 } from "@link-studio/core";
 import {
+  applyNodeChanges as applyFlowNodeChanges,
   type Connection,
   type Edge,
   type EdgeChange,
@@ -45,10 +48,12 @@ import {
   Position,
   ReactFlow,
   type ReactFlowInstance,
+  type ReactFlowState,
   SelectionMode,
   useEdgesState,
   useNodesState,
   useReactFlow,
+  useStoreApi,
   ViewportPortal,
 } from "@xyflow/react";
 import {
@@ -76,6 +81,7 @@ import { motion } from "motion/react";
 import {
   createContext,
   lazy,
+  memo,
   type ReactNode,
   Suspense,
   useCallback,
@@ -90,8 +96,13 @@ import {
 import { AddNodeMenu, nodeMenuItems } from "./add-node-menu";
 import { AgentMarks, createAgentMarks, useAgentMark } from "./agent-marks";
 import type { FiledChoice } from "./asset-human-pane";
-import { planAssetNodes, replaceImageAsset } from "./asset-node-batch";
+import { canReplaceImageNode, planAssetNodes, replaceImageAsset } from "./asset-node-batch";
 import { AssetPickerDialog } from "./asset-picker-dialog";
+import {
+  clearCanvasAlignmentGuides,
+  setCanvasAlignmentGuides,
+  useCanvasAlignmentGuides,
+} from "./canvas-align-guides-store";
 import { runCanvasExport } from "./canvas-export";
 import { CanvasExportProgress } from "./canvas-export-progress";
 import { canvasFileAspect } from "./canvas-file-aspect";
@@ -111,6 +122,11 @@ import {
   characterShowsGenerator,
 } from "./character-pick";
 import { CreationHome, type CreationMode } from "./creation-home";
+import {
+  DramaCanvasImportDialog,
+  type DramaCanvasImportEpisode,
+  type DramaCanvasImportScope,
+} from "./drama-canvas-import-dialog";
 import { importPickerFile } from "./import-picker-file";
 import { LibraryFolderForm } from "./library-folder-form";
 import { LibraryLocationDialog, LibraryManagement } from "./library-management";
@@ -144,6 +160,7 @@ import {
 import { animateArrangement } from "./arrange-animation";
 import { ArrangeMenu } from "./arrange-menu";
 import { CanvasAssistant } from "./canvas-assistant";
+import { applyCommittedNodeChanges, isTransientDragMove } from "./canvas-drag-state";
 import {
   CanvasDragging,
   CanvasEdge,
@@ -162,7 +179,11 @@ import { CanvasStatsBar } from "./canvas-stats-bar";
 import { CanvasTaskHistory } from "./canvas-task-history";
 import { CanvasToaster, canvasNotice, reportFillError, reportLinkNotice } from "./canvas-toaster";
 import { CanvasViewControls } from "./canvas-view-controls";
-import { CanvasBackgroundLayer, useCanvasViewPreferences } from "./canvas-view-preferences";
+import {
+  CanvasBackgroundLayer,
+  CanvasZoomRuler,
+  useCanvasViewPreferences,
+} from "./canvas-view-preferences";
 import { CanvasViewSettings } from "./canvas-view-settings";
 import { CharacterCardBody, useLocalPreview } from "./character-card-body";
 import { CharacterDialog } from "./character-dialog";
@@ -607,340 +628,376 @@ function NodeAsset({
   );
 }
 
-function CreativeCard({ data, id, selected }: NodeProps<CreativeNode>) {
-  const tilt = useConnectionTilt(id, linkKind(data));
-  const mark = useAgentMark(id);
-  const kind = linkKind(data);
-  const { updateNodeData } = useReactFlow<FlowNode>();
-  const openText = useContext(OpenTextEditor);
-  const openBoard = useContext(OpenStoryboard);
-  const cardSplit = useContext(SplitCard);
-  const split = data.storyboard && cardSplit?.(id);
-  const [splitError, setSplitError] = useState("");
-  const media = useContext(NodeMedia);
-  const actions = useContext(VisualMediaActions);
-  const imageJob = data.character ? actions?.imageJob(id) : undefined;
-  const textRunning =
-    data.kind === "script" && !data.storyboard && !data.director && actions?.running(id);
-  const ordinaryJob =
-    data.uploadProgress === undefined && !data.framePending && !data.splitPending
-      ? actions?.mediaJob(id, data)
-      : undefined;
-  const shownJob = imageJob ?? ordinaryJob;
-  const retryHint = ordinaryJob?.status === "failed" ? actions?.retryHint(id, data) : undefined;
-  const thumbnail = useLocalPreview(media?.projectHandle, data.directorThumbnailId);
-  const imageStatus = imageTaskTitle(shownJob);
-  const writing = media?.writing;
-  const visual = isGenerationMedia(data.kind);
-  const badge = actions?.versions(id, data);
-  const target = data.kind !== "script" ? { nodeId: id, kind: data.kind } : undefined;
-  const asset = media?.assets.find(
-    ({ assetId, availability }) => assetId === data.assetId && availability === "ready",
-  );
-  const imageFrame = mediaNodeFrame(
-    data,
-    (data.kind === "image" || data.kind === "video") && media ? media.models[data.kind] : [],
-    asset?.metadata,
-    data.splitPending,
-  );
-  return (
-    <motion.article
-      className={`creative-card ${selected ? "is-selected" : ""}`}
-      aria-label={data.label}
-      tabIndex={0}
-      data-card-kind={kind}
-      data-agent-mark={mark}
-      data-visual={visual}
-      data-storyboard={data.storyboard ? true : undefined}
-      data-director={data.director ? true : undefined}
-      data-character={data.character ? true : undefined}
-      data-image-frame={imageFrame && !data.character ? true : undefined}
-      style={{ ...(data.character ? { width: imageFrame?.width ?? 576 } : imageFrame), ...tilt }}
-    >
-      {linkKind(data) !== "script" && !data.director && (
-        <NodePort type="target" hidden={!!data.uploaded} />
-      )}
-      {badge && <VersionBadge {...badge} open={() => actions?.openVersions(id)} />}
-      <CardHeading
-        kind={kind}
-        label={data.label}
-        disabled={writing || !!data.framePending || !!data.splitPending}
-        commit={(label) => updateNodeData(id, { label })}
-        status={
-          split?.running ? (
-            <span className="shot-card-running">
-              <Loader2 size={12} className="shot-split-spinner" />
-              拆分中
-            </span>
-          ) : split?.failure ? (
-            <button
-              type="button"
-              className="nodrag"
-              title={split.failure}
-              onClick={() => openBoard(id)}
-            >
-              拆分失败
-            </button>
-          ) : data.storyboard?.length ? (
-            <ShotStats shots={data.storyboard} />
-          ) : data.uploadProgress !== undefined || data.uploadFailed ? (
-            <span
-              className="canvas-upload-label"
-              data-failed={data.uploadProgress === undefined || data.uploadInterrupted || undefined}
-            >
-              {data.uploadProgress === undefined || data.uploadInterrupted
-                ? "上传失败"
-                : `上传中 ${data.uploadProgress}%`}
-            </span>
-          ) : textRunning ? (
-            <span className="canvas-text-running-label">生成中</span>
-          ) : data.textStatus === "error" ? (
-            <span className="canvas-text-error-label">生成失败</span>
-          ) : shownJob && imageStatus ? (
-            <span
-              className={ordinaryJob ? "canvas-task-label" : "character-task-label"}
-              data-task={shownJob.status}
-            >
-              {imageStatus}
-              {imageProgress(shownJob) !== undefined && ` ${imageProgress(shownJob)}%`}
-            </span>
-          ) : undefined
-        }
-      />
-      {(data.framePending || data.splitPending) && (
-        <div className="node-media frame-pending" role="status">
-          <span>{data.splitPending ? "正在切分…" : "正在截取…"}</span>
-          <progress aria-label={data.splitPending ? "正在切分" : "正在截取"} />
-        </div>
-      )}
-      {data.character && target && actions && (
-        <CharacterCardBody
-          character={data.character}
-          voiceAssetName={
-            media?.assets.find((item) => item.assetId === data.character?.voice?.assetId)
-              ?.displayName
-          }
-          projectHandle={media?.projectHandle}
-          mainId={asset?.assetId}
-          aspect={imageFrame ? imageFrame.width / imageFrame.height : 16 / 9}
-          disabled={actions.busy}
-          voicePending={actions.voicePending(id)}
-          edit={() => actions.editCharacter(id)}
-          imageJob={imageJob}
-          taskAction={async () => {
-            if (imageJob) await actions.actOnTask(imageJob, true);
-          }}
-          upload={() => actions.upload(target)}
-          library={(extra) => actions.library({ ...target, extra })}
-        />
-      )}
-      {(data.uploadProgress !== undefined || data.uploadFailed) && (
-        <CanvasUploadBody
-          id={id}
-          progress={data.uploadProgress}
-          interrupted={data.uploadInterrupted}
-        />
-      )}
-      {ordinaryJob && actions && (
-        <div className="node-media canvas-upload-body" data-kind={data.kind}>
-          <MediaGenerationTask
-            key={ordinaryJob.id}
-            job={ordinaryJob}
-            disabled={actions.busy || !!retryHint}
-            retryHint={retryHint}
-            action={() => actions.actOnTask(ordinaryJob)}
-          />
-        </div>
-      )}
-      {!ordinaryJob &&
-        !data.character &&
-        data.uploadProgress === undefined &&
-        !data.uploadFailed &&
-        !data.framePending &&
-        !data.splitPending &&
-        data.kind !== "script" && (
-          <NodeAsset key={data.assetId} assetId={data.assetId} kind={data.kind} selected={selected}>
-            {target &&
-              actions &&
-              !actions.running(id) &&
-              !data.assetId &&
-              !data.outputs?.length && (
-                <MediaFillActions
-                  disabled={actions.busy}
-                  upload={() => actions.upload(target)}
-                  library={() => actions.library(target)}
-                />
-              )}
-          </NodeAsset>
+const CreativeCard = memo(
+  function CreativeCard({ data, id, selected }: NodeProps<CreativeNode>) {
+    const tilt = useConnectionTilt(id, linkKind(data));
+    const mark = useAgentMark(id);
+    const kind = linkKind(data);
+    const { updateNodeData } = useReactFlow<FlowNode>();
+    const openText = useContext(OpenTextEditor);
+    const openBoard = useContext(OpenStoryboard);
+    const cardSplit = useContext(SplitCard);
+    const split = data.storyboard && cardSplit?.(id);
+    const [splitError, setSplitError] = useState("");
+    const media = useContext(NodeMedia);
+    const actions = useContext(VisualMediaActions);
+    const imageJob = data.character ? actions?.imageJob(id) : undefined;
+    const textRunning =
+      data.kind === "script" && !data.storyboard && !data.director && actions?.running(id);
+    const ordinaryJob =
+      data.uploadProgress === undefined && !data.framePending && !data.splitPending
+        ? actions?.mediaJob(id, data)
+        : undefined;
+    const shownJob = imageJob ?? ordinaryJob;
+    const retryHint = ordinaryJob?.status === "failed" ? actions?.retryHint(id, data) : undefined;
+    const thumbnail = useLocalPreview(media?.projectHandle, data.directorThumbnailId);
+    const imageStatus = imageTaskTitle(shownJob);
+    const writing = media?.writing;
+    const visual = isGenerationMedia(data.kind);
+    const badge = actions?.versions(id, data);
+    const target = data.kind !== "script" ? { nodeId: id, kind: data.kind } : undefined;
+    const asset = media?.assets.find(
+      ({ assetId, availability }) => assetId === data.assetId && availability === "ready",
+    );
+    const imageFrame = mediaNodeFrame(
+      data,
+      (data.kind === "image" || data.kind === "video") && media ? media.models[data.kind] : [],
+      asset?.metadata,
+      data.splitPending,
+    );
+    return (
+      <motion.article
+        className={`creative-card ${selected ? "is-selected" : ""}`}
+        aria-label={data.label}
+        tabIndex={0}
+        data-card-kind={kind}
+        data-agent-mark={mark}
+        data-visual={visual}
+        data-storyboard={data.storyboard ? true : undefined}
+        data-director={data.director ? true : undefined}
+        data-character={data.character ? true : undefined}
+        data-image-frame={imageFrame && !data.character ? true : undefined}
+        style={{ ...(data.character ? { width: imageFrame?.width ?? 576 } : imageFrame), ...tilt }}
+      >
+        {linkKind(data) !== "script" && !data.director && (
+          <NodePort type="target" hidden={!!data.uploaded} />
         )}
-      {data.storyboard && (
-        <div>
-          {data.storyboard.length ? (
-            <ShotCardPreview shots={data.storyboard} running={split?.running} />
-          ) : split?.running ? (
-            <div className="shot-card-thumbs shot-card-skeleton" aria-busy="true">
-              {[0, 1, 2, 3, 4].map((index) => (
-                <div key={index} />
-              ))}
-            </div>
-          ) : (
-            <div className="shot-card-empty">
-              <StoryboardPlaceholder />
-              <span>还没有镜头</span>
-              <div>
-                <span title={split?.reason || undefined}>
+        {badge && <VersionBadge {...badge} open={() => actions?.openVersions(id)} />}
+        <CardHeading
+          kind={kind}
+          label={data.label}
+          disabled={writing || !!data.framePending || !!data.splitPending}
+          commit={(label) => updateNodeData(id, { label })}
+          status={
+            split?.running ? (
+              <span className="shot-card-running">
+                <Loader2 size={12} className="shot-split-spinner" />
+                拆分中
+              </span>
+            ) : split?.failure ? (
+              <button
+                type="button"
+                className="nodrag"
+                title={split.failure}
+                onClick={() => openBoard(id)}
+              >
+                拆分失败
+              </button>
+            ) : data.storyboard?.length ? (
+              <ShotStats shots={data.storyboard} />
+            ) : data.uploadProgress !== undefined || data.uploadFailed ? (
+              <span
+                className="canvas-upload-label"
+                data-failed={
+                  data.uploadProgress === undefined || data.uploadInterrupted || undefined
+                }
+              >
+                {data.uploadProgress === undefined || data.uploadInterrupted
+                  ? "上传失败"
+                  : `上传中 ${data.uploadProgress}%`}
+              </span>
+            ) : textRunning ? (
+              <span className="canvas-text-running-label">生成中</span>
+            ) : data.textStatus === "error" ? (
+              <span className="canvas-text-error-label">生成失败</span>
+            ) : shownJob && imageStatus ? (
+              <span
+                className={ordinaryJob ? "canvas-task-label" : "character-task-label"}
+                data-task={shownJob.status}
+              >
+                {imageStatus}
+                {imageProgress(shownJob) !== undefined && ` ${imageProgress(shownJob)}%`}
+              </span>
+            ) : undefined
+          }
+        />
+        {(data.framePending || data.splitPending) && (
+          <div className="node-media frame-pending" role="status">
+            <span>{data.splitPending ? "正在切分…" : "正在截取…"}</span>
+            <progress aria-label={data.splitPending ? "正在切分" : "正在截取"} />
+          </div>
+        )}
+        {data.character && target && actions && (
+          <CharacterCardBody
+            character={data.character}
+            voiceAssetName={
+              media?.assets.find((item) => item.assetId === data.character?.voice?.assetId)
+                ?.displayName
+            }
+            projectHandle={media?.projectHandle}
+            mainId={asset?.assetId}
+            aspect={imageFrame ? imageFrame.width / imageFrame.height : 16 / 9}
+            disabled={actions.busy}
+            voicePending={actions.voicePending(id)}
+            edit={() => actions.editCharacter(id)}
+            imageJob={imageJob}
+            taskAction={async () => {
+              if (imageJob) await actions.actOnTask(imageJob, true);
+            }}
+            upload={() => actions.upload(target)}
+            library={(extra) => actions.library({ ...target, extra })}
+          />
+        )}
+        {(data.uploadProgress !== undefined || data.uploadFailed) && (
+          <CanvasUploadBody
+            id={id}
+            progress={data.uploadProgress}
+            interrupted={data.uploadInterrupted}
+          />
+        )}
+        {ordinaryJob && actions && (
+          <div className="node-media canvas-upload-body" data-kind={data.kind}>
+            <MediaGenerationTask
+              key={ordinaryJob.id}
+              job={ordinaryJob}
+              disabled={actions.busy || !!retryHint}
+              retryHint={retryHint}
+              action={() => actions.actOnTask(ordinaryJob)}
+            />
+          </div>
+        )}
+        {!ordinaryJob &&
+          !data.character &&
+          data.uploadProgress === undefined &&
+          !data.uploadFailed &&
+          !data.framePending &&
+          !data.splitPending &&
+          data.kind !== "script" && (
+            <NodeAsset
+              key={data.assetId}
+              assetId={data.assetId}
+              kind={data.kind}
+              selected={selected}
+            >
+              {target &&
+                actions &&
+                !actions.running(id) &&
+                !data.assetId &&
+                !data.outputs?.length && (
+                  <MediaFillActions
+                    disabled={actions.busy}
+                    upload={() => actions.upload(target)}
+                    library={() => actions.library(target)}
+                  />
+                )}
+            </NodeAsset>
+          )}
+        {data.storyboard && (
+          <div>
+            {data.storyboard.length ? (
+              <ShotCardPreview shots={data.storyboard} running={split?.running} />
+            ) : split?.running ? (
+              <div className="shot-card-thumbs shot-card-skeleton" aria-busy="true">
+                {[0, 1, 2, 3, 4].map((index) => (
+                  <div key={index} />
+                ))}
+              </div>
+            ) : (
+              <div className="shot-card-empty">
+                <StoryboardPlaceholder />
+                <span>还没有镜头</span>
+                <div>
+                  <span title={split?.reason || undefined}>
+                    <button
+                      type="button"
+                      className="nodrag nopan"
+                      disabled={!!split?.reason || writing}
+                      onClick={async () => {
+                        setSplitError("");
+                        try {
+                          setSplitError((await split?.start()) ?? "");
+                        } catch {
+                          setSplitError("暂时无法提交拆镜任务，请稍后重试。");
+                        }
+                      }}
+                    >
+                      从剧本拆分镜
+                    </button>
+                  </span>
                   <button
                     type="button"
                     className="nodrag nopan"
-                    disabled={!!split?.reason || writing}
-                    onClick={async () => {
-                      setSplitError("");
-                      try {
-                        setSplitError((await split?.start()) ?? "");
-                      } catch {
-                        setSplitError("暂时无法提交拆镜任务，请稍后重试。");
-                      }
+                    disabled={writing}
+                    onClick={() => {
+                      const shot = newShot(crypto.randomUUID());
+                      updateNodeData(id, { storyboard: [shot] });
+                      openBoard(id, shot.id);
                     }}
                   >
-                    从剧本拆分镜
+                    <Plus size={16} />
+                    添加镜头
                   </button>
-                </span>
-                <button
-                  type="button"
-                  className="nodrag nopan"
-                  disabled={writing}
-                  onClick={() => {
-                    const shot = newShot(crypto.randomUUID());
-                    updateNodeData(id, { storyboard: [shot] });
-                    openBoard(id, shot.id);
-                  }}
-                >
-                  <Plus size={16} />
-                  添加镜头
-                </button>
-              </div>
-              {splitError && <small role="alert">{splitError}</small>}
-            </div>
-          )}
-        </div>
-      )}
-      {data.director && (
-        <DirectorNodeBody
-          scene={data.director}
-          thumbnail={thumbnail}
-          enter={() => actions?.enterDirector(id)}
-          disabled={writing}
-        />
-      )}
-      {data.kind === "script" && !data.storyboard && !data.director && (
-        <div className="canvas-text-frame">
-          <section
-            className={
-              textRunning
-                ? "canvas-text-preview canvas-text-running"
-                : data.textStatus === "error"
-                  ? "canvas-text-preview canvas-text-error"
-                  : data.text
-                    ? "canvas-text-preview nowheel"
-                    : "canvas-text-preview"
-            }
-            role={!textRunning && data.textStatus === "error" ? "alert" : undefined}
-            aria-label={`${data.label}内容`}
-            title={textRunning ? undefined : "双击编辑"}
-            data-node-id={id}
-            onDoubleClick={(event) => {
-              event.stopPropagation();
-              if (!textRunning) openText(id);
-            }}
-          >
-            {textRunning ? (
-              <>
-                <Loader2 size={16} />
-                生成中…
-              </>
-            ) : data.textStatus === "error" ? (
-              <>
-                <span className="canvas-text-error-message">
-                  <TriangleAlert size={16} />
-                  <span>{data.textError ?? "生成失败"}</span>
-                </span>
-                {data.textFailureTask && (
-                  <TextFailureTask reference={data.textFailureTask.reference} />
-                )}
-              </>
-            ) : data.text ? (
-              <CanvasTextMarkdown text={data.text} />
-            ) : (
-              <div className="text-empty" role="img" aria-label="双击输入文字">
-                <svg
-                  width="40"
-                  height="40"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <rect x="3" y="6" width="18" height="2.4" rx="1.2" />
-                  <rect x="3" y="10.8" width="18" height="2.4" rx="1.2" />
-                  <rect x="3" y="15.6" width="11" height="2.4" rx="1.2" />
-                </svg>
-                <span>双击输入文字</span>
+                </div>
+                {splitError && <small role="alert">{splitError}</small>}
               </div>
             )}
-          </section>
-        </div>
-      )}
-      {!visual && data.kind !== "script" && !data.storyboard && !data.director && (
-        <label className="node-body nodrag nopan">
-          <span className="sr-only">{data.label}内容</span>
-          <textarea
-            value={data.text}
-            readOnly={writing}
-            onChange={(event) => {
-              updateNodeData(id, {
-                text: event.target.value,
-                activeOutputId: undefined,
-              });
-            }}
-            aria-label={`${data.label}内容`}
-            placeholder="描述你希望生成的内容…"
-            data-node-id={id}
-            maxLength={32768}
-          />
-        </label>
-      )}
-      {data.assetId && !data.character && data.kind !== "video" && data.kind !== "audio" && (
-        <footer>
-          <button
-            type="button"
-            className="nodrag"
+          </div>
+        )}
+        {data.director && (
+          <DirectorNodeBody
+            scene={data.director}
+            thumbnail={thumbnail}
+            enter={() => actions?.enterDirector(id)}
             disabled={writing}
-            onClick={() => {
-              updateNodeData(id, { assetId: undefined });
-            }}
-          >
-            解除素材引用
-          </button>
-        </footer>
-      )}
-      <NodePort type="source" hidden={!!data.director} />
-    </motion.article>
-  );
-}
+          />
+        )}
+        {data.kind === "script" && !data.storyboard && !data.director && (
+          <div className="canvas-text-frame">
+            <section
+              className={
+                textRunning
+                  ? "canvas-text-preview canvas-text-running"
+                  : data.textStatus === "error"
+                    ? "canvas-text-preview canvas-text-error"
+                    : data.text
+                      ? "canvas-text-preview nowheel"
+                      : "canvas-text-preview"
+              }
+              role={!textRunning && data.textStatus === "error" ? "alert" : undefined}
+              aria-label={`${data.label}内容`}
+              title={textRunning ? undefined : "双击编辑"}
+              data-node-id={id}
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                if (!textRunning) openText(id);
+              }}
+            >
+              {textRunning ? (
+                <>
+                  <Loader2 size={16} />
+                  生成中…
+                </>
+              ) : data.textStatus === "error" ? (
+                <>
+                  <span className="canvas-text-error-message">
+                    <TriangleAlert size={16} />
+                    <span>{data.textError ?? "生成失败"}</span>
+                  </span>
+                  {data.textFailureTask && (
+                    <TextFailureTask reference={data.textFailureTask.reference} />
+                  )}
+                </>
+              ) : data.text ? (
+                <CanvasTextMarkdown text={data.text} />
+              ) : (
+                <div className="text-empty" role="img" aria-label="双击输入文字">
+                  <svg
+                    width="40"
+                    height="40"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="6" width="18" height="2.4" rx="1.2" />
+                    <rect x="3" y="10.8" width="18" height="2.4" rx="1.2" />
+                    <rect x="3" y="15.6" width="11" height="2.4" rx="1.2" />
+                  </svg>
+                  <span>双击输入文字</span>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+        {!visual && data.kind !== "script" && !data.storyboard && !data.director && (
+          <label className="node-body nodrag nopan">
+            <span className="sr-only">{data.label}内容</span>
+            <textarea
+              value={data.text}
+              readOnly={writing}
+              onChange={(event) => {
+                updateNodeData(id, {
+                  text: event.target.value,
+                  activeOutputId: undefined,
+                });
+              }}
+              aria-label={`${data.label}内容`}
+              placeholder="描述你希望生成的内容…"
+              data-node-id={id}
+              maxLength={32768}
+            />
+          </label>
+        )}
+        {data.assetId && !data.character && data.kind !== "video" && data.kind !== "audio" && (
+          <footer>
+            <button
+              type="button"
+              className="nodrag"
+              disabled={writing}
+              onClick={() => {
+                updateNodeData(id, { assetId: undefined });
+              }}
+            >
+              解除素材引用
+            </button>
+          </footer>
+        )}
+        <NodePort type="source" hidden={!!data.director} />
+      </motion.article>
+    );
+  },
+  (previous, next) =>
+    previous.id === next.id && previous.data === next.data && previous.selected === next.selected,
+);
 
-function GroupCard(props: NodeProps<Extract<FlowNode, { type: "group" }>>) {
-  const writing = useContext(NodeMedia)?.writing;
-  return <GroupNodeCard {...props} writing={writing} />;
-}
+const GroupCard = memo(
+  function GroupCard(props: NodeProps<Extract<FlowNode, { type: "group" }>>) {
+    const writing = useContext(NodeMedia)?.writing;
+    return <GroupNodeCard {...props} writing={writing} />;
+  },
+  (previous, next) =>
+    previous.id === next.id &&
+    previous.data === next.data &&
+    previous.selected === next.selected &&
+    previous.draggable === next.draggable,
+);
 
-function CompatibilityCard({ data }: NodeProps<Extract<FlowNode, { type: "unknown" }>>) {
-  return (
-    <article className="creative-card compatibility-card">
-      <Handle type="target" position={Position.Left} isConnectable={false} />
-      <strong>{data.label}</strong>
-      <span>兼容节点 · 只读</span>
-      <Handle type="source" position={Position.Right} isConnectable={false} />
-    </article>
+const CompatibilityCard = memo(
+  function CompatibilityCard({ data }: NodeProps<Extract<FlowNode, { type: "unknown" }>>) {
+    return (
+      <article className="creative-card compatibility-card">
+        <Handle type="target" position={Position.Left} isConnectable={false} />
+        <strong>{data.label}</strong>
+        <span>兼容节点 · 只读</span>
+        <Handle type="source" position={Position.Right} isConnectable={false} />
+      </article>
+    );
+  },
+  (previous, next) => previous.data === next.data,
+);
+
+type CanvasFlowStore = {
+  getState: () => ReactFlowState<FlowNode, FlowEdge>;
+};
+
+function CanvasStoreBridge({ storeRef }: { storeRef: React.RefObject<CanvasFlowStore | null> }) {
+  storeRef.current = useStoreApi<FlowNode, FlowEdge>();
+  useEffect(
+    () => () => {
+      storeRef.current = null;
+    },
+    [storeRef],
   );
+  return null;
 }
 
 const nodeTypes = { creative: CreativeCard, group: GroupCard, unknown: CompatibilityCard };
@@ -1134,7 +1191,7 @@ export function App() {
         renderFilingPicker={renderFilingPicker}
       />
     );
-  const [nodes, setNodes, applyNodeChanges] = useNodesState<FlowNode>([]);
+  const [nodes, setNodes] = useNodesState<FlowNode>([]);
   const liveNodes = useRef(nodes);
   liveNodes.current = nodes;
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>([]);
@@ -1145,18 +1202,20 @@ export function App() {
   const [pointerDragging, setDragging] = useState(false);
   const [arrangement, setArrangement] = useState<ReadonlyMap<string, Point>>();
   const cancelArrangement = useRef<() => void>(undefined);
+  const transientDragPositions = useRef(new Map<string, FlowNode["position"]>());
   const dragging = pointerDragging || Boolean(arrangement);
-  const displayedNodes = useMemo(
-    () =>
-      arrangement
-        ? nodes.map((node) => {
-            const position = arrangement.get(node.id);
-            return position ? { ...node, position, dragging: true } : node;
-          })
-        : nodes,
-    [arrangement, nodes],
-  );
-  const [alignmentGuidesState, setAlignmentGuidesState] = useState<Guide[]>([]);
+  const displayedNodes = arrangement
+    ? nodes.map((node) => {
+        const position = arrangement.get(node.id);
+        return position ? { ...node, position, dragging: true } : node;
+      })
+    : transientDragPositions.current.size
+      ? nodes.map((node) => {
+          const position = transientDragPositions.current.get(node.id);
+          return position ? { ...node, position, dragging: true } : node;
+        })
+      : nodes;
+  const alignmentGuidesState = useCanvasAlignmentGuides();
   const alignmentGuidesRef = useRef<Guide[]>([]);
   const dropGroups = useRef<FlowNode[]>([]);
   const highlightedDropGroups = useRef<Set<string>>(new Set());
@@ -1228,12 +1287,15 @@ export function App() {
   );
   const hand = handTool || temporaryHand;
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
-  const [dramaTabs, setDramaTabs] = useState<string[]>([]);
-  const [activeRecentId, setActiveRecentId] = useState<string>();
   const flushDrama = useRef<(() => Promise<boolean>) | null>(null);
   const [exportingAssets, setExportingAssets] = useState(false);
   const [projectError, setProjectError] = useState("");
   const [projectBusy, setProjectBusy] = useState(false);
+  const [dramaImport, setDramaImport] = useState<{
+    handle: string;
+    name: string;
+    episodes: DramaCanvasImportEpisode[];
+  }>();
   const [readonlyView, setReadonlyView] = useState<ReadonlyView>();
   const [activation, setActivation] = useState<ProjectActivation>();
   const [assets, setAssets] = useState<ProjectAsset[]>([]);
@@ -1466,6 +1528,11 @@ export function App() {
   const [viewport, setViewport] = useState(initialViewport);
   const [canvasMount, setCanvasMount] = useState(0);
   useEffect(() => {
+    transientDragPositions.current.clear();
+    setDragging(false);
+  }, [projectHandle, canvasMount]);
+
+  useEffect(() => {
     setArrangement(undefined);
     return () => {
       cancelArrangement.current?.();
@@ -1473,6 +1540,7 @@ export function App() {
     };
   }, [projectHandle, canvasMount]);
   const flowInstance = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
+  const flowStore = useRef<CanvasFlowStore | null>(null);
   const [writing, setWriting] = useState(false);
   const [voicePick, setVoicePick] = useState<{
     validate: (asset: ProjectAsset) => string | undefined;
@@ -1894,7 +1962,7 @@ export function App() {
     if (!session || !change?.position) return changes;
     const position = change.position;
     if (change.dragging === false) {
-      setAlignmentGuidesState([]);
+      clearCanvasAlignmentGuides();
       return changes.map((item) =>
         item === change
           ? {
@@ -1907,7 +1975,33 @@ export function App() {
           : item,
       );
     }
-    const zoom = flowInstance.current?.getZoom() ?? 1;
+    const pane = canvasArea.current?.querySelector<HTMLElement>(".react-flow__pane");
+    const paneBounds = pane?.getBoundingClientRect();
+    const transform = flowInstance.current?.getViewport();
+    const targets: SnapTarget[] = [];
+    session.rects.clear();
+    for (const candidate of liveNodes.current) {
+      if (candidate.id === session.nodeId) continue;
+      const candidateRect = absoluteNodeRect(candidate);
+      if (!candidateRect) continue;
+      if (paneBounds && transform) {
+        const left = paneBounds.left + transform.x + candidateRect.x * transform.zoom;
+        const top = paneBounds.top + transform.y + candidateRect.y * transform.zoom;
+        const right = left + candidateRect.width * transform.zoom;
+        const bottom = top + candidateRect.height * transform.zoom;
+        if (
+          right < paneBounds.left ||
+          left > paneBounds.right ||
+          bottom < paneBounds.top ||
+          top > paneBounds.bottom
+        )
+          continue;
+      }
+      targets.push({ id: candidate.id, rect: candidateRect });
+      session.rects.set(candidate.id, candidateRect);
+    }
+    session.targets = targets;
+    const zoom = transform?.zoom ?? flowInstance.current?.getZoom() ?? 1;
     const moving: Rect = {
       ...session.rect,
       x: session.rect.x + position.x - session.start.x,
@@ -1947,7 +2041,7 @@ export function App() {
     });
     if (!sameGuides(alignmentGuidesRef.current, guides)) {
       alignmentGuidesRef.current = guides;
-      setAlignmentGuidesState(guides);
+      setCanvasAlignmentGuides(guides);
     }
     return changes.map((item) =>
       item === change
@@ -2003,7 +2097,7 @@ export function App() {
     alignmentSession.current = null;
     if (alignmentGuidesRef.current.length) {
       alignmentGuidesRef.current = [];
-      setAlignmentGuidesState([]);
+      clearCanvasAlignmentGuides();
     }
     const moved = new Set(dragged.map((node) => node.id));
     setNodes((current) => {
@@ -2037,7 +2131,19 @@ export function App() {
         setDragging(change.dragging);
       }
     }
-    applyNodeChanges(writing ? changes.filter(({ type }) => type === "dimensions") : changes);
+    const allowed = writing ? changes.filter(({ type }) => type === "dimensions") : changes;
+    if (allowed.length && allowed.every(isTransientDragMove)) {
+      const store = flowStore.current?.getState();
+      if (store) {
+        for (const change of allowed)
+          transientDragPositions.current.set(change.id, change.position);
+        store.setNodes(applyFlowNodeChanges(allowed, store.nodes));
+      }
+    } else if (allowed.length) {
+      setNodes((current) =>
+        applyCommittedNodeChanges(allowed, current, transientDragPositions.current),
+      );
+    }
     const removed = new Set(
       changes.flatMap((change) => (change.type === "remove" ? [change.id] : [])),
     );
@@ -2303,8 +2409,7 @@ export function App() {
     };
   }, [activeHandle, refreshAssets, updateRevision]);
 
-  const enterProject = async (session: ProjectSession, recentId?: string, asDrama = false) => {
-    setActiveRecentId(recentId);
+  const enterProject = async (session: ProjectSession, asDrama = false) => {
     setWithDramaAssistant(false);
     setDramaHandle(
       (asDrama && session.hasDrama) ||
@@ -2353,14 +2458,6 @@ export function App() {
       const result = await window.desktop.projects.listRecent({});
       if (result.ok) {
         setRecentProjects(result.value.projects);
-        const entry = result.value.projects.find((project) =>
-          recentId ? project.recentEntryId === recentId : project.projectId === session.projectId,
-        );
-        setActiveRecentId(entry?.recentEntryId);
-        if (entry)
-          setDramaTabs((previous) =>
-            previous.includes(entry.recentEntryId) ? previous : [...previous, entry.recentEntryId],
-          );
       }
     }
   };
@@ -2481,7 +2578,7 @@ export function App() {
       if (result.value.disposition === "opened") {
         if (asDrama && !result.value.session.projectKind)
           localStorage.setItem(`workspace:${result.value.session.projectId}`, "drama");
-        await enterProject(result.value.session, recentEntryId, asDrama);
+        await enterProject(result.value.session, asDrama);
       }
     });
 
@@ -2492,18 +2589,15 @@ export function App() {
     await homeAction(async () => {
       if (projectSession) {
         if (flushDrama.current && !(await flushDrama.current())) return;
-        await leaveCanvas(
-          false,
-          () => window.desktop.projects.open({ directoryToken: target.directoryToken }),
-          target.recentEntryId,
+        await leaveCanvas(false, () =>
+          window.desktop.projects.open({ directoryToken: target.directoryToken }),
         );
       } else {
         const result = await window.desktop.projects.open({
           directoryToken: target.directoryToken,
         });
         if (!result.ok) return homeError(result.error.code);
-        if (result.value.disposition === "opened")
-          await enterProject(result.value.session, target.recentEntryId);
+        if (result.value.disposition === "opened") await enterProject(result.value.session);
       }
     });
   });
@@ -2515,7 +2609,15 @@ export function App() {
   }, [activation, projectBusy, writing, importing, uploadingNodes, dragging, saving]);
 
   const importMedia = async (
-    target?: DropPlacement | { nodeId: string; kind: NodeKind; extra?: boolean; dramaDrop?: true },
+    target?:
+      | DropPlacement
+      | {
+          nodeId: string;
+          kind: NodeKind;
+          extra?: boolean;
+          dramaDrop?: true;
+          replaceAssetId?: string;
+        },
     files?: File[],
     imported?: (asset: ProjectAsset) => void,
     signal?: AbortSignal,
@@ -2526,7 +2628,7 @@ export function App() {
       if (target?.dramaDrop) reportImportError("项目正忙，请稍后再拖入文件");
       return;
     }
-    if (target && "nodeId" in target && target.kind !== "script") {
+    if (target && "nodeId" in target && target.kind !== "script" && !target.replaceAssetId) {
       const { nodeId, kind } = target,
         { projectHandle } = session;
       const getTarget = () => liveNodes.current.find((item) => item.id === nodeId);
@@ -2854,7 +2956,9 @@ export function App() {
             if (!signal?.aborted) imported?.(status.asset);
             if (target) {
               if (status.asset.mediaType === target.kind) {
-                fillNodeAsset(target.nodeId, status.asset, target.extra);
+                if (target.replaceAssetId && target.kind === "image")
+                  bindAsset({ ...target, kind: "image" }, status.asset);
+                else fillNodeAsset(target.nodeId, status.asset, target.extra);
               } else
                 setProjectError(
                   `素材已导入当前项目，请为此节点选择${NODE_LABELS[target.kind]}素材。`,
@@ -3803,6 +3907,7 @@ export function App() {
       const node = flowInstance.current?.getNode(target.nodeId);
       if (
         node?.type !== "creative" ||
+        !canReplaceImageNode(node.data) ||
         node.data.assetId !== target.replaceAssetId ||
         node.data.uploadProgress !== undefined ||
         jobsRef.current.some((job) => job.nodeId === target.nodeId && !jobIsTerminal(job.status))
@@ -5036,31 +5141,16 @@ export function App() {
       if (!(await flushDrama.current?.())) return;
       const saved = await saveCanvas(projectSession);
       if (!saved) return;
-      const location = await window.desktop.dialogs.selectProjectParent();
-      if (!location.ok) return homeError(location.error.code);
-      if (location.value.cancelled) return;
-      const seed = {
-        ...canvasSeed(canvas, saved.projectHandle),
-        origin: {
-          kind: "drama" as const,
-          projectId: saved.projectId,
-          projectName: saved.name,
-          sourceRevision: saved.revision,
-        },
-      };
-      const created = await window.desktop.projects.create({
-        directoryToken: location.value.directoryToken,
-        operationId: crypto.randomUUID(),
-        projectKind: "canvas",
-        name: `${saved.name.slice(0, 85)}（独立画布）`,
-        canvasSeed: seed,
+      const result = await window.desktop.projects.drama({ projectHandle: saved.projectHandle });
+      if (!result.ok || !result.value) throw new Error("短剧尚未就绪");
+      setDramaImport({
+        handle: saved.projectHandle,
+        name: saved.name,
+        episodes: result.value.episodes.map((episode) => ({
+          episodeNo: episode.episode_no,
+          title: episode.title,
+        })),
       });
-      if (!created.ok) return homeError(created.error.code);
-      await leaveCanvas(false, async () => ({
-        ok: true,
-        requestId: crypto.randomUUID(),
-        value: { disposition: "opened", session: created.value },
-      }));
     } catch {
       setProjectError("独立画布创建失败；原短剧项目和画布未删除。");
     } finally {
@@ -5068,10 +5158,20 @@ export function App() {
     }
   };
 
+  const dramaImportHandle = dramaImport?.handle;
+  async function previewDramaImport(scope: DramaCanvasImportScope) {
+    if (!dramaImportHandle) throw new Error("短剧未打开");
+    const result = await window.desktop.projects.dramaCanvasImportPreview({
+      ...scope,
+      projectHandle: dramaImportHandle,
+    });
+    if (!result.ok) throw new Error(result.error.message ?? "无法预览导入范围");
+    return result.value;
+  }
+
   async function leaveCanvas(
     create = false,
-    openNext?: () => ReturnType<typeof window.desktop.projects.open>,
-    recentId?: string,
+    openNext?: () => Promise<ProjectResult<ProjectValues["open"]>>,
   ) {
     if (!projectSession || writing || importing || dragging || uploadingNodes) return false;
     setWriting(true);
@@ -5116,7 +5216,7 @@ export function App() {
         setProjectError(closed.error.messageKey);
         return;
       }
-      if (next) await enterProject(next, recentId);
+      if (next) await enterProject(next);
       else {
         assetScope.current = undefined;
         persistence.load(null);
@@ -5280,6 +5380,35 @@ export function App() {
           }}
         />
       )}
+      {dramaImport && dramaImport.handle === projectSession.projectHandle && (
+        <DramaCanvasImportDialog
+          episodes={dramaImport.episodes}
+          preview={previewDramaImport}
+          close={() => setDramaImport(undefined)}
+          create={async (scope, sourceRevision, allowGaps) => {
+            const location = await window.desktop.dialogs.selectProjectParent();
+            if (!location.ok) throw new Error(location.error.message ?? "无法选择画布存放位置");
+            if (location.value.cancelled) return false;
+            const directoryToken = location.value.directoryToken;
+            const left = await leaveCanvas(false, async () => {
+              const result = await window.desktop.projects.dramaCanvasImport({
+                ...scope,
+                projectHandle: dramaImport.handle,
+                sourceRevision,
+                allowGaps,
+                name: `${dramaImport.name.slice(0, 85)}（独立画布）`,
+                directoryToken,
+                operationId: crypto.randomUUID(),
+              });
+              if (!result.ok)
+                throw new Error(result.error.message ?? "独立画布创建失败；原短剧未变更。");
+              return { ...result, value: { disposition: "opened", session: result.value } };
+            });
+            if (left) setDramaImport(undefined);
+            return !!left;
+          }}
+        />
+      )}
       {enrollAsset && dramaHandle === projectSession.projectHandle && (
         <HumanEnroll
           projectHandle={projectSession.projectHandle}
@@ -5293,26 +5422,7 @@ export function App() {
       {dramaHandle === projectSession.projectHandle && (
         <DramaStudio
           key={dramaHandle}
-          activeRecentId={activeRecentId}
           flushBeforeClose={flushDrama}
-          projectTabs={dramaTabs.flatMap(
-            (id) => recentProjects.find((project) => project.recentEntryId === id) ?? [],
-          )}
-          navigateProject={async (entry, remove) => {
-            if (projectBusy || writing) return;
-            const current = entry.recentEntryId === activeRecentId;
-            if (current && !remove) return;
-            if (!remove) {
-              await leaveCanvas(
-                false,
-                () => window.desktop.projects.openRecent({ recentEntryId: entry.recentEntryId }),
-                entry.recentEntryId,
-              );
-              return;
-            }
-            if (current && !(await leaveCanvas())) return;
-            setDramaTabs((previous) => previous.filter((id) => id !== entry.recentEntryId));
-          }}
           projectHandle={dramaHandle}
           projectId={projectSession.projectId}
           withAssistant={withDramaAssistant}
@@ -5371,6 +5481,7 @@ export function App() {
               return !!(await saveCanvas(projectSession));
             },
             character: setCharacterNodeId,
+            history: setVersionNodeId,
             canCreate: persistence.loaded && !writing && nodes.length < 1000,
             batching: assetBatchBusy || writing || importing,
             generate: generateDramaAssets,
@@ -5416,7 +5527,17 @@ export function App() {
             },
             fill: (node, source) => {
               if (node.data.kind === "script") return;
-              const target = { nodeId: node.id, kind: node.data.kind };
+              const target = {
+                nodeId: node.id,
+                kind: node.data.kind,
+                ...(canReplaceImageNode(node.data) &&
+                node.data.drama &&
+                "type" in node.data.drama &&
+                (node.data.drama.type === "scene" || node.data.drama.type === "prop") &&
+                node.data.assetId
+                  ? { replaceAssetId: node.data.assetId }
+                  : {}),
+              };
               if (source === "upload") void importMedia(target);
               else {
                 setProjectError("");
@@ -6166,9 +6287,11 @@ export function App() {
                                     colorMode="light"
                                     proOptions={{ hideAttribution: true }}
                                   >
+                                    <CanvasStoreBridge storeRef={flowStore} />
                                     <CanvasBackgroundLayer
                                       background={viewPreferences.background}
                                     />
+                                    <CanvasZoomRuler />
                                     <CanvasViewControls
                                       background={viewPreferences.background}
                                       setBackground={(background) =>
@@ -7267,11 +7390,12 @@ export function App() {
                 <LibraryLocationDialog
                   handle={libraryNode.handle}
                   close={() => setLibraryNode(undefined)}
-                  confirm={async (folderId) => {
+                  confirm={async (folderId, name) => {
                     const result = await window.desktop.projects.registerLibrary({
                       projectHandle: libraryNode.handle,
                       assetId: libraryNode.assetId,
                       ...(folderId && { folderId }),
+                      ...(name && { name }),
                     });
                     if (!result.ok) throw Error(result.error.message ?? "加入资产库失败");
                     setLibraryNotice({ handle: libraryNode.handle });

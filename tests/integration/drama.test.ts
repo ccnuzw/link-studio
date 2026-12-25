@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { settleDramaImageParams } from "../../packages/link-studio-core/src/drama-image-params";
+import { exportDramaScriptMarkdown } from "../../packages/link-studio-core/src/drama-script";
 import { modelGenerationOptions } from "../../packages/link-studio-core/src/media-generation";
 import { ProviderError } from "../../packages/provider-runtime/src/runner";
 import { applyCanvas, projectCanvas } from "../../src/main/project/canvas";
@@ -63,7 +64,11 @@ test("片段转写保留启动时原稿指纹，两种格式重开后由小灵�
     const registry = {
       withDramaTextModel: (_preferred: string, task: (model: object) => unknown) => task({}),
       dramaAssetStage: async (_model: object, step: string, variables: { assets: unknown[] }) => {
-        expect(variables.assets).toEqual([{ node_id: "n1", name: "信使" }]);
+        expect(variables.assets).toEqual(
+          step === "adapt_h3"
+            ? [{ node_id: "n1", name: "信使", image: true, voice: false }]
+            : [{ node_id: "n1", name: "信使" }],
+        );
         await gate;
         return { prompt: `${step} @[信使](n1)` };
       },
@@ -519,6 +524,69 @@ test("删集在事务内重新检查规划和任务，拒绝时不改画布和�
   }
 });
 
+test("旧 Markdown 项目重开惰性迁移结构化剧本，保存结构稿仍保留 script_md 下游契约", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-structured-reopen-"));
+  let store = await ProjectStore.create(root, "结构化迁移");
+  try {
+    await createDrama(store, {
+      title: "夜航",
+      script: "## 1-1 夜/外 · 码头\n阿遥：走。",
+    });
+    await store.updateGeneration((state) => {
+      const doc = requireTestValue(dramaDocument(state));
+      delete doc.structured_script;
+      return { changed: true, result: null };
+    });
+    const directory = store.directory;
+    const revisionBeforeOpen = store.revision;
+    await store.close();
+
+    store = await ProjectStore.open(directory);
+    expect(store.revision).toBe(revisionBeforeOpen + 1);
+    const migrated = requireTestValue(dramaDocument(store.snapshot));
+    const structured = requireTestValue(migrated.structured_script);
+    expect(structured.episodes["1"]?.scenes[0]).toMatchObject({
+      int_ext: "exterior",
+      time_label: "夜",
+    });
+    const scene = requireTestValue(structured.episodes["1"]?.scenes[0]);
+    Object.assign(scene, { in_point: 0.5, out_point: 2.5, duration: 2, local_meta: "keep" });
+    const saved = await saveDramaScript(store, {
+      episode_no: 1,
+      revision: requireTestValue(migrated.episodes[0]).revision ?? 1,
+      structured: requireTestValue(structured.episodes["1"]),
+    });
+    expect(saved.episodes[0]?.script_md).toBe(
+      exportDramaScriptMarkdown(
+        1,
+        requireTestValue(saved.structured_script?.episodes["1"]),
+        requireTestValue(saved.structured_script),
+      ),
+    );
+    expect(saved.structured_script?.episodes["1"]?.scenes[0]).toMatchObject({
+      in_point: 0.5,
+      out_point: 2.5,
+      duration: 2,
+      local_meta: "keep",
+    });
+
+    const reopenedDirectory = store.directory;
+    await store.close();
+    store = await ProjectStore.open(reopenedDirectory);
+    expect(
+      dramaDocument(store.snapshot)?.structured_script?.episodes["1"]?.scenes[0],
+    ).toMatchObject({
+      in_point: 0.5,
+      out_point: 2.5,
+      duration: 2,
+      local_meta: "keep",
+    });
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("手写剧本以单集版本保存，其他集不冲突，旧稿与锁集不能覆盖新稿", async () => {
   const root = await mkdtemp(join(tmpdir(), "drama-paper-")),
     store = await ProjectStore.create(root, "手写剧本");
@@ -548,6 +616,89 @@ test("手写剧本以单集版本保存，其他集不冲突，旧稿与锁集�
     expect(
       requireTestValue(dramaDocument(store.snapshot)).episodes.map((item) => item.script_md),
     ).toEqual(["第一集修改", ""]);
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("结构化剧本及人物别名并发安全地保存并在重开后保留", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-structured-script-"));
+  let store = await ProjectStore.create(root, "结构化剧本");
+  try {
+    await createDrama(store, { title: "来信", script: "初始稿。" });
+    await saveDramaScript(store, {
+      episode_no: 1,
+      revision: 1,
+      script_md: "第1集：夜访\n前言：门外下雨。\n1-1 夜/外 · 老码头\n阿遥：船马上要开了。",
+    });
+    const firstDocument = requireTestValue(dramaDocument(store.snapshot));
+    const expanded = await addDramaEpisode(store, {
+      revision: firstDocument.revision,
+      title: "后续",
+      script_md: "",
+    });
+    await saveDramaScript(store, {
+      episode_no: 2,
+      revision: 1,
+      episodeOrder: requireTestValue(expanded.episode_order),
+      script_md: "阿遥：仍在等船。",
+    });
+    const document = requireTestValue(dramaDocument(store.snapshot));
+    const structured = requireTestValue(document.structured_script);
+    const episode = requireTestValue(structured.episodes["1"]);
+    expect(episode.heading).toContain("第1集");
+    expect(episode.preface).toContain("前言：门外下雨。");
+    expect(episode.scenes[0]).toMatchObject({ time_label: "夜", int_ext: "exterior" });
+    expect(episode.scenes[0]?.elements.map((item) => item.type)).toEqual(["character", "dialogue"]);
+    const character = requireTestValue(
+      structured.entities.find((item) => item.type === "character"),
+    );
+    const renamed = {
+      ...character,
+      name: "阿遥（确认）",
+      aliases: [character.name],
+      confirmed: true,
+    };
+    await store.updateGeneration((state) => {
+      requireTestValue(requireTestValue(dramaDocument(state)).episodes[1]).locked = true;
+      return { changed: true, result: null };
+    });
+    await expect(
+      saveDramaScript(store, {
+        episode_no: 1,
+        revision: requireTestValue(document.episodes[0]).revision,
+        script_md: requireTestValue(document.episodes[0]).script_md,
+        entities: [{ id: character.id, previous: character, value: renamed }],
+      }),
+    ).rejects.toMatchObject({ code: "DRAMA_EPISODE_LOCKED" });
+    await store.updateGeneration((state) => {
+      requireTestValue(requireTestValue(dramaDocument(state)).episodes[1]).locked = false;
+      return { changed: true, result: null };
+    });
+    await saveDramaScript(store, {
+      episode_no: 1,
+      revision: requireTestValue(document.episodes[0]).revision,
+      script_md: requireTestValue(document.episodes[0]).script_md,
+      entities: [{ id: character.id, previous: character, value: renamed }],
+    });
+    await expect(
+      saveDramaScript(store, {
+        episode_no: 1,
+        revision: 2,
+        script_md: "旧写回",
+        entities: [{ id: character.id, previous: character, value: renamed }],
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_APPROVAL_STALE" });
+    const directory = store.directory;
+    await store.close();
+    store = await ProjectStore.open(directory);
+    const reopened = requireTestValue(dramaDocument(store.snapshot));
+    expect(
+      reopened.structured_script?.entities.find((item) => item.id === character.id),
+    ).toMatchObject({ name: "阿遥（确认）", aliases: ["阿遥"] });
+    expect(reopened.episodes[0]?.script_md).toContain("阿遥（确认）：船马上要开了。");
+    expect(reopened.episodes[1]?.script_md).toContain("阿遥（确认）：仍在等船。");
   } finally {
     await store.close();
     await rm(root, { recursive: true, force: true });
@@ -1955,6 +2106,64 @@ test("短剧写入需要同一运行先读，审批重放幂等，过期修改�
     await store.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("时间线主轨无素材引用的可渲染片段仍可合成", async () => {
+  const doc = {
+    title: "黑场",
+    revision: 1,
+    overview_revision: 1,
+    outline_md: "",
+    characters_md: "",
+    episodes: [
+      {
+        episode_no: 1,
+        title: "第一集",
+        synopsis: "",
+        script_md: "黑场",
+        locked: true,
+        timeline: {
+          revision: 1,
+          tracks: [
+            {
+              id: "main",
+              kind: "main" as const,
+              name: "主轨",
+              muted: false,
+              hidden: false,
+              locked: false,
+              clips: [
+                {
+                  id: "gap",
+                  type: "video" as const,
+                  ref: null,
+                  startMs: 0,
+                  inMs: 0,
+                  outMs: 1000,
+                  muted: false,
+                  volume: 100,
+                  fadeInMs: 0,
+                  fadeOutMs: 0,
+                  overlay: null,
+                  text: null,
+                  host: null,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  await expect(
+    estimateDramaJob(
+      doc as Parameters<typeof estimateDramaJob>[0],
+      { step: "compose", episodes: [1] },
+      {} as SettingsRegistry,
+    ),
+  ).resolves.toMatchObject({
+    compose_input: { asset_ids: [], timeline: { revision: 1 } },
+  });
 });
 
 test("旧项目缺少可选版本时仍可生成任务审批指纹", () => {
