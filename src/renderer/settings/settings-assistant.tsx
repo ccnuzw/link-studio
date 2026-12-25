@@ -298,6 +298,7 @@ export function SettingsAssistant({
   const [model, setModel] = useAssistantModelPreference();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [deciding, setDeciding] = useState(false);
   const { busy, run } = useAssistantAction(setError);
   const { events, state, readError, refreshSession, history, recordFeedback } = useAssistantSession(
     session,
@@ -327,12 +328,18 @@ export function SettingsAssistant({
       : !!provider);
   const lastRunStatus = events.findLast(({ type }) => type === "run.status");
 
-  const decide = (input: Omit<SettingsInput<"agentDecide">, "sessionId">) =>
-    run(async () => {
-      const result = await window.desktop.settings.agentDecide({ sessionId: session, ...input });
-      await refreshSession();
-      if (!result.ok) setError(result.code);
-    });
+  const decide = async (input: Omit<SettingsInput<"agentDecide">, "sessionId">) => {
+    setDeciding(true);
+    try {
+      await run(async () => {
+        const result = await window.desktop.settings.agentDecide({ sessionId: session, ...input });
+        await refreshSession();
+        if (!result.ok) setError(result.code);
+      });
+    } finally {
+      setDeciding(false);
+    }
+  };
 
   useEffect(() => {
     if (listState !== "loading") return;
@@ -788,7 +795,7 @@ export function SettingsAssistant({
           editor={editor}
           settings
           message={message}
-          busy={busy}
+          busy={busy && !deciding}
           running={Boolean(state?.activeRun)}
           onText={setMessage}
         />
