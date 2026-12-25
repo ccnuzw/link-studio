@@ -3,13 +3,22 @@ import type {
   DramaDocument,
   DramaSourcePreview,
 } from "../../../packages/link-studio-core/src/drama.ts";
+import { isDramaSceneHeading } from "../../shared/drama-scene-heading.ts";
 import { ProjectError } from "./errors.ts";
 
-const episode = /^第[零〇一二三四五六七八九十百千万两0-9]+集[^\n]*$/u;
+const episode = /^第\s*[零〇一二三四五六七八九十百千万两0-9]+\s*集/u;
 const chapter = /^第[零〇一二三四五六七八九十百千万两0-9]+[章节回卷][^\n]*$/u;
 const dialogue = /^[\p{Script=Han}A-Za-z·]{1,16}(?:[（(][^）)\n]{0,30}[）)])?[：:].+/su;
-const scene =
-  /^(?:[0-9]+[-－.][0-9]+(?:[\t\f\r ]|[：:、]).*|[0-9]+\s*[.．、]\s*(?:内外|[内外])景(?:[\t\f\r ·•：:、]).*|场景[：:].*|[内外]景(?:[\t\f\r ]|[：:、]).*|(?:日|夜)[\t\f\r ·/／].*)$/su;
+const openingCue =
+  /^(?:△\s*\S|【(?:画面|镜头|镜头语言|镜头转换|空镜)】|【字幕[:：][^】]+】|【闪回[^】]*】)/u;
+
+function scriptLine(line: string) {
+  return trimSpace(line)
+    .replace(/^#{1,6}\s+/u, "")
+    .replace(/^\*\*(.+)\*\*$/u, "$1")
+    .trim();
+}
+
 const noise =
   /^(?:(?:https?:\/\/|www\.)[^\t\n\f\r ]+|(?:求推荐票|求月票|求订阅|求收藏|求打赏|笔趣阁|顶点小说|起点中文网).*|[（(]?(?:本章完|未完待续)[）)]?[。！!]*|作者有话说.*|PS[：:].*)$/isu;
 type Unit = { kind: string; title: string; text: string };
@@ -101,15 +110,16 @@ function paragraphUnits(text: string, kind: string, title = ""): Unit[] {
 function markedUnits(
   text: string,
   kind: string,
-  marker: RegExp,
+  marker: (line: string) => boolean,
   issues: DramaSourcePreview["issues"],
 ): Unit[] {
   const units: Unit[] = [];
   let current: Unit = { kind: "prologue", title: "序", text: "" };
   for (const line of text.split(/(?<=\n)/u)) {
-    if (marker.test(trimSpace(line))) {
+    const title = scriptLine(line);
+    if (marker(title)) {
       units.push(current);
-      current = { kind, title: trimSpace(line), text: "" };
+      current = { kind, title, text: "" };
     }
     current.text += line;
   }
@@ -118,7 +128,7 @@ function markedUnits(
   return units.flatMap((unit) => {
     const part = trimSpace(unit.text);
     if (!part) return [];
-    if (unit.kind !== "prologue" && part === unit.title) {
+    if (unit.kind !== "prologue" && !part.includes("\n") && scriptLine(part) === unit.title) {
       issues.push({ kind: "empty", count: 1, message: "丢弃空单元" });
       return [];
     }
@@ -152,12 +162,14 @@ export function preflightDramaSource(script: string, sourceKind?: "script" | "no
   if (removed)
     issues.push({ kind: "noise_removed", count: removed, message: `清掉 ${removed} 行插入语` });
   const clean = trimSpace(lines.join("\n"));
-  const nonempty = lines.map(trimSpace).filter(Boolean);
-  const matches = (pattern: RegExp) => nonempty.filter((line) => pattern.test(line)).length;
-  const episodeCount = matches(episode),
-    sceneCount = matches(scene),
-    chapterCount = matches(chapter);
-  const dialogues = matches(dialogue);
+  const nonempty = lines.map(scriptLine).filter(Boolean);
+  const isEpisode = (line: string) => episode.test(line);
+  const isChapter = (line: string) => chapter.test(line);
+  const matches = (predicate: (line: string) => boolean) => nonempty.filter(predicate).length;
+  const episodeCount = matches(isEpisode),
+    sceneCount = matches(isDramaSceneHeading),
+    chapterCount = matches(isChapter);
+  const dialogues = matches((line) => dialogue.test(line));
   const quotes = nonempty.filter((line) => line.includes("“") && line.includes("”")).length;
   const total = nonempty.length;
   const kindGuess =
@@ -170,18 +182,18 @@ export function preflightDramaSource(script: string, sourceKind?: "script" | "no
   const kindSignals = `找到 ${episodeCount} 个分集标记、${chapterCount} 个章节标题、${sceneCount} 个场次头；对白行占 ${percent}%`;
   const marker =
     episodeCount >= 2
-      ? episode
+      ? isEpisode
       : (sourceKind ?? kindGuess) === "script" && sceneCount >= 3
-        ? scene
+        ? isDramaSceneHeading
         : chapterCount >= 2
-          ? chapter
+          ? isChapter
           : null;
   const kind =
-    marker === episode
+    marker === isEpisode
       ? "episode"
-      : marker === scene
+      : marker === isDramaSceneHeading
         ? "scene"
-        : marker === chapter
+        : marker === isChapter
           ? "chapter"
           : "chunk";
   const units = marker ? markedUnits(clean, kind, marker, issues) : paragraphUnits(clean, kind);
@@ -201,6 +213,23 @@ export function importPastedDrama(script: string, episodeSeconds = 60) {
     throw new ProjectError("VALIDATION_FAILED", "单集时长须为 30 到 180 秒");
   const parsed = preflightDramaSource(script, "script");
   const { units } = parsed;
+  // Strip project introductions from the editable script, not from source units or their numbering.
+  let bodyUnit = 0;
+  let bodyOffset = 0;
+  outer: for (const [index, unit] of units.entries()) {
+    let offset = 0;
+    for (const raw of unit.text.split("\n")) {
+      const line = scriptLine(raw);
+      if (episode.test(line) || isDramaSceneHeading(line) || openingCue.test(line)) {
+        bodyUnit = index;
+        bodyOffset = offset;
+        break outer;
+      }
+      offset += raw.length + 1;
+    }
+  }
+  const bodyText = (unit: Unit, index: number) =>
+    index < bodyUnit ? "" : index === bodyUnit ? unit.text.slice(bodyOffset) : unit.text;
   const marked = units.some((unit) => unit.kind === "episode");
   const episodes: DramaDocument["episodes"] = [];
   let start = 0;
@@ -210,12 +239,19 @@ export function importPastedDrama(script: string, episodeSeconds = 60) {
     const group = units.slice(start, end);
     const heading = group.find((unit) => unit.kind === "episode") ?? group[0];
     if (!heading) return;
-    const title = Array.from(heading.title).slice(0, 255).join("");
+    const title = heading.title;
     const script_md = group
-      .map((unit) =>
-        unit.text
+      .map((unit, index) => bodyText(unit, start + index))
+      .filter(Boolean)
+      .map((text) =>
+        text
           .split("\n")
-          .map((line) => (scene.test(trimSpace(line)) ? `**${line}**` : line))
+          .map((line) => {
+            const normalized = scriptLine(line);
+            return normalized === trimSpace(line) && isDramaSceneHeading(normalized)
+              ? `**${line}**`
+              : line;
+          })
           .join("\n"),
       )
       .join("\n\n");
@@ -236,7 +272,7 @@ export function importPastedDrama(script: string, episodeSeconds = 60) {
       if (seenEpisode) flush(index);
       seenEpisode = true;
     }
-    chars += Array.from(unit.text).length;
+    chars += runeCount(bodyText(unit, index));
     if (!marked && chars >= Math.floor((episodeSeconds * 1000) / 60)) flush(index + 1);
   }
   flush(units.length);

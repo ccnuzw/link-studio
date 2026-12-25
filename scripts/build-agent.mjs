@@ -21,15 +21,20 @@ function collectPackage(source) {
     directory = dirname(directory);
   }
 }
-const provenance = JSON.parse(
-  readFileSync(join(root, "packages/agent-runtime/upstream/provenance.json"), "utf8"),
-);
+const runtimeCore = join(root, "packages/agent-runtime/runtime-core");
+const provenance = JSON.parse(readFileSync(join(runtimeCore, "provenance.json"), "utf8"));
 for (const [path, originalHash] of Object.entries(provenance.sha256)) {
   const actual = createHash("sha256")
-    .update(readFileSync(join(root, "packages/agent-runtime/upstream", path)))
+    .update(readFileSync(join(runtimeCore, path)))
     .digest("hex");
   if (actual !== (provenance.localPatches[path]?.sha256 ?? originalHash))
     throw new Error(`Agent 上游来源指纹不符：${path}`);
+}
+for (const [path, addition] of Object.entries(provenance.localAdditions ?? {})) {
+  const actual = createHash("sha256")
+    .update(readFileSync(join(runtimeCore, path)))
+    .digest("hex");
+  if (actual !== addition.sha256) throw new Error(`Agent 本地来源指纹不符：${path}`);
 }
 await build({
   configFile: false,
@@ -79,14 +84,8 @@ await cp(dirname(wasm), join(output, "node_modules/quickjs-wasi"), {
   dereference: true,
 });
 await writeFile(join(output, "package.json"), '{"type":"module","private":true}\n');
-await cp(
-  join(root, "packages/agent-runtime/upstream/UPSTREAM-LICENSE"),
-  join(output, "UPSTREAM-LICENSE"),
-);
-await cp(
-  join(root, "packages/agent-runtime/upstream/provenance.json"),
-  join(output, "provenance.json"),
-);
+await cp(join(runtimeCore, "UPSTREAM-LICENSE"), join(output, "UPSTREAM-LICENSE"));
+await cp(join(runtimeCore, "provenance.json"), join(output, "provenance.json"));
 await cp(join(root, "resources/agent"), join(output, "licenses"), { recursive: true });
 const inventory = [];
 for (const [key, { directory, metadata }] of [...dependencies].sort()) {

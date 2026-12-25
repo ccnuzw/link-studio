@@ -6,7 +6,6 @@ import type {
   DramaStartRatio,
   PluginView,
   ProviderView,
-  RecentProject,
 } from "@link-studio/core";
 import {
   canvasAgentMediaModels,
@@ -20,7 +19,7 @@ import {
   requirePresent,
   settleDramaImageParams,
 } from "@link-studio/core";
-import { ArrowUp, Clapperboard, FileText, X } from "lucide-react";
+import { ArrowUp, Clapperboard, FileText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAssistantAction } from "../assistant/use-assistant-session";
 import { t, useLocale } from "../i18n";
@@ -123,10 +122,7 @@ function sourceIssue(
 }
 
 export function DramaStudio({
-  projectTabs,
-  activeRecentId,
   flushBeforeClose,
-  navigateProject,
   projectHandle,
   projectId,
   withAssistant,
@@ -141,10 +137,7 @@ export function DramaStudio({
   close,
   makeIndependentCanvas,
 }: {
-  projectTabs?: RecentProject[];
-  activeRecentId?: string;
   flushBeforeClose: React.RefObject<(() => Promise<boolean>) | null>;
-  navigateProject?: (entry: RecentProject, remove: boolean) => Promise<void>;
   projectHandle: string;
   projectId: string;
   withAssistant: boolean;
@@ -161,17 +154,6 @@ export function DramaStudio({
 }) {
   const locale = useLocale();
   const [doc, setDoc] = useState<DramaDocument | null>();
-  const switching = useRef(false);
-  async function visitTab(entry: RecentProject, remove: boolean) {
-    if (switching.current || !navigateProject) return;
-    switching.current = true;
-    try {
-      if ((!remove || entry.recentEntryId === activeRecentId) && !(await flushNavigation())) return;
-      await navigateProject(entry, remove);
-    } finally {
-      switching.current = false;
-    }
-  }
   const acceptDocument = (next: DramaDocument) =>
     setDoc((current) => (current && current.revision > next.revision ? current : next));
   const [statuses, setStatuses] = useState<Record<string, AutosaveStatus>>({});
@@ -781,41 +763,6 @@ export function DramaStudio({
     <DramaFlushers.Provider value={writers}>
       <DramaSaveStatus.Provider value={reportSave}>
         <main className="drama-studio" aria-label={t("dramaInternal.studio.label", locale)}>
-          {projectTabs && projectTabs.length > 1 && (
-            <nav
-              className="drama-project-tabs"
-              aria-label={t("dramaInternal.studio.openProjects", locale)}
-            >
-              {projectTabs.map((entry) => (
-                <div
-                  key={entry.recentEntryId}
-                  data-current={entry.recentEntryId === activeRecentId}
-                >
-                  <button
-                    type="button"
-                    aria-current={entry.recentEntryId === activeRecentId ? "page" : undefined}
-                    title={entry.displayName}
-                    onClick={() => void visitTab(entry, false)}
-                  >
-                    <Clapperboard size={13} />
-                    <span>{entry.displayName}</span>
-                    {entry.activity && <small>{entry.activity.label}</small>}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t("dramaInternal.studio.closeTab", locale).replace(
-                      "{title}",
-                      () => entry.displayName,
-                    )}
-                    title={t("dramaInternal.studio.closeTabHint", locale)}
-                    onClick={() => void visitTab(entry, true)}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ))}
-            </nav>
-          )}
           {doc ? (
             <DramaWorkspaceHeader
               doc={doc}
@@ -985,7 +932,11 @@ export function DramaStudio({
                   </div>
                   <span className="drama-source-step">01 / 03</span>
                 </div>
-                <fieldset data-ui-group aria-label={t("dramaInternal.studio.sourceLabel", locale)}>
+                <fieldset
+                  data-ui-group
+                  className="drama-source-switch"
+                  aria-label={t("dramaInternal.studio.sourceLabel", locale)}
+                >
                   <button
                     type="button"
                     aria-pressed={sourceTab === "file"}
@@ -1940,6 +1891,7 @@ export function DramaStudio({
                                       <EpisodePaper
                                         projectHandle={projectHandle}
                                         episode={ep}
+                                        document={doc}
                                         episodeOrder={doc.episode_order ?? 0}
                                         registerFlush={flushPaper}
                                         saved={(next) =>

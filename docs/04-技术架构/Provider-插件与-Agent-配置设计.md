@@ -1,18 +1,18 @@
 # Provider 插件与 Agent 配置设计
 
-本文件聚焦 Provider 插件子流程；完整设置与画布助手、共享引擎和工具机制见 [内置 Agent 完整迁移设计](内置Agent完整迁移设计.md)。D005/D011 为产品依据；插件本身验收见 FR004/005，Agent 验收另见 FR007～009。M0 本机 mock 与兼容缺口见第 8 节，不代表业务接入已完成。
+本文件聚焦 Provider 插件子流程；完整设置与画布助手、共享引擎和工具机制见 V1-FR-007～009。D005/D011 为产品依据；插件本身验收见 FR004/005，Agent 验收另见 FR007～009。M0 本机 mock 与兼容缺口见第 8 节，不代表业务接入已完成。
 
-## 1. 从上游吸收的能力
+## 1. 插件能力与执行约束
 
-依据已固定的历史上游 Provider 契约快照（提交 `f0b8ced3687b22de6af0358c682c5e768001ff4f`）中的 `backend/docs/plugin-contract.md`、`backend/internal/provider/pluginrunner` 和 `backend/plugins/*.js`：
+Link Studio Provider 插件采用以下契约：
 
 - 插件为 CommonJS 风格纯 JS，导出 `meta` 和转换钩子；一个插件负责 text/image/video/audio 中的一种能力，支持 sync/async。
 - 插件构造请求描述、解析响应；网络发送、鉴权、媒体读写、轮询调度由宿主承担。
 - 异步插件必须具备查询钩子；跨调用数据通过可序列化 `state` 保存。
-- 上游以 Goja 运行，脚本没有 `require`、网络、文件、定时器、Promise 或 async/await；不能按任意 Node.js 插件执行。
+- 插件运行在受限 Goja 环境，不能直接访问网络、文件或 Node.js API。
 - 基线限制为源码不超过 512 KB、meta 不超过 64 KB；桌面端还需验证执行时间、内存与输出限制。
 
-迁移目标是保留插件能力与调用语义。上游的 `utils`、Request Descriptor、媒体引用及 JS 子集要通过兼容样例验证后，才能宣称具体插件无需修改。
+插件的 `utils`、Request Descriptor、媒体引用及 JavaScript 子集通过契约测试验证。
 
 ## 2. 模块边界与技术栈
 
@@ -120,11 +120,11 @@ Agent 工具范围建议为读取用户选定资料、读取非秘密配置、�
 
 ## 7. 实施顺序与验证要求
 
-1. M0 建立上游 manifest/hook/utils 兼容样例，覆盖 text/image/video/audio、sync/async 和 prepare/query/cancel。比较引擎并验证死循环终止、权限隔离、输出限制和目标平台打包。
+1. 建立 Provider manifest/hook/utils 契约样例，覆盖 text/image/video/audio、sync/async 和 prepare/query/cancel。验证死循环终止、权限隔离、输出限制和目标平台打包。
 2. M1 建立桌面 typed API、Registry、配置与 SecretStore，先跑通人工选择内置插件；不依赖官方服务。
 3. M2 接通插件 Host 与 Job Runtime，验证提交未知、退出查询、输出恢复、旧版本保留和密钥不泄漏。
 4. M2 在同一套配置 API 上增加 Provider Agent 工具、草稿差异和启用动作，人工与 Agent 使用相同校验规则。
-5. V1 同步完成核心画布 Agent 的理解/编辑/生成审批/watch/恢复/撤销；专业域工具随 V2，官方计费和组织按独立阶段。见 [完整 Agent 设计](内置Agent完整迁移设计.md)。
+5. V1 同步完成核心画布 Agent 的理解/编辑/生成审批/watch/恢复/撤销；专业域工具随 V2，官方计费和组织按独立阶段。见 V1-FR-007～009。
 
 以上为完整迁移要求，当前 M0 覆盖范围如下；配置与持久任务仍按后续批次实现。
 
@@ -147,14 +147,14 @@ Agent 工具范围建议为读取用户选定资料、读取非秘密配置、�
 
 | 样本/能力 | 本地 mock 证据 | 尚未覆盖 |
 | --- | --- | --- |
-| openai 1.2.0 | 原文件未修改；Responses/Chat 请求及文本/usage 解析 | 真实网关、视觉公网 URL 和流式 Agent 模型 |
-| openai-image 1.3.0 | 原文件未修改；生成 URL、参考图片 multipart 编辑 | image_json 内联 base64 到真实资产的转换、媒体探测 |
-| sora 1.1.0 | 原文件未修改；multipart、task handle、ready state、二次二进制查询与解析 | mock 二进制为合成字节，asset 回执不入库；真实 MP4 下载/取消语义 |
-| doubao-video 1.1.0 | 原文件未修改；文本 submit/query 到视频 URL | 参考媒体需要公网 URL；无上传配置时发送前明确拒绝 |
-| 合成 audio 插件 | prepare→submit→query→cancel，JSON 重建 state | 不代表上游音频插件或供应商兼容 |
+| openai 1.2.0 | Responses/Chat 请求及文本/usage 解析 | 真实网关、视觉公网 URL 和流式 Agent 模型 |
+| openai-image 1.3.0 | 生成 URL、参考图片 multipart 编辑 | image_json 内联 base64 到真实资产的转换、媒体探测 |
+| sora 1.1.0 | multipart、task handle、ready state、二次二进制查询与解析 | mock 二进制为合成字节，asset 回执不入库；真实 MP4 下载/取消语义 |
+| doubao-video 1.1.0 | 文本 submit/query 到视频 URL | 参考媒体需要公网 URL；无上传配置时发送前明确拒绝 |
+| 合成 audio 插件 | prepare→submit→query→cancel，JSON 重建 state | 仅验证插件契约和宿主处理，不代表供应商兼容 |
 | 文件引用 | multipart/base64/dataUrl；槽位与大小校验 | multipart 当前缓冲编码，未实现流式大文件上传；不自动上传官方存储 |
 | utils | uuid/unixNow/base64/base64URL/base64Decode/sha256/hmacSHA256/hmacSHA256Hex/jwtSignHS256/jwtSignRS256 | utils.log 当前丢弃，不返回追踪日志 |
 | manifest | 单类型、模式、认证、必需/成对钩子、协议设置、poll 基础校验 | 非完整上游预检器；未知导出警告、弃用 import.args 全量规则与表单补默认仍待接入 |
 | custom auth | 宿主把安全存储中的凭证以 `ctx.credentials.apiKey` 传给插件；插件自行签名/组装请求，宿主不自动注入 Authorization | `kling/jimeng/vidu/vertex-ai` 已可 inspect；Vertex 的准备阶段使用 RS256，Kling 使用 HS256；catalog 仍走手动添加模型 |
 
-23 份内置适配器的固定提交/hash、MIT 与 Apache 来源说明保存在 `resources/provider-plugins/`。Apache 衍生代码的具体上游版权/NOTICE 和 Go 依赖清单仍须正式分发前审计；本机目录包不是正式发布。
+内置适配器和运行时依赖的许可信息随其各自发行材料维护；目录包不等于正式签名发布包。

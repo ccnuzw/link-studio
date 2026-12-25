@@ -274,11 +274,16 @@ test("短剧：已建项目无可用模型时不显示输入框，重新启用�
     await page.getByRole("button", { name: "新增一集", exact: true }).click();
     const newEpisode = page.getByRole("button", { name: "第 202 集 · 新的一集", exact: true });
     await expect(newEpisode).toHaveAttribute("aria-current", "true");
-    await expect(page.getByLabel("分集剧本", { exact: true })).toBeEmpty();
+    await expect(page.getByLabel("第 202 集结构化剧本")).toBeVisible();
     const rail = page.getByRole("navigation", { name: "分集" });
     expect(await rail.getByRole("button").count()).toBeLessThan(45);
     await expect(page.getByRole("region", { name: "当前分集" })).toHaveCount(1);
+    await page
+      .getByRole("group", { name: "剧本编辑模式" })
+      .getByRole("button", { name: "Markdown" })
+      .click();
     const body = page.getByLabel("分集剧本", { exact: true });
+    await expect(body).toBeEmpty();
     await body.fill("尾声：灯亮了。");
     await body.press("ControlOrMeta+a");
     await page
@@ -288,12 +293,20 @@ test("短剧：已建项目无可用模型时不显示输入框，重新启用�
     await expect(body.locator("strong")).toHaveText("尾声：灯亮了。");
     await pickEpisode(page, 201);
     await pickEpisode(page, 202);
+    await page
+      .getByRole("group", { name: "剧本编辑模式" })
+      .getByRole("button", { name: "Markdown" })
+      .click();
     await expect(body.locator("strong")).toHaveText("尾声：灯亮了。");
     const original = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     await page.setViewportSize({ width: 390, height: 844 });
     await rail.getByRole("button", { name: "人物", exact: true }).click();
     await expect(page.getByRole("heading", { name: "人物传记", exact: true })).toBeVisible();
     await rail.getByRole("button", { name: "第202集", exact: true }).click();
+    await page
+      .getByRole("group", { name: "剧本编辑模式" })
+      .getByRole("button", { name: "Markdown" })
+      .click();
     await expect(body.locator("strong")).toHaveText("尾声：灯亮了。");
     await page.setViewportSize(original);
     await expect(page.locator(".drama-columns > article")).toBeVisible();
@@ -771,7 +784,7 @@ test("短剧：四批规划 204 集，选取末尾四集生成并重开", async 
       "aria-current",
       "true",
     );
-    await expect(page.getByLabel("分集剧本", { exact: true })).toHaveText("为第204集写好的剧本。");
+    await expect(page.getByLabel("第 203 集结构化剧本")).toContainText("为第204集写好的剧本。");
     await rail.getByRole("button", { name: "第 203 集 · 长路204" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "删除" }).click();
     await confirm.getByRole("button", { name: "删除", exact: true }).click();
@@ -779,12 +792,16 @@ test("短剧：四批规划 204 集，选取末尾四集生成并重开", async 
       "aria-current",
       "true",
     );
+    await page
+      .getByRole("group", { name: "剧本编辑模式" })
+      .getByRole("button", { name: "Markdown" })
+      .click();
     await page.getByLabel("分集剧本", { exact: true }).fill("补位后只改长路203。");
     await pickEpisode(page, 201);
     await page.getByRole("button", { name: "返回首页", exact: true }).click();
     await page.getByRole("button", { name: /^长剧改编/ }).click();
     await pickEpisode(page, 202);
-    await expect(page.getByLabel("分集剧本", { exact: true })).toHaveText("补位后只改长路203。");
+    await expect(page.getByLabel("第 202 集结构化剧本")).toContainText("补位后只改长路203。");
   } finally {
     finishReading();
     release();
@@ -1970,7 +1987,7 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
     const styleTrigger = setup.getByRole("button", { name: "画风", exact: true });
     await styleTrigger.click();
     const gallery = setup.getByRole("dialog", { name: "画风", exact: true });
-    await expect(gallery.getByRole("img")).toHaveCount(11);
+    await expect(gallery.getByRole("img")).toHaveCount(19);
     await expect
       .poll(() =>
         gallery
@@ -2092,6 +2109,11 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
       .toBe("https://example.com/storyboard");
     await page.getByRole("button", { name: "新增一集" }).click();
     await expect(document.getByRole("heading", { name: "第 3 集 · 新的一集" })).toBeVisible();
+    await expect(page.getByLabel("第 3 集结构化剧本")).toBeVisible();
+    await page
+      .getByRole("group", { name: "剧本编辑模式" })
+      .getByRole("button", { name: "Markdown" })
+      .click();
     await page.getByLabel("分集剧本", { exact: true }).fill("走廊里的灯亮了。");
     await pickEpisode(page, 1);
     await assistant.getByRole("button", { name: "批准修改" }).click();
@@ -2599,23 +2621,20 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
     await retryCard.getByRole("button", { name: "批准并运行", exact: true }).click();
     await assistant.getByRole("button", { name: "收起小灵", exact: true }).click();
     await stage(page, "成片");
-    const final = page.getByRole("region", { name: "本集成片" });
-    await expect(final.getByRole("heading")).toHaveText("成片已合成");
+    const tour = page.getByRole("dialog", { name: "四步完成整集" });
+    await expect(tour).toBeVisible();
+    await tour.getByRole("button", { name: "开始编辑" }).click();
+    const final = page.getByRole("complementary", { name: "导出成片" });
+    await expect(page.getByRole("region", { name: "成片预览" })).toBeVisible();
+    await expect(final.getByText("导出成片", { exact: true })).toBeVisible();
+    await expect(final.getByRole("button", { name: "导出 MP4" })).toBeVisible();
     await expect.poll(() => boardCounts).toEqual([0, 0, 0]);
-    await final.getByRole("button", { name: "播放视频" }).click();
-    await expect
-      .poll(() =>
-        final.locator("video").evaluate((video: HTMLVideoElement) => ({
-          width: video.videoWidth,
-          height: video.videoHeight,
-        })),
-      )
-      .toEqual({ width: 960, height: 720 });
     await stage(page, "片场");
     await shot().click();
     await carousel.press("ArrowLeft");
     await stage(page, "成片");
-    await expect(final.getByRole("heading")).toHaveText("成片已过期，可重新合成");
+    await expect(page.getByRole("region", { name: "成片预览" })).toBeVisible();
+    await expect(final.getByRole("button", { name: "导出 MP4" })).toBeVisible();
     await stage(page, "片场");
     await shot().click();
     await modelPicker.click();

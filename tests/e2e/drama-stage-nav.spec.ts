@@ -89,17 +89,22 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
       tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
     const rail = page.getByRole("navigation", { name: "分集" }),
       assetList = page.getByRole("region", { name: "资产列表" });
-    const script = page.getByLabel("分集剧本", { exact: true }),
+    const structuredScript = (no: number) => page.getByLabel(`第 ${no} 集结构化剧本`),
+      markdownMode = page
+        .getByRole("group", { name: "剧本编辑模式" })
+        .getByRole("button", { name: "Markdown" }),
+      script = page.getByLabel("分集剧本", { exact: true }),
       input = page.getByLabel("片段提示词");
     const url = page.url();
     await expect(tab("总览")).toHaveAttribute("aria-selected", "true");
     await expect(rail).toHaveCount(0);
     await expect(page.getByRole("progressbar", { name: "整体完成度 20%" })).toBeVisible();
     await page.getByRole("button", { name: "继续制作第 1 集" }).click();
-    await expect(script).toContainText("门口响了三声。");
+    await expect(structuredScript(1)).toContainText("门口响了三声。");
     await tab("总览").click();
     await page.getByRole("button", { name: "第 2 集 剧本", exact: true }).click();
-    await expect(script).toContainText("雨停了。");
+    await expect(structuredScript(2)).toContainText("雨停了。");
+    await markdownMode.click();
     await script.fill("二集手写回信。");
     await tab("资产管理").click();
     await expect(assetList.getByRole("heading")).toHaveText("资产管理 · 第 2 集");
@@ -216,8 +221,12 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
     await expect(page.getByRole("heading", { name: "人物传记", exact: true })).toBeVisible();
     await tab("总览").click();
     await page.keyboard.press("5");
-    await expect(page.getByRole("heading", { name: "第 2 集还没有成片" })).toBeVisible();
-    await page.getByRole("button", { name: "去片场" }).click();
+    await expect(tab("成片")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("region", { name: "成片预览" })).toBeVisible();
+    const finalGuide = page.getByRole("dialog", { name: "四步完成整集" });
+    if (await finalGuide.isVisible())
+      await finalGuide.getByRole("button", { name: "开始编辑" }).click();
+    await page.getByRole("button", { name: "返回片场补齐" }).click();
     await expect(
       segmentEditor.getByRole("listitem").filter({ hasText: "第2个片段" }),
     ).toBeVisible();
@@ -238,12 +247,12 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
       "未分类角色",
     ]);
     await page.keyboard.press("2");
-    await expect(script).toContainText("门口响了三声。");
+    await expect(structuredScript(1)).toContainText("门口响了三声。");
     expect(page.url()).toBe(url);
     await page.getByRole("button", { name: "返回首页", exact: true }).click();
     await page.getByRole("button", { name: /^两封信/ }).click();
     await page.getByRole("button", { name: "第 2 集 剧本", exact: true }).click();
-    await expect(script).toHaveText("二集手写回信。");
+    await expect(structuredScript(2)).toContainText("二集手写回信。");
     await tab("资产管理").click();
     await rail.getByRole("button", { name: /^第 1 集 ·/ }).click();
     await expect(
@@ -376,7 +385,14 @@ test("短剧可从命令面板转为独立画布且保留来源项目", async ()
     const commands = page.getByRole("dialog", { name: "命令面板" });
     await commands.getByRole("combobox", { name: "搜索命令" }).fill("转为独立画布");
     await commands.getByRole("option", { name: "转为独立画布 操作" }).click();
-    await expect(page.locator(".react-flow__node").filter({ hasText: "第一集剧本" })).toBeVisible();
+    const convert = page.getByRole("dialog", { name: "转为独立画布" });
+    await expect(convert).toContainText("将创建 1 个节点并复制 0 个素材引用");
+    await convert.getByRole("button", { name: "创建独立画布" }).click();
+    await expect(convert).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "画布名称" })).toHaveValue("旧车站（独立画布）");
+    await expect(
+      page.locator(".react-flow__node").filter({ hasText: "车站的灯亮了。" }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "命令面板" })).toHaveCount(0);
   } finally {
     await app.close();
@@ -398,8 +414,8 @@ test("短剧可从命令面板转为独立画布且保留来源项目", async ()
       });
       expect(independent.getCanvas().canvas.nodes).toContainEqual(
         expect.objectContaining({
-          id: "source-script",
-          data: expect.objectContaining({ text: "车站的灯亮了。" }),
+          id: "drama-import-script:1",
+          data: expect.objectContaining({ text: expect.stringContaining("车站的灯亮了。") }),
         }),
       );
     } finally {

@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { Value } from "@sinclair/typebox/value";
 import { DramaDocument, dramaStyles } from "../../../packages/link-studio-core/src/drama.ts";
+import {
+  ensureStructuredDramaScript,
+  syncStructuredDramaEpisode,
+} from "../../../packages/link-studio-core/src/drama-script.ts";
 import { ProviderError } from "../../../packages/provider-runtime/src/runner.ts";
 import type { SettingsRegistry } from "../settings/registry.ts";
 import { dramaDocument } from "./drama.ts";
@@ -230,6 +234,10 @@ export async function runDramaPlanning(
               updated_at: new Date().toISOString(),
             })),
           );
+          ensureStructuredDramaScript(doc);
+          for (let index = 0; index < episodes.length; index++) {
+            syncStructuredDramaEpisode(doc, next + index, "");
+          }
           plan.recent_batches = [...(plan.recent_batches ?? []), task.from].slice(-3);
           doc.status = "outlined";
           plan.cursor = task.to;

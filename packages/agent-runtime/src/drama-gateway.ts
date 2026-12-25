@@ -1,5 +1,5 @@
 import { DramaEdits, DramaJobRequest, DramaRead } from "../../link-studio-core/src/drama.ts";
-import type { Platform, RunContext, ToolDecl } from "../upstream/src/platform-client.ts";
+import type { Platform, RunContext, ToolDecl } from "../runtime-core/src/platform-client.ts";
 import { askTool, proposeQuestions, questionResult, resolveQuestions } from "./questionnaire.ts";
 import { presentationTools, type SettingsBridge } from "./settings-gateway.ts";
 import { createSkillTools, skillTools } from "./skill-tools.ts";

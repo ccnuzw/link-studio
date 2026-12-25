@@ -112,6 +112,71 @@ it.each([
     ),
   );
 });
+it("HappyWan 模板暴露全能参考、首尾帧和桌面素材上限", () => {
+  const adapter = "alibaba-video";
+  const model = "happywan-prime";
+  const config = applyKindTemplate(base, "video", false, { adapter, model });
+  expect(config.modes).toEqual(["t2v", "i2v", "omni"]);
+  expect(config.refs).toMatchObject({ image: { max: 50 }, video: { max: 10 }, audio: { max: 10 } });
+  expect(config.params?.aspectRatio?.values).toContain("21:9");
+  expect(validModelCapabilities(config, adapter, model)).toBe(true);
+  expect(config.params?.duration?.values).toEqual(
+    Array.from({ length: 44 }, (_, i) => String(i + 2)),
+  );
+  expect(mediaGenerationOptions("video", adapter, model)).toMatchObject({
+    durationRange: { min: 2, max: 45 },
+    references: { image: 50, video: 10, audio: 10 },
+    autoDuration: true,
+    frameLimit: 2,
+    seed: false,
+  });
+});
+
+it("Seedance 2.6 模板保留完整图片/视频/音频参考上限", () => {
+  const adapter = "doubao-video";
+  const model = "doubao-seedance-2-6-261215";
+  const config = applyKindTemplate(base, "video", false, { adapter, model });
+  expect(config.refs).toMatchObject({ image: { max: 30 }, video: { max: 10 }, audio: { max: 10 } });
+  expect(validModelCapabilities(config, adapter, model)).toBe(true);
+});
+
+it("Atlas Cloud Veo 3.1 只暴露官方支持的参数集合", () => {
+  const adapter = "atlascloud-video";
+  const model = "google/veo3.1-fast/text-to-video";
+  expect(mediaGenerationOptions("video", adapter, model)).toMatchObject({
+    ratios: ["16:9", "9:16"],
+    resolutions: ["720p", "1080p", "4k"],
+    durations: [4, 6, 8],
+  });
+  const config = applyKindTemplate(base, "video", false, { adapter, model });
+  expect(config.params?.duration?.values).toEqual(["4", "6", "8"]);
+  expect(validModelCapabilities(config, adapter, model)).toBe(true);
+  expect(
+    mediaGenerationOptions("image", "atlascloud-image", "vendor/arbitrary/edit").requiresImage,
+  ).toBe(false);
+  expect(
+    mediaGenerationOptions("image", "atlascloud-image", "vendor/arbitrary/edit").references.image,
+  ).toBe(0);
+  expect(
+    applyKindTemplate(base, "image", false, {
+      adapter: "atlascloud-image",
+      model: "vendor/arbitrary/edit",
+    }).refs?.image?.max,
+  ).toBe(0);
+});
+
+it.each([
+  ["image", "atlascloud-image", "openai/gpt-image-2/edit", 10],
+  ["video", "atlascloud-video", "google/veo3.1-fast/image-to-video", 1],
+] as const)("%s Atlas Cloud 模型的素材通过公网 URL 传递", (kind, adapter, model, max) => {
+  const config = applyKindTemplate(base, kind, false, { adapter, model });
+  expect(config.refs?.image?.max).toBe(max);
+  expect(validModelCapabilities(config, adapter, model)).toBe(true);
+  const options = mediaGenerationOptions(kind, adapter, model, { as: "base64" });
+  expect(options.requiresImage).toBe(true);
+  expect(options.referenceNeedsURL("image")).toBe(true);
+});
+
 const samples: [ModelKind, string, string][] = [
   ["image", "openai-image", "dall-e-3"],
   ["image", "alibaba-image", "wan2.6-image"],

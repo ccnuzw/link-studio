@@ -1,4 +1,5 @@
 import { requirePresent } from "@link-studio/core";
+import { isDramaSceneHeading } from "../../shared/drama-scene-heading";
 
 /** 像场次编号的开头：1-1 / 3.2 / 第二场 / 第 3 幕 / 场景 / 场次 / INT. / EXT. */
 const SCENE_START =
@@ -37,7 +38,7 @@ export function extractScenes(markdown: string): string[] {
     const bold = /^\*\*(.+)\*\*$/.exec(line);
     if (bold) {
       const title = normalizeSceneTitle(requirePresent(bold[1], "bold[1]"));
-      if (SCENE_START.test(title)) scenes.push(title);
+      if (SCENE_START.test(title) || isDramaSceneHeading(title)) scenes.push(title);
     }
   }
   return scenes;

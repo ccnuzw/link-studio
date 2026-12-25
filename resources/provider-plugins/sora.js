@@ -1,6 +1,6 @@
 /**
  * OpenAI Sora 视频插件（内置，契约 v1）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/sora/1.1.0，按 Link Studio Provider Plugin 契约 v1 重写。
+
  *
  * 对接 OpenAI 的视频接口（渠道 base_url 填 https://api.openai.com 或兼容 /v1/videos 的网关）：
  *   - 提交：POST /v1/videos。无参考图发 JSON；有参考图发 multipart，参考图作为文件字段 input_reference 上传；

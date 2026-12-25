@@ -34,11 +34,12 @@ it("Settings Agent 新 run 的回复语言进入 system prompt，不暴露为用
       session_id: "session-a",
       canvas_id: engineId,
       mode: "admin",
+      locale: "en-US",
       model_key: "fixture",
     },
     {
       message: "Summarize these settings.",
-      page_context: { reply_locale: "en-US", route: "providers" },
+      page_context: { reply_locale: "zh-CN", route: "providers" },
     },
   );
 

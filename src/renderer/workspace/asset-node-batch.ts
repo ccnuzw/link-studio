@@ -20,9 +20,7 @@ export function replaceImageAsset(
   )
     return data;
   const versions = [...(data.outputs ?? [])];
-  const previous = versions.find(
-    (entry) => entry.id === data.activeOutputId && entry.assetId === data.assetId,
-  ) ??
+  const previous = versions.find((entry) => entry.id === data.activeOutputId) ??
     versions.findLast((entry) => entry.assetId === data.assetId) ?? {
       id: data.assetId,
       assetId: data.assetId,
@@ -53,6 +51,11 @@ export function replaceImageAsset(
     assetId: asset.assetId,
     ...(width > 0 && height > 0 && { mediaAspect: width / height }),
   };
+}
+
+/** Whether an existing image node can append a project-local immutable version. */
+export function canReplaceImageNode(data: CreativeData): boolean {
+  return data.kind === "image" && !data.character && !!data.assetId;
 }
 
 export function pickAsset<Item extends { assetId: string }>(

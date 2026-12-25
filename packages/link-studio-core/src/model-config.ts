@@ -68,7 +68,8 @@ const customParameter = Type.Union([
   ),
 ]);
 export const maxModelReferenceMB = 500;
-export const maxReferencesPerKind = 12;
+/** Maximum user-configurable references for a single kind; common built-ins still default lower. */
+export const maxReferencesPerKind = 50;
 export const maxMixedReferences = 3 * maxReferencesPerKind;
 const reference = Type.Object(
   {
@@ -152,9 +153,9 @@ export const ModelConfig = Type.Object(
                 range: Type.Optional(
                   Type.Object(
                     {
-                      min: integer(30),
-                      max: integer(30),
-                      step: integer(30),
+                      min: integer(45),
+                      max: integer(45),
+                      step: integer(45),
                       open: Type.Boolean(),
                       label: Type.Optional(Type.String({ maxLength: 64 })),
                       unit: Type.Optional(Type.String({ maxLength: 32 })),

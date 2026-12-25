@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
+import { openStore } from "../../packages/agent-runtime/runtime-core/src/store/store";
 import { historyPage } from "../../packages/agent-runtime/src/history-page";
-import { openStore } from "../../packages/agent-runtime/upstream/src/store/store";
 
 it("历史页按整轮返回，插话不切页，独立长轮跨过多个 100 事件窗口", () => {
   const store = openStore(":memory:", { workerId: 2 });

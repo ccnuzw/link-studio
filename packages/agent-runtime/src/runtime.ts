@@ -7,14 +7,14 @@ import {
   RunFeedback,
   type RunRating,
 } from "../../link-studio-core/src/agent-feedback.ts";
-import type { AttachmentCheck } from "../upstream/src/attachments.ts";
-import { AgentEngine, cleanTitle, type PublishedEvent } from "../upstream/src/engine/engine.ts";
-import { Err } from "../upstream/src/engine/errors.ts";
-import { WATCH_KEEP_MS } from "../upstream/src/engine/watch.ts";
-import { createIdCodec } from "../upstream/src/ids.ts";
-import type { ApprovalDecision } from "../upstream/src/platform-client.ts";
-import { type AgentStore, openStore } from "../upstream/src/store/store.ts";
-import type { Run } from "../upstream/src/store/types.ts";
+import type { AttachmentCheck } from "../runtime-core/src/attachments.ts";
+import { AgentEngine, cleanTitle, type PublishedEvent } from "../runtime-core/src/engine/engine.ts";
+import { Err } from "../runtime-core/src/engine/errors.ts";
+import { WATCH_KEEP_MS } from "../runtime-core/src/engine/watch.ts";
+import { createIdCodec } from "../runtime-core/src/ids.ts";
+import type { ApprovalDecision } from "../runtime-core/src/platform-client.ts";
+import { type AgentStore, openStore } from "../runtime-core/src/store/store.ts";
+import type { Run } from "../runtime-core/src/store/types.ts";
 import { addCanvasGateway } from "./canvas-gateway.ts";
 import { addDramaGateway } from "./drama-gateway.ts";
 import { createLocalGateway } from "./gateway.ts";
@@ -196,6 +196,7 @@ export class LocalAgentRuntime {
     attachments?: AttachmentCheck[],
     allowWebResearch = false,
     budgetCredits = 0,
+    replyLocale: "zh-CN" | "en-US" = "zh-CN",
   ) {
     this.targets.assertSession(sessionId, scope);
     if (
@@ -216,6 +217,7 @@ export class LocalAgentRuntime {
       attachments,
       allowWebResearch: scope.kind === "canvas" && allowWebResearch,
       budgetCredits,
+      locale: replyLocale,
     });
   }
 

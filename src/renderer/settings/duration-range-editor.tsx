@@ -14,7 +14,7 @@ export function DurationRangeEditor({
 }) {
   function update(next: Range, value: string) {
     const values: string[] = [];
-    if (next.min >= 1 && next.max <= 30 && next.step >= 1) {
+    if (next.min >= 1 && next.max <= 45 && next.step >= 1) {
       for (let seconds = next.min; seconds <= next.max; seconds += next.step)
         values.push(String(seconds));
     }
@@ -38,7 +38,7 @@ export function DurationRangeEditor({
             <input
               type="number"
               min={1}
-              max={30}
+              max={45}
               step={1}
               aria-label={`${range.label || "时长"}${label}`}
               data-field={key === "min" ? "durationRange" : undefined}

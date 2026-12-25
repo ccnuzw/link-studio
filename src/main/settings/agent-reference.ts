@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AttachmentCheck } from "../../../packages/agent-runtime/upstream/src/attachments.ts";
+import type { AttachmentCheck } from "../../../packages/agent-runtime/runtime-core/src/attachments.ts";
 import { ProviderError } from "../../../packages/provider-runtime/src/runner.ts";
 import { endpointURL, openProviderResponse } from "./network.ts";
 

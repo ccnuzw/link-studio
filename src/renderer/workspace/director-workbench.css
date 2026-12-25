@@ -631,6 +631,14 @@
   flex: 1;
 }
 
+.director-dialog-timeline-compact > .dt-timeline {
+  height: 44px;
+  overflow: hidden;
+}
+.director-dialog-timeline-compact > .dt-timeline > .dt-body {
+  display: none;
+}
+
 @media (max-width: 767px) {
   .director-dialog-compact > .director-editor-layout {
     grid-template-columns: 52px minmax(0, 1fr);

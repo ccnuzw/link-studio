@@ -1,10 +1,10 @@
 import { afterAll, expect, test } from "vitest";
-import { addCanvasGateway } from "../../packages/agent-runtime/src/canvas-gateway";
-import { SpikeTargets } from "../../packages/agent-runtime/src/targets";
 import {
   type ApprovalDecision,
   createPlatform,
-} from "../../packages/agent-runtime/upstream/src/platform-client";
+} from "../../packages/agent-runtime/runtime-core/src/platform-client";
+import { addCanvasGateway } from "../../packages/agent-runtime/src/canvas-gateway";
+import { SpikeTargets } from "../../packages/agent-runtime/src/targets";
 import { approvedQuoteHasMissing } from "../../packages/link-studio-core/src/agent-generation-quote";
 import type { GenerationInput } from "../../packages/link-studio-core/src/generation";
 import type { ModelConfig } from "../../packages/link-studio-core/src/model-config";

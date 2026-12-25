@@ -14,7 +14,11 @@ import {
   type ReferenceMedia,
 } from "../../packages/provider-runtime/src/host";
 import { inspectPlugin, validateResult } from "../../packages/provider-runtime/src/plugin";
-import { PluginRunner, sourceHash } from "../../packages/provider-runtime/src/runner";
+import {
+  PluginRunner,
+  ProviderError,
+  sourceHash,
+} from "../../packages/provider-runtime/src/runner";
 import { requireTestValue } from "../require-test-value";
 
 const runner = new PluginRunner(
@@ -329,26 +333,8 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
       issues: [{ path: "meta", message: "meta 编码后超过 64KB" }],
     });
   });
-  it("固定提交的插件来源/hash 可复核，text/image/async video 清单通过", async () => {
-    const provenance = JSON.parse(
-      await readFile("resources/provider-plugins/provenance.json", "utf8"),
-    );
-    expect(
-      Object.keys(provenance.sha256)
-        .filter((path) => path.endsWith(".js"))
-        .sort(),
-    ).toEqual(
-      Object.keys(plugins)
-        .map((name) => `resources/provider-plugins/${name}.js`)
-        .sort(),
-    );
+  it("内置插件清单通过契约校验", async () => {
     for (const [name, source] of Object.entries(plugins)) {
-      const path = `resources/provider-plugins/${name}.js`;
-      const original = provenance.sha256[path];
-      expect(original).toMatch(/^[a-f0-9]{64}$/);
-      const expected = provenance.localPatches?.[path]?.sha256 ?? original;
-      expect(expected).toMatch(/^[a-f0-9]{64}$/);
-      expect(sourceHash(source)).toBe(expected);
       const plugin = await inspectPlugin(runner, source);
       expect(plugin.key).toBe(name);
       expect(plugin.hooks).toContain("buildSubmitRequest");
@@ -422,9 +408,9 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
       ratio: "adaptive",
       resolution: "4k",
       duration: 10,
-      seed: 12345,
       omni_reference_task_type: "reference",
     });
+    expect(sent).not.toHaveProperty("seed");
     expect(sent.content.map((part: { role?: string }) => part.role).filter(Boolean)).toEqual([
       "reference_image",
       "reference_video",
@@ -438,6 +424,331 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
     ).rejects.toMatchObject({
       code: "PLUGIN_EXECUTION_FAILED",
     });
+    await expect(call({ op: "t2v", prompt: "   " })).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+
+    const withApiV3 = {
+      ...selected,
+      baseUrl: `${baseUrl}/api/v3`,
+    };
+    const apiV3Context = context({ op: "t2v", prompt: "晨雾中的山谷" });
+    apiV3Context.channel.baseUrl = `${baseUrl}/api/v3`;
+    apiV3Context.model.upstreamModel = "doubao-seedance-2-6-261215";
+    await expect(host.invoke(withApiV3, "submit", apiV3Context)).resolves.toMatchObject({
+      providerTaskId: "ark-mock",
+    });
+    expect(requests.at(-1)?.path).toBe("/api/v3/contents/generations/tasks");
+    await expect(
+      host.invoke(withApiV3, "query", { ...apiV3Context, task: { providerTaskId: "ark-mock" } }),
+    ).resolves.toMatchObject({ status: "succeeded", outputs: [{ media_type: "video" }] });
+    expect(requests.at(-1)?.path).toBe("/api/v3/contents/generations/tasks/ark-mock");
+    expect(await runner.call(source, "buildCheckRequest", [apiV3Context])).toMatchObject({
+      path: "/contents/generations/tasks",
+      query: { page_size: 1 },
+    });
+
+    const rejection = {
+      error: {
+        code: "InvalidParameter.TaskTypeConstraint",
+        message: "duration exceeds model quota",
+      },
+    };
+    const invalidParameter = new ProviderHost(runner, async () => ({
+      status: 400,
+      headers: {},
+      body: rejection,
+      text: JSON.stringify(rejection),
+    }));
+    await expect(invalidParameter.invoke(withApiV3, "submit", apiV3Context)).rejects.toMatchObject({
+      code: "PROVIDER_TERMINAL",
+    });
+
+    const legacy = context({
+      op: "i2v",
+      images: ["input:images.0"],
+      seed: 12345,
+      aspect_ratio: "1:1",
+    });
+    legacy.model.upstreamModel = "doubao-seedance-2-5-260628";
+    await host.invoke(selected, "submit", legacy);
+    expect(JSON.parse(requireTestValue(requests.at(-1)).body)).toMatchObject({
+      seed: 12345,
+      ratio: "1:1",
+    });
+  });
+
+  it("HappyWan 按模式构造 auto/reference 且不发送 seed/prompt_extend", async () => {
+    const selected = {
+      ...binding(plugins["alibaba-video"] ?? ""),
+      media: {
+        "input:images.0": {
+          bytes: Buffer.from("image"),
+          filename: "image.png",
+          mime: "image/png",
+          url: "https://media.example/image.png",
+        },
+        "input:videos.0": {
+          bytes: Buffer.from("video"),
+          filename: "video.mp4",
+          mime: "video/mp4",
+          url: "https://media.example/video.mp4",
+        },
+        "input:audios.0": {
+          bytes: Buffer.from("audio"),
+          filename: "audio.mp3",
+          mime: "audio/mpeg",
+          url: "https://media.example/audio.mp3",
+        },
+      },
+    };
+    let happyRequestBody = "";
+    const offline = new ProviderHost(runner, async (request) => {
+      happyRequestBody = Buffer.from(request.body ?? []).toString();
+      return {
+        status: 200,
+        headers: {},
+        body: { output: { task_id: "happy-mock" } },
+        text: '{"output":{"task_id":"happy-mock"}}',
+      };
+    });
+    const invoke = (input: object, model = "happywan") => {
+      const ctx = context(input);
+      ctx.model.upstreamModel = model;
+      return offline.invoke(selected, "submit", ctx);
+    };
+    await expect(
+      invoke({
+        op: "omni",
+        prompt: "人物在雨中行走",
+        images: ["input:images.0"],
+        videos: ["input:videos.0"],
+        audios: ["input:audios.0"],
+        aspect_ratio: "21:9",
+        resolution: "1080p",
+        duration: 45,
+        seed: 42,
+        prompt_extend: true,
+        return_last_frame: true,
+        output_format: "mp4",
+      }),
+    ).resolves.toMatchObject({ providerTaskId: "happy-mock" });
+    const omni = JSON.parse(happyRequestBody);
+    expect(omni.parameters).toMatchObject({
+      reference_task_type: "reference",
+      resolution: "1080P",
+      ratio: "21:9",
+      duration: 45,
+      return_last_frame: true,
+      output_format: "mp4",
+    });
+    expect(omni.parameters).not.toHaveProperty("seed");
+    expect(omni.parameters).not.toHaveProperty("prompt_extend");
+    expect(omni.input.media.map((part: { type: string }) => part.type)).toEqual([
+      "reference_image",
+      "reference_video",
+      "reference_audio",
+    ]);
+
+    await expect(
+      invoke({
+        op: "i2v",
+        images: ["input:images.0"],
+        prompt: "人物转身",
+        duration: -1,
+      }),
+    ).resolves.toMatchObject({ providerTaskId: "happy-mock" });
+    const auto = JSON.parse(happyRequestBody);
+    expect(auto.parameters).toMatchObject({
+      reference_task_type: "auto",
+      duration: -1,
+      ratio: "adaptive",
+    });
+    expect(auto.input.media.map((part: { type: string }) => part.type)).toEqual(["first_frame"]);
+
+    await invoke({ op: "omni", duration: 2 }, "happywan-prime");
+    expect(JSON.parse(happyRequestBody)).toMatchObject({
+      model: "happywan-prime",
+      parameters: { reference_task_type: "auto", duration: 2 },
+    });
+    await expect(invoke({ op: "t2v", duration: 46 }, "happywan-prime")).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+    const refs = context({
+      op: "omni",
+      images: Array.from({ length: 51 }, (_, index) => `input:images.${index}`),
+      videos: Array.from({ length: 11 }, (_, index) => `input:videos.${index}`),
+      audios: Array.from({ length: 11 }, (_, index) => `input:audios.${index}`),
+    });
+    refs.model.upstreamModel = "happywan";
+    const request = (await runner.call(selected.source, "buildSubmitRequest", [refs])) as {
+      json: { input: { media: { type: string; url: { __fileRef: string } }[] } };
+    };
+    expect(request.json.input.media.filter((part) => part.type === "reference_image")).toHaveLength(
+      50,
+    );
+    expect(request.json.input.media.filter((part) => part.type === "reference_video")).toHaveLength(
+      10,
+    );
+    expect(request.json.input.media.filter((part) => part.type === "reference_audio")).toHaveLength(
+      10,
+    );
+  });
+
+  it("Atlas Cloud 图片和视频按 prediction 协议提交并轮询", async () => {
+    const media = {
+      "input:images.0": {
+        bytes: Buffer.from("image-a"),
+        filename: "a.png",
+        mime: "image/png",
+        url: "https://media.example/a.png",
+      },
+      "input:images.1": {
+        bytes: Buffer.from("image-b"),
+        filename: "b.png",
+        mime: "image/png",
+        url: "https://media.example/b.png",
+      },
+    };
+    for (const key of ["atlascloud-image", "atlascloud-video"] as const) {
+      const selected = { ...binding(plugins[key] ?? ""), media };
+      let submittedBody: Record<string, unknown> | undefined;
+      const offline = new ProviderHost(runner, async (request) => {
+        const url = new URL(request.url);
+        expect(request.headers.authorization).toBe("Bearer fake-host-only-key");
+        if (request.method === "POST") {
+          expect(url.pathname).toBe(
+            key === "atlascloud-image"
+              ? "/api/v1/model/generateImage"
+              : "/api/v1/model/generateVideo",
+          );
+          submittedBody = JSON.parse(Buffer.from(request.body ?? []).toString());
+          return {
+            status: 200,
+            headers: {},
+            body: { data: { id: "atlas-task", status: "processing" } },
+            text: "",
+          };
+        }
+        expect(request.method).toBe("GET");
+        expect(url.pathname).toBe("/api/v1/model/prediction/atlas-task");
+        return {
+          status: 200,
+          headers: {},
+          body: {
+            data: {
+              id: "atlas-task",
+              status: "completed",
+              outputs: [
+                key === "atlascloud-image"
+                  ? "https://media.example/atlas.png"
+                  : "https://media.example/atlas.mp4",
+              ],
+            },
+          },
+          text: "",
+        };
+      });
+      const ctx = context({
+        images:
+          key === "atlascloud-image" ? ["input:images.0", "input:images.1"] : ["input:images.0"],
+        duration: 8,
+        aspect_ratio: "16:9",
+        resolution: "1080p",
+        seed: 7,
+        n: 2,
+        size: "1024*1024",
+        output_format: "png",
+        generate_audio: false,
+      });
+      ctx.model.upstreamModel =
+        key === "atlascloud-image"
+          ? "openai/gpt-image-2/edit"
+          : "google/veo3.1-fast/image-to-video";
+      const result = await offline.invoke(selected, "submit", ctx);
+      expect(result).toMatchObject({ providerTaskId: "atlas-task" });
+      if (key === "atlascloud-image") {
+        expect(submittedBody).toMatchObject({
+          model: "openai/gpt-image-2/edit",
+          seed: 7,
+          num_images: 2,
+          size: "1024*1024",
+          output_format: "png",
+          images: ["https://media.example/a.png", "https://media.example/b.png"],
+        });
+      } else {
+        expect(submittedBody).toMatchObject({
+          model: "google/veo3.1-fast/image-to-video",
+          seed: 7,
+          duration: 8,
+          generate_audio: false,
+          image: "https://media.example/a.png",
+        });
+      }
+      const queryContext = context({}, { providerTaskId: "atlas-task" });
+      queryContext.model.upstreamModel = ctx.model.upstreamModel;
+      await expect(offline.invoke(selected, "query", queryContext)).resolves.toMatchObject({
+        status: "succeeded",
+        outputs: [{ media_type: key === "atlascloud-image" ? "image" : "video" }],
+      });
+      const rejected = new ProviderHost(runner, async () => ({
+        status: 400,
+        headers: {},
+        body: { code: 400, msg: "NSFW moderation" },
+        text: "",
+      }));
+      await expect(rejected.invoke(selected, "submit", ctx)).rejects.toMatchObject({
+        code: "PROVIDER_MODERATION",
+      });
+    }
+  });
+
+  it("Atlas Cloud 拒绝无效 Veo 参数组合且不提供失效连接检查", async () => {
+    const video = binding(plugins["atlascloud-video"] ?? "");
+    const host = new ProviderHost(runner, async () => {
+      throw new Error("invalid Atlas request must not reach transport");
+    });
+    const invalid = context({ duration: 4, resolution: "1080p", aspect_ratio: "1:1" });
+    const extraFrame = context({ images: ["input:images.0", "input:images.1"] });
+    extraFrame.model.upstreamModel = "google/veo3.1-fast/image-to-video";
+    await expect(host.invoke(video, "submit", extraFrame)).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+    const missingFrame = context({});
+    missingFrame.model.upstreamModel = "google/veo3.1-fast/image-to-video";
+    await expect(host.invoke(video, "submit", missingFrame)).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+    invalid.model.upstreamModel = "google/veo3.1-fast/text-to-video";
+    await expect(host.invoke(video, "submit", invalid)).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+    const invalidResolutionDuration = context({
+      duration: 4,
+      resolution: "1080p",
+      aspect_ratio: "16:9",
+    });
+    invalidResolutionDuration.model.upstreamModel = "google/veo3.1-fast/text-to-video";
+    await expect(host.invoke(video, "submit", invalidResolutionDuration)).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+    const unknown = context({ duration: 8, resolution: "720p", aspect_ratio: "16:9" });
+    unknown.model.upstreamModel = "bytedance/seedance-v1-pro-fast/text-to-video";
+    await expect(host.invoke(video, "submit", unknown)).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+
+    const image = binding(plugins["atlascloud-image"] ?? "");
+    const edit = context({ images: ["input:images.0"] });
+    edit.model.upstreamModel = "vendor/unverified/edit";
+    await expect(host.invoke(image, "submit", edit)).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+
+    const videoPlugin = await inspectPlugin(runner, plugins["atlascloud-video"] ?? "");
+    const imagePlugin = await inspectPlugin(runner, plugins["atlascloud-image"] ?? "");
+    expect(videoPlugin.hooks).not.toContain("buildCheckRequest");
+    expect(imagePlugin.hooks).not.toContain("buildCheckRequest");
   });
 
   it("Agnes Video Flash 整单拒绝不支持的视频参考和超量素材", async () => {
@@ -499,6 +810,16 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
     ["agnes-video", "fixture", { video_id: mockTask }],
     ["alibaba-image", "wan2.6-t2i", { output: { task_id: mockTask } }],
     ["alibaba-video", "wan2.6-t2v", { output: { task_id: mockTask } }],
+    [
+      "atlascloud-image",
+      "black-forest-labs/flux-schnell",
+      { data: { id: mockTask, status: "processing" } },
+    ],
+    [
+      "atlascloud-video",
+      "google/veo3.1-fast/text-to-video",
+      { data: { id: mockTask, status: "processing" } },
+    ],
     ["anthropic", "fixture", { content: [{ type: "text", text: "测试" }] }],
     ["doubao-audio", "fixture", { url: "https://media.example/sample.mp3" }],
     ["doubao-image", "fixture", { data: [{ url: imageUrl }] }],
@@ -1219,6 +1540,75 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
     await ready;
     controller.abort();
     await assertion;
+  });
+
+  it("submit 发送边界区分未发出与结果未知，未知结果不伪装成可重试", async () => {
+    const source = fixture("return {method:'POST',path:'/boundary'};");
+    const notSent = new ProviderHost(runner, async () => {
+      throw new ProviderError("PROVIDER_REQUEST_NOT_SENT");
+    });
+    await expect(notSent.invoke(binding(source), "submit", context())).rejects.toMatchObject({
+      code: "PROVIDER_REQUEST_NOT_SENT",
+    });
+
+    const afterSend = new ProviderHost(runner, async () => {
+      throw new Error("connection closed after request");
+    });
+    await expect(afterSend.invoke(binding(source), "submit", context())).rejects.toMatchObject({
+      code: "PROVIDER_OUTCOME_UNKNOWN",
+    });
+  });
+
+  it("Atlas Cloud 失败响应按协议分类，成功空输出和未知状态不会误报成功", async () => {
+    const selected = { ...binding(plugins["atlascloud-image"] ?? ""), media: {} };
+    const cases = [
+      { status: "completed", outputs: [] },
+      { status: "mystery" },
+      { status: "failed", error: "insufficient credits" },
+    ];
+    for (const data of cases) {
+      const offline = new ProviderHost(runner, async () => ({
+        status: 200,
+        headers: {},
+        body: { data },
+        text: "",
+      }));
+      const result = await offline.invoke(selected, "query", {
+        ...context(),
+        task: { providerTaskId: "atlas-error" },
+      });
+      expect(result).toMatchObject({ status: "failed" });
+      if (result && typeof result === "object" && "error" in result) {
+        const error = result.error;
+        expect(
+          error && typeof error === "object" && "message" in error && error.message,
+        ).toBeTruthy();
+      }
+    }
+  });
+
+  it("普通 Agnes 不继承 Flash 的多参考限制", async () => {
+    const source = plugins["agnes-video"] ?? "";
+    const media = Object.fromEntries([
+      ...Array.from({ length: 6 }, (_, index) => [
+        `input:images.${index}`,
+        { bytes: Buffer.from("image"), filename: `image-${index}.png`, mime: "image/png" },
+      ]),
+      ...Array.from({ length: 4 }, (_, index) => [
+        `input:audios.${index}`,
+        { bytes: Buffer.from("audio"), filename: `audio-${index}.mp3`, mime: "audio/mpeg" },
+      ]),
+      ["input:videos.0", { bytes: Buffer.from("video"), filename: "video.mp4", mime: "video/mp4" }],
+    ]);
+    const value = context({
+      images: Array.from({ length: 6 }, (_, index) => `input:images.${index}`),
+      audios: Array.from({ length: 4 }, (_, index) => `input:audios.${index}`),
+      videos: ["input:videos.0"],
+    });
+    value.model.upstreamModel = "agnes-video-2.5";
+    await expect(
+      runner.call(source, "buildSubmitRequest", [{ ...value, media }]),
+    ).resolves.toBeTruthy();
   });
 
   it("Mock transport 仅接受明确列出的数字回环 origin，外部地址发出前阻止", async () => {

@@ -4,7 +4,8 @@
 
 - `source_prompt`：一个片段的原稿提示词，是即梦 / Seedance 写法（中文分栏、【时间轴】逐镜）。
 - `seconds`：该片段时长（秒），转写不改时长。
-- `assets`：原稿里引用的资产，包含 `node_id`、`name`。
+- `mode`：`reference` 用全参考六段，`text` 用文生三字段。
+- `assets`：原稿里引用的资产，包含 `node_id`、`name`。`image`、`voice` 分别表示这次带参考图或音频。
 - `ratio`、`style`：项目画面比例和画风。
 - `validation_error`：如有，为上次结构校验反馈，只用于修正结果。
 
@@ -16,7 +17,37 @@
 
 转写原则：忠于原稿的画面、动作、站位、台词与镜头顺序，不增加、不删减情节，不改台词原文；只改写法。原稿的每个 `@[名称](node_id)` 引用都要在转写结果里至少保留一次，写法原样不变；不新增原稿没有的引用，不编造 node_id。
 
-目标平台是 MiniMax H3。转写结果是提交给它的唯一内容，写成固定的三个字段，字段名保持英文原样，顺序不变，字段之间空一行：
+目标平台是 MiniMax H3。根据 `mode` 选择下面一种写法，字段名保持英文原样，顺序不变，字段之间空一行。
+
+### 全参考（reference）
+
+```
+subject_definitions:
+...
+
+summary:
+...
+
+retention_analysis:
+...
+
+detailed_description:
+...
+
+overall_soundscape:
+...
+
+non_diegetic_music:
+...
+```
+
+- `subject_definitions`：有图的资产、只有文字的资产每个单独一行，以 `<Subject N>` 开头，按首次出场编号，从 1 起连续编号。这行用原稿引用作为参考来源，例如 `<Subject 1> is the woman in @[林晚](n1), wearing a blue cardigan.`。只有声音的资产单独一行，以对应引用开头，说明它是谁的音色参考。兼有图和音色的角色只写主体定义，音色定义由系统补上。
+- `summary`：以 `[reference generation]` 或 `[reference generation + audio reference]`（有声音参考）开头，概括主要动作和镜头变化。
+- `retention_analysis`：说明各 `<Subject N>` 保留或改变的外观特征；只有声音的引用可在此重复一次，说明只保留音色。
+- `detailed_description`：按下方时间规则逐镜写，用 `<Subject N>` 指代已定义主体，不在正文重复资产引用。
+- 不写 `<Picture N>`、`<Audio N>`、`<Video N>`，素材编号与故事板说明在实际提交时填入。每个原稿引用都必须出现在 `subject_definitions`；除仅供声音参考的引用可在 `retention_analysis` 再出现一次，其他段落不要再写引用。
+
+### 文生（text）
 
 ```
 integrated_multimodal_description: [Shot 1] ...
@@ -28,14 +59,14 @@ non_diegetic_music: ...
 
 语言：三个字段的描述性文字一律用英文；对白和歌词保留剧本原文，放进 `<d>[Chinese] 原文</d>`（语言标签按实际语言）；画面里可见的文字（招牌、字幕）原文放进英文双引号。
 
-integrated_multimodal_description 是主体，按时间线写成镜头序列：
+文生写法不用 `<Subject N>`、`<Picture N>` 等参考标签。其主体 `integrated_multimodal_description` 与全参考的 `detailed_description` 都按时间线写成镜头序列：
 
 - `[Shot 1]` 开头先写整体画面风格（真人实拍、2D动画、3D CG等）与初始构图，再写主体外貌与位置、场景与光线、道具；输入的画风与造型照用，不改资产事实。可见描述优先，“电影感”“唯美”这类空词换成镜头质感、色温、光位、景深。
 - 第一镜不写时间；之后每镜以 `[Shot N] At MM:SS.mmm,` 开头，切点时间严格递增且小于seconds，最后一镜持续到seconds结束；换镜用 the camera cuts to / the shot cuts to / the shot transitions to。只是距离或角度微变时用运镜，不切镜。镜头数量要放得进时长，一般每镜至少两三秒。
 - 运镜写成自然英文句子：类型（Push In / Pull Out / Pan / Truck / Tilt / Pedestal / Arc Shot / Tracking Shot / Static Shot / Shake / POV）加幅度（small / large amplitude）与速度（slow / fast speed），默认幅度和速度不用写。
 - 每个开口的人给稳定编号 `(S1)`、`(S2)`，首次出现时写足身份与嗓音（年龄、性别、是否在画面中、音高、音色、语速、口音）；同段内编号不变，没开口的人不编号；对白句式如 `The young woman with a low, quiet voice (S1) says: <d>[Chinese] 原文</d>`。一段里尽量只有一两个开口者，多人开口时嗓音特征要拉开对比，否则声音会串。
 - 画外音固定写 `says in an off-screen voiceover:` 加 `<d>…</d>`，紧接着写明画面中该人物嘴唇保持闭合。
-- 人物与资产的稳定引用格式为 `@[名称](node_id)`：每个对象第一次出现时用一次，后文用代词或外貌描述；没有对应资产就只写外貌。不要自己编造 `<Picture N>` 之类的标签。
+- 文生写法中人物与资产的稳定引用格式为 `@[名称](node_id)`：每个对象第一次出现时用一次，后文用代词或外貌描述；没有对应资产就只写外貌。全参考写法按上面的引用位置规则。
 - 站位用画面语言写进对应镜头（“在她左侧半步远”“背靠窗边”），不写坐标；站位里出现的每个人至少入画一次，或写明已离开。
 - 每镜写足：构图与景别、主体动作和状态变化、环境与光线、运镜、此刻的声音；不要写成剧情梗概。
 - 最后一镜的句尾写清终点画面（谁在哪、什么姿态、道具状态），供下一段接续首帧；本段不写关键帧指令行，除非输入明确给出了首尾帧。
@@ -64,5 +95,6 @@ non_diegetic_music：只有观众能听见的配乐，写明风格、乐器、�
 
 1. prompt不能为空。
 2. 原稿里的每个资产引用都要保留，不能出现原稿没有的引用。
-3. 三个字段名 integrated_multimodal_description、overall_soundscape、non_diegetic_music 都要出现。
-4. 时间轴终点与切点不超过seconds。
+3. `reference`：六段齐全有序；`<Subject N>` 从 1 起依次在定义段行首定义，使用的主体均已定义；summary 以任务类型开头；不写素材编号；每个引用都在定义段，声音引用可在保留段重复。
+4. `text`：三个字段名 integrated_multimodal_description、overall_soundscape、non_diegetic_music 都要出现，不写任何参考标签。
+5. 镜头从 `[Shot 1]` 起连续编号，首镜不写时间；从 `[Shot 2]` 起以 `[Shot N] At MM:SS.mmm,` 开头，切点严格递增且小于 seconds，时间轴终点不超过 seconds。

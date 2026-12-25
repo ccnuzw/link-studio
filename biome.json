@@ -10,7 +10,7 @@
       "!**/release",
       "!**/test-results",
       "!resources/provider-plugins",
-      "!packages/agent-runtime/upstream"
+      "!packages/agent-runtime/runtime-core"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },

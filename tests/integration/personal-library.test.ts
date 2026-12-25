@@ -88,6 +88,53 @@ test("关闭项目时上传到个人库：独立条目、共享 Blob、内容校
   }
 });
 
+test("并发收藏同一来源时分别保存各请求名称", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "link-library-concurrent-"));
+  const library = new PersonalLibrary(
+    join(directory, "library"),
+    new AssetFiles(join(directory, "locators")),
+    new AssetService("/unused/ffprobe"),
+  );
+  const source = await ProjectStore.create(directory, "并发来源");
+  try {
+    const file = join(directory, "source.png");
+    await writeFile(
+      file,
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAC0lEQVR4nGNgwAIAABUAAapll8QAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+    const handle = await open(file, "r");
+    const staged = await new AssetService("/unused/ffprobe")
+      .importCopy(source, handle, "source.png", randomUUID())
+      .finally(() => handle.close());
+    if (staged.kind !== "created") throw new Error("未生成源素材");
+    const asset = { ...staged.asset, assetId: randomUUID(), displayName: "源素材.png" };
+    await source.commitAsset({
+      asset,
+      expectedRevision: source.snapshot.revision,
+      operationId: randomUUID(),
+      requestHash: createHash("sha256").update(asset.assetId).digest("hex"),
+    });
+    const [first, second] = await Promise.all([
+      library.register(source, asset.assetId, undefined, "并发名称甲"),
+      library.register(source, asset.assetId, undefined, "并发名称乙"),
+    ]);
+    expect(first.displayName).toBe("并发名称甲");
+    expect(second.displayName).toBe("并发名称乙");
+    expect((await library.list("")).items).toHaveLength(1);
+    const operationId = randomUUID();
+    const attached = await library.attach(source, second.assetId, operationId);
+    await library.removeItem(second.assetId);
+    await expect(library.attach(source, second.assetId, operationId)).resolves.toEqual(attached);
+  } finally {
+    library.close();
+    await source.close();
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test.skipIf(process.platform !== "darwin")(
   "个人库：哈希复用不合并独立条目，游标不受后来插入干扰，坏库文件不写进项目",
   async () => {
@@ -219,10 +266,27 @@ test.skipIf(process.platform !== "darwin")(
       expect(
         (await library.list("")).items.some((row) => row.asset.assetId === victim.asset.assetId),
       ).toBe(false);
-      expect((await library.get(victim.asset.assetId)).assetId).toBe(victim.asset.assetId);
+      await expect(library.get(victim.asset.assetId)).rejects.toMatchObject({
+        code: "ASSET_NOT_FOUND",
+      });
+      await expect(
+        library.attach(source, victim.asset.assetId, randomUUID()),
+      ).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+      const renamed = await library.register(
+        source,
+        requireTestValue(victim.sourceId),
+        folder.id,
+        "重新命名",
+      );
+      expect(renamed).toMatchObject({ assetId: victim.asset.assetId, displayName: "重新命名" });
+      expect(await library.get(victim.asset.assetId)).toMatchObject({ displayName: "重新命名" });
       expect(
-        (await library.register(source, requireTestValue(victim.sourceId), folder.id)).assetId,
-      ).toBe(victim.asset.assetId);
+        (await library.list("")).items.find((row) => row.asset.assetId === victim.asset.assetId),
+      ).toMatchObject({ asset: { displayName: "重新命名" }, libraryName: "重新命名" });
+      await library.removeItem(victim.asset.assetId);
+      expect(
+        await library.register(source, requireTestValue(victim.sourceId), folder.id),
+      ).toMatchObject({ assetId: victim.asset.assetId, displayName: "重新命名" });
       expect((await library.list("")).folders[0]?.itemCount).toBe(43);
       expect((await library.list(source.projectId)).removedSourceIds).not.toContain(
         victim.sourceId,

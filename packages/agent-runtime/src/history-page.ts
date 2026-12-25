@@ -1,4 +1,4 @@
-import type { AgentStore } from "../upstream/src/store/store.ts";
+import type { AgentStore } from "../runtime-core/src/store/store.ts";
 
 export function historyPage(
   store: Pick<AgentStore, "listEventsBefore">,

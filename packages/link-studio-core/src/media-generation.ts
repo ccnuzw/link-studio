@@ -38,12 +38,21 @@ const wanLegacy: Record<string, { resolutions: string[]; durations: number[] }> 
   "wanx2.1-i2v-plus": { resolutions: ["720p"], durations: [5] },
   "wanx2.1-i2v-turbo": { resolutions: hd.slice(0, 2), durations: [3, 4, 5] },
 };
-const negatives = new Set(["alibaba-image", "alibaba-video", "google", "vertex-ai", "kling"]);
+const negatives = new Set([
+  "alibaba-image",
+  "alibaba-video",
+  "atlascloud-video",
+  "google",
+  "vertex-ai",
+  "kling",
+]);
 const seeds = new Set([
   "agnes-image",
   "agnes-video",
   "alibaba-image",
   "alibaba-video",
+  "atlascloud-image",
+  "atlascloud-video",
   "doubao-image",
   "doubao-video",
   "google",
@@ -72,6 +81,7 @@ export function providerVendorLabel(vendor?: string) {
     agnes: "Agnes",
     alibaba: "阿里巴巴",
     anthropic: "Anthropic",
+    atlascloud: "Atlas Cloud",
     google: "Google",
     incho: "Incho",
     kling: "可灵",
@@ -85,6 +95,10 @@ export function providerVendorLabel(vendor?: string) {
     xai: "xAI",
   };
   return vendor && Object.hasOwn(labels, vendor) ? labels[vendor] : (vendor ?? "未声明厂商");
+}
+
+function isHappyWan(name: string) {
+  return /^happywan(?:-prime)?(?:-\d{4}-\d{2}-\d{2})?$/.test(name);
 }
 
 function videoProfile(adapter: string | undefined, name: string) {
@@ -108,6 +122,18 @@ function videoProfile(adapter: string | undefined, name: string) {
       };
     case "alibaba-video": {
       name = name.replace(/-\d{4}-\d{2}-\d{2}$/, "").replace(/^wan2\.1-/, "wanx2.1-");
+      if (isHappyWan(name)) {
+        return {
+          refs: { image: 50, video: 10, audio: 10 },
+          omni: true,
+          frames: 2,
+          ratios: [...commonRatios, "adaptive"],
+          resolutions: hd,
+          durationRange: { min: 2, max: 45 },
+          autoDuration: true,
+          audio: true,
+        };
+      }
       const legacy = wanLegacy[name];
       const modern = name.startsWith("wan3.0-");
       const media = name.startsWith("wan2.7-i2v");
@@ -143,6 +169,21 @@ function videoProfile(adapter: string | undefined, name: string) {
         requiresImage: image && !media,
         requiresReference: media || image,
         requiresAudio: speech,
+      };
+    }
+    case "atlascloud-video": {
+      const veo31 = /^(google\/veo3\.1(?:-fast)?\/(?:text|image)-to-video)$/.test(name);
+      if (!veo31) return undefined;
+      const image = name.endsWith("/image-to-video");
+      return {
+        refs: image ? { image: 1 } : {},
+        frames: image ? 1 : 0,
+        ratios: widescreen,
+        resolutions: ["720p", "1080p", "4k"],
+        durations: [4, 6, 8],
+        audio: true,
+        requiresImage: image,
+        requiresReference: image,
       };
     }
     case "google":
@@ -228,6 +269,8 @@ export function mediaGenerationOptions(
   const soraPro = sora && /^sora-2-pro(?:-|$)/.test(name);
   const seedance = kind === "video" && adapter === "doubao-video";
   const seedance26 = seedance && name === "doubao-seedance-2-6-261215";
+  const happywan = adapter === "alibaba-video" && isHappyWan(name);
+  const atlasImage = adapter === "atlascloud-image";
   const seedanceAudio = seedance && /^doubao-seedance-(?:1-5-pro|2-[056])(?:-|$)/.test(name);
   const seedanceKnown = seedance && /^doubao-seedance-(?:1-[05]|2-[056])(?:-|$)/.test(name);
   const seedanceShort = /^doubao-seedance-2-0-(?:mini|fast)(?:-|$)/.test(name);
@@ -239,9 +282,14 @@ export function mediaGenerationOptions(
         : 12;
   const video = kind === "video" ? videoProfile(adapter, name) : undefined;
   const imageOnlyEdit =
-    alibabaImage && /^(wan2\.6-image|wan2\.5-i2i|wanx2\.1-imageedit|qwen-image-edit)/.test(name);
-  const imageLimit =
-    dalle3 || (alibabaImage && (qwenText || /t2i|wanx-v1/.test(name)))
+    (alibabaImage &&
+      /^(wan2\.6-image|wan2\.5-i2i|wanx2\.1-imageedit|qwen-image-edit)/.test(name)) ||
+    (atlasImage && name === "openai/gpt-image-2/edit");
+  const imageLimit = atlasImage
+    ? name === "openai/gpt-image-2/edit"
+      ? 10
+      : 0
+    : dalle3 || (alibabaImage && (qwenText || /t2i|wanx-v1/.test(name)))
       ? 0
       : openai
         ? dalle2
@@ -296,9 +344,13 @@ export function mediaGenerationOptions(
       : (video?.ratios ??
         (kind === "image" &&
         ((openai && !dalle2) ||
-          ["agnes-image", "alibaba-image", "doubao-image", "openai-chat-image"].includes(
-            adapter ?? "",
-          ))
+          [
+            "agnes-image",
+            "alibaba-image",
+            "atlascloud-image",
+            "doubao-image",
+            "openai-chat-image",
+          ].includes(adapter ?? ""))
           ? [...photoRatios, "Auto"]
           : [])),
     resolutions: seedanceKnown
@@ -346,6 +398,8 @@ export function mediaGenerationOptions(
     referenceLimit,
     references,
     referenceNeedsURL: (media: ReferenceKind) =>
+      atlasImage ||
+      adapter === "atlascloud-video" ||
       (adapter === "doubao-video" && media === "video") ||
       (adapter === "xai" && media === "audio") ||
       (adapter === "hailuo" && name === "minimax-h3") ||
@@ -359,7 +413,7 @@ export function mediaGenerationOptions(
     requiresReference: imageOnlyEdit || video?.requiresReference === true,
     requiresAudio: video?.requiresAudio === true,
     negativePrompt: negatives.has(adapter ?? ""),
-    seed: seeds.has(adapter ?? ""),
+    seed: seeds.has(adapter ?? "") && !seedance26 && !happywan,
     audioFormats: adapter === "doubao-audio" ? (["mp3", "wav", "ogg_opus"] as const) : [],
     instrumental: adapter === "sunoapi-music",
     speaker: adapter === "doubao-audio",
@@ -510,11 +564,15 @@ export function validModelCapabilities(
     Object.entries(config.refs ?? {}).some(
       ([kind, ref]) =>
         (!base.references[kind as ReferenceKind] &&
-          !(config.kind === "image" && kind === "image" && ref.max <= 4)) ||
+          !(
+            config.kind === "image" &&
+            kind === "image" &&
+            ref.max <= (options.references.image ?? 0)
+          )) ||
         (ref.on === true && ref.max < 1) ||
         ref.max >
           (config.kind === "image" && kind === "image"
-            ? 4
+            ? (options.references.image ?? 0)
             : (base.references[kind as ReferenceKind] ?? 0)) ||
         ref.mb > maxModelReferenceMB,
     )
@@ -566,6 +624,8 @@ export function modelGenerationOptions(
   config?: ModelConfig,
 ) {
   const base = mediaGenerationOptions(kind, adapter, model, channel);
+  const imageReferenceLimit =
+    adapter === "atlascloud-image" && model.toLowerCase() === "openai/gpt-image-2/edit" ? 10 : 4;
   const filter = <Choice extends string | number>(values: readonly Choice[], key: ModelParameter) =>
     values.filter((value) => config?.params?.[key]?.values.includes(String(value)) ?? true);
   const legacySoraSizes =
@@ -580,7 +640,9 @@ export function modelGenerationOptions(
         ? 0
         : Math.min(
             ref.max,
-            kind === "image" && config?.kind === "image" ? 4 : (base.references[kind] ?? 0),
+            kind === "image" && config?.kind === "image"
+              ? imageReferenceLimit
+              : (base.references[kind] ?? 0),
           );
     referenceBytes[kind] = ref.mb * 1024 * 1024;
   }

@@ -1460,6 +1460,12 @@ const messages = {
     "dramaInternal.videoInput.portraitMissing": "{label} 缺少可用的角色主图",
     "dramaInternal.videoInput.promptRequired": "请填写提示词",
     "dramaInternal.videoInput.referenceRequired": "至少需要一个参考素材",
+    "dramaInternal.videoInput.h3ReferenceRequired":
+      "H3 全参考稿需要至少一个可用参考素材，请补充素材或重新转写",
+    "dramaInternal.videoInput.h3ImageMissing":
+      "H3 外观参考「{label}」缺少可用图片，请补图或重新转写",
+    "dramaInternal.videoInput.h3VoiceMissing":
+      "H3 声音参考「{label}」缺少可用音频，请补充音频或重新转写",
     "dramaInternal.videoInput.staleBoard": "故事板已过期，原稿在出图之后改过",
     "dramaInternal.videoInput.textOnly": "只用文字",
     "dramaInternal.videoInput.voice": "音色",
@@ -3035,6 +3041,12 @@ const messages = {
     "dramaInternal.videoInput.portraitMissing": "{label} has no usable character portrait",
     "dramaInternal.videoInput.promptRequired": "Enter a prompt",
     "dramaInternal.videoInput.referenceRequired": "Add at least one reference",
+    "dramaInternal.videoInput.h3ReferenceRequired":
+      "H3 reference prompts require at least one available reference. Add a reference or rewrite the prompt.",
+    "dramaInternal.videoInput.h3ImageMissing":
+      "H3 visual reference ‘{label}’ has no available image. Add an image or rewrite the prompt.",
+    "dramaInternal.videoInput.h3VoiceMissing":
+      "H3 voice reference ‘{label}’ has no available audio. Add audio or rewrite the prompt.",
     "dramaInternal.videoInput.staleBoard":
       "The storyboard is out of date because the source changed after the image was generated",
     "dramaInternal.videoInput.textOnly": "Text only",

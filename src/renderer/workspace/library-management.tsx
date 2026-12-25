@@ -110,7 +110,7 @@ export function LibraryLocationDialog({
   currentFolder?: string | null;
   handle?: string;
   close: () => void;
-  confirm: (folderId: string | null) => Promise<void>;
+  confirm: (folderId: string | null, name?: string) => Promise<void>;
 }) {
   const title = currentFolder === undefined ? "加入资产库" : "移动到";
   const [folders, setFolders] = useState<LibraryFolder[]>(),
@@ -143,6 +143,9 @@ export function LibraryLocationDialog({
     [error, setError] = useState(""),
     [creating, setCreating] = useState(false),
     [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const itemName = name.trim();
+  const nameTooLong = Array.from(itemName).length > 255;
   const locations = [{ id: null, name: "根目录", itemCount: 0 }, ...(folders ?? [])];
   return (
     <Surface
@@ -155,6 +158,17 @@ export function LibraryLocationDialog({
         <h2>{title}</h2>
         <p>选择一个位置，文件夹只有一层。</p>
       </header>
+      {currentFolder === undefined && (
+        <label className="library-draft-row">
+          <span>素材名称（选填）</span>
+          <input
+            value={name}
+            aria-invalid={nameTooLong}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+      )}
+      {nameTooLong && <span role="alert">素材名称最多 255 个字</span>}
       <div className="library-locations" role="radiogroup" aria-label="位置">
         {locations.map((location) => (
           <ChoiceButton
@@ -273,11 +287,11 @@ export function LibraryLocationDialog({
         </button>
         <button
           type="button"
-          disabled={busy || destination === currentFolder}
+          disabled={busy || nameTooLong || destination === currentFolder}
           onClick={async () => {
             setBusy(true);
             try {
-              await confirm(destination);
+              await confirm(destination, itemName || undefined);
               close();
             } catch (reason) {
               setError(reason instanceof Error ? reason.message : `${title}失败`);
@@ -346,7 +360,8 @@ export function LibraryManagement({
     [notice, setNotice] = useState("");
   const [edit, setEdit] = useState<LibraryFolder | "new">(),
     [deleting, setDeleting] = useState<LibraryFolder>(),
-    [moving, setMoving] = useState<Row>();
+    [moving, setMoving] = useState<Row>(),
+    [renaming, setRenaming] = useState<{ id: string; name: string }>();
   useEffect(() => {
     const timer = setTimeout(() => setTerm(input.trim().toLocaleLowerCase()), 300);
     return () => clearTimeout(timer);
@@ -361,7 +376,9 @@ export function LibraryManagement({
     }
   }, [current, status, folderId]);
   const visible = items.filter((row) =>
-    term ? row.asset.displayName.toLocaleLowerCase().includes(term) : row.folderId === folderId,
+    term
+      ? (row.libraryName ?? row.asset.displayName).toLocaleLowerCase().includes(term)
+      : row.folderId === folderId,
   );
   const shownFolders = !term && !folderId ? folders : [];
   const sources = new Map(folders.map((folder) => [folder.id, folder.name]));
@@ -503,7 +520,9 @@ export function LibraryManagement({
                       </div>
                       <div className="library-manager-asset-info">
                         <div>
-                          <strong title={row.asset.displayName}>{row.asset.displayName}</strong>
+                          <strong title={row.libraryName ?? row.asset.displayName}>
+                            {row.libraryName ?? row.asset.displayName}
+                          </strong>
                           <small>
                             {mediaLabels[row.asset.mediaType]}
                             {term &&
@@ -512,8 +531,16 @@ export function LibraryManagement({
                         </div>
                         <Actions
                           container={menuHost}
-                          name={row.asset.displayName}
+                          name={row.libraryName ?? row.asset.displayName}
                           options={[
+                            [
+                              "重命名",
+                              () =>
+                                setRenaming({
+                                  id: row.asset.assetId,
+                                  name: row.libraryName ?? row.asset.displayName,
+                                }),
+                            ],
                             ["移动到…", () => setMoving(row)],
                             [
                               "移出资产库",
@@ -523,6 +550,7 @@ export function LibraryManagement({
                                     projectHandle: handle,
                                     itemId: row.asset.assetId,
                                   });
+                                  if (result.ok) await reload();
                                   setNotice(
                                     result.ok
                                       ? "已移出资产库"
@@ -571,6 +599,14 @@ export function LibraryManagement({
           handle={handle}
           folder={edit === "new" ? undefined : edit}
           close={() => setEdit(undefined)}
+        />
+      )}
+      {renaming && (
+        <LibraryFolderForm
+          handle={handle}
+          item={renaming}
+          close={() => setRenaming(undefined)}
+          done={() => void reload()}
         />
       )}
       {moving && (

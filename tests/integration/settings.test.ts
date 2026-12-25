@@ -1,20 +1,21 @@
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
+import { openStore } from "../../packages/agent-runtime/runtime-core/src/store/store";
+import type { Approval, Run } from "../../packages/agent-runtime/runtime-core/src/store/types";
+import { fakeGo } from "../../packages/agent-runtime/runtime-core/test/fake-go";
 import { AgentWorkerClient } from "../../packages/agent-runtime/src/client";
 import { LocalAgentRuntime } from "../../packages/agent-runtime/src/runtime";
 import { SpikeTargets } from "../../packages/agent-runtime/src/targets";
-import { openStore } from "../../packages/agent-runtime/upstream/src/store/store";
-import type { Approval, Run } from "../../packages/agent-runtime/upstream/src/store/types";
-import { fakeGo } from "../../packages/agent-runtime/upstream/test/fake-go";
 import type { SettingsInput } from "../../packages/link-studio-core/src/settings-api";
 import { PluginRunner, ProviderError } from "../../packages/provider-runtime/src/runner";
+import provenance from "../../resources/provider-plugins/provenance.json" with { type: "json" };
 import {
   addDramaSegment,
   createDrama,
@@ -50,19 +51,14 @@ import { requireTestValue } from "../require-test-value";
 
 const scope = { kind: "settings" } as const;
 
-async function testRelease(bundle: string) {
-  const names = (await readdir(bundle)).filter((name) => name.endsWith(".js"));
-  return Object.fromEntries(
-    await Promise.all(
-      names.map(async (name) => [
-        name,
-        createHash("sha256")
-          .update(await readFile(join(bundle, name)))
-          .digest("hex"),
-      ]),
-    ),
-  );
-}
+const manifestRelease = Object.fromEntries(
+  Object.entries(provenance.sha256)
+    .filter(([path]) => path.endsWith(".js"))
+    .map(([path, hash]) => [
+      path.slice("resources/provider-plugins/".length),
+      provenance.localPatches[path as keyof typeof provenance.localPatches]?.sha256 ?? hash,
+    ]),
+);
 
 it("应用语言设置持久化并保留既有画布偏好", async () => {
   await withRegistry(async ({ registry }) => {
@@ -73,11 +69,9 @@ it("应用语言设置持久化并保留既有画布偏好", async () => {
       background: "dots",
     });
     expect(registry.canvasView({}).locale).toBe("en-US");
-    expect(registry.agentReplyLocale("session-a", "en-US")).toBe("en-US");
-    expect(registry.agentReplyLocale("session-a")).toBe("en-US");
-    expect(registry.agentReplyLocale("session-a", "zh-CN")).toBe("en-US");
-    registry.forgetAgentReplyLocale("session-a");
-    expect(registry.agentReplyLocale("session-a")).toBe("zh-CN");
+    expect(registry.agentReplyLocale("canvas-session", "en-US")).toBe("en-US");
+    expect(registry.canvasView({ locale: "zh-CN" }).locale).toBe("zh-CN");
+    expect(registry.agentReplyLocale("canvas-session", "zh-CN")).toBe("en-US");
   });
 });
 
@@ -1364,28 +1358,26 @@ describe("S3 设置持久化", () => {
   it("旧桌面取消分支与发行版同号不同源码：重启保留绑定与在途任务，其他内置更新照常登记", async () => {
     const root = await mkdtemp(join(tmpdir(), "link-release-upgrade-"));
     const bundle = join(root, "plugins");
-    const open = async () =>
+    const open = (release: Readonly<Record<string, string>>) =>
       SettingsRegistry.open(
         join(root, "data"),
         bundle,
         "out/provider-runtime/runner",
         { encrypt: Buffer.from, decrypt: (value) => Buffer.from(value).toString() },
-        await testRelease(bundle),
+        release,
       );
     try {
       await cp("resources/provider-plugins", bundle, { recursive: true });
       const path = join(bundle, "doubao-video.js");
       const upstream = await readFile(path, "utf8");
-      const legacy = upstream
-        .replace("按 Link Studio Provider Plugin 契约", "按 video-canvas 协议插件契约")
-        .replace(
-          'return failed(errorMessageOf(body) || "上游任务已被取消", errorCodeOf(body) || "cancelled");',
-          'return { status: "cancelled" };',
-        );
+      const legacy = upstream.replace(
+        "Seedance 2.6 正式型号额外校验模式",
+        "Seedance 2.6 型号额外校验模式",
+      );
       const hash = createHash("sha256").update(legacy).digest("hex");
-      expect(hash).toBe("daf15157c770ad76664a2f12e3befc52eeb3ccdf43452c9a52ef7090749bb75e");
+      expect(hash).not.toBe(createHash("sha256").update(upstream).digest("hex"));
       await writeFile(path, legacy);
-      const old = await open();
+      const old = await open({ ...manifestRelease, "doubao-video.js": hash });
       let profile: ReturnType<SettingsRegistry["save"]>;
       try {
         profile = old.save({
@@ -1408,19 +1400,18 @@ describe("S3 设置持久化", () => {
       }
       await writeFile(path, upstream);
       const laterPath = join(bundle, "xai.js");
-      await writeFile(
-        laterPath,
-        `${await readFile(laterPath, "utf8")}\nmodule.exports.meta.version='3.0.0';`,
-      );
+      const laterSource = `${await readFile(laterPath, "utf8")}\nmodule.exports.meta.version='3.0.0';`;
+      await writeFile(laterPath, laterSource);
+      const laterHash = createHash("sha256").update(laterSource).digest("hex");
       const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
-        const current = await open();
+        const current = await open({ ...manifestRelease, "xai.js": laterHash });
         try {
-          expect(warning).toHaveBeenCalledWith(expect.stringContaining("doubao-video@1.3.0"));
+          expect(warning).toHaveBeenCalledWith(expect.stringContaining("doubao-video@1.4.0"));
           expect(current.agentPlugin("xai").version).toBe("3.0.0");
           expect(
             current.list().plugins.filter((plugin) => plugin.key === "doubao-video"),
-          ).toMatchObject([{ hash, source: legacy, version: "1.3.0", activeJobs: 1 }]);
+          ).toMatchObject([{ hash, source: legacy, version: "1.4.0", activeJobs: 1 }]);
           expect(current.binding(profile.id, profile.revision).plugin.hash).toBe(hash);
         } finally {
           current.close();
@@ -1566,6 +1557,40 @@ describe("S3 设置持久化", () => {
         }
       } finally {
         database.close();
+      }
+    });
+  });
+
+  it("默认内置发行清单来自 provenance，目录源码被篡改不能自签为可信版本", async () => {
+    await withRegistry(async ({ registry, directory }) => {
+      const bundle = join(directory, "tampered-release");
+      await cp("resources/provider-plugins", bundle, { recursive: true });
+      const path = join(bundle, "openai.js");
+      const trusted = requireTestValue(
+        registry.list().plugins.find((plugin) => plugin.key === "openai"),
+      );
+      await writeFile(path, `${await readFile(path, "utf8")}\n// tampered`);
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const reopened = await SettingsRegistry.open(
+          directory,
+          bundle,
+          "out/provider-runtime/runner",
+          { encrypt: Buffer.from, decrypt: (value) => Buffer.from(value).toString() },
+        );
+        try {
+          expect(warning).toHaveBeenCalledWith(
+            expect.stringContaining("PLUGIN_RELEASE_HASH_MISMATCH"),
+          );
+          expect(reopened.list().plugins.find((plugin) => plugin.key === "openai")).toMatchObject({
+            key: "openai",
+            hash: trusted.hash,
+          });
+        } finally {
+          reopened.close();
+        }
+      } finally {
+        warning.mockRestore();
       }
     });
   });
@@ -4982,7 +5007,7 @@ it("片场转写经项目文本模型校验重试，失败和取消保留已存�
   await withRegistry(async ({ registry, input, directory }) => {
     const source = "@[信使](n1)敲门。@[信使](n1)转身。";
     const valid =
-      "integrated_multimodal_description: 0-5秒 @[信使](n1)转身。\noverall_soundscape: 雨声\nnon_diegetic_music: 无";
+      "subject_definitions:\n<Subject 1> is @[信使](n1).\n\nsummary:\n[reference generation] <Subject 1> turns.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved.\n\ndetailed_description:\n[Shot 1] <Subject 1> knocks and turns. 0-5秒\n\noverall_soundscape:\nRain.\n\nnon_diegetic_music:\nN/A";
     const replies = [
       valid.replace("@[信使](n1)", "信使"),
       valid,
@@ -5048,11 +5073,12 @@ it("片场转写经项目文本模型校验重试，失败和取消保留已存�
       };
       const saved = await adaptDramaSegment(store, registry, args, controller.signal);
       const variables = {
+        mode: "reference",
         source_prompt: source,
         seconds: 5,
         ratio: "16:9",
         style,
-        assets: [{ node_id: "n1", name: "信使" }],
+        assets: [{ node_id: "n1", name: "信使", image: true, voice: false }],
       };
       expect(requests).toEqual([
         { model: "fixture-adapt", variables },
@@ -5086,7 +5112,7 @@ it("片场转写经项目文本模型校验重试，失败和取消保留已存�
           model: "fixture-adapt",
           variables: {
             ...variables,
-            validation_error: expect.stringContaining("缺少字段 integrated_multimodal_description"),
+            validation_error: expect.stringContaining("缺少段落 subject_definitions"),
           },
         },
       ]);

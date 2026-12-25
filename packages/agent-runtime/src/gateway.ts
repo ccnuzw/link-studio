@@ -3,8 +3,8 @@ import type {
   Platform,
   RunContext,
   ToolDecl,
-} from "../upstream/src/platform-client.ts";
-import { PlatformError } from "../upstream/src/platform-client.ts";
+} from "../runtime-core/src/platform-client.ts";
+import { PlatformError } from "../runtime-core/src/platform-client.ts";
 import { digest, LocalAgentError, type SpikeTargets } from "./targets.ts";
 
 export interface GatewayOptions {

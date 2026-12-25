@@ -2,8 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { Value } from "@sinclair/typebox/value";
+import type { PublishedEvent } from "../../../packages/agent-runtime/runtime-core/src/engine/engine.ts";
 import { AgentWorkerClient } from "../../../packages/agent-runtime/src/client.ts";
-import type { PublishedEvent } from "../../../packages/agent-runtime/upstream/src/engine/engine.ts";
 import { agentContextWindow } from "../../../packages/link-studio-core/src/agent-context-usage.ts";
 import {
   type CanvasAgentAction,
@@ -439,12 +439,17 @@ export class SettingsAgent {
               text: this.registry.redact(document.text ?? ""),
             });
           }
+          const sessionLocale = this.registry.agentReplyLocale(
+            action.sessionId,
+            this.registry.canvasView({}).locale,
+          );
           await client.request("start", {
             ...input,
             scope,
             message,
             modelKey,
             attachments,
+            replyLocale: sessionLocale,
             ...(dramaSnapshot &&
               mode === "drama" && {
                 pageContext: {
@@ -731,12 +736,16 @@ export class SettingsAgent {
             Object.values(pageContext).some((key) => this.registry.redact(key) !== key)
           )
             throw new ProviderError("AGENT_ARGUMENT_INVALID");
-          const sessionLocale = this.registry.agentReplyLocale(sessionId, replyLocale ?? "zh-CN");
+          const sessionLocale = this.registry.agentReplyLocale(
+            sessionId,
+            replyLocale ?? this.registry.canvasView({}).locale,
+          );
           await client.request("start", {
             scope,
             sessionId,
             message: clean,
             modelKey,
+            replyLocale: sessionLocale,
             pageContext: {
               ...(pageContext && typeof pageContext === "object" ? pageContext : {}),
               reply_locale: sessionLocale,

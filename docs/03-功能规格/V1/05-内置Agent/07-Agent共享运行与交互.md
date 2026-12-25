@@ -38,7 +38,7 @@ updated: 2026-11-19
 - 需求来源：[V1 产品需求](../../../02-产品与版本/当前版本/V1-产品需求.md)。
 - 相关决策：D002、D005、D007、D009、D011、D016。
 - 跨功能验收：V1-E2E-02、V1-NFR-001、V1-NFR-003。
-- 源码事实与平台工具映射：[完整设计](../../../04-技术架构/内置Agent完整迁移设计.md)。
+- 运行机制与验收范围以本规格和技术设计为准。
 
 ## 需求说明
 
@@ -139,10 +139,10 @@ Then 显示真实状态，历史缺口可补，main/summary/title/activity 关�
 | --- | --- | --- | --- | --- | --- |
 | AC01 | scope/UI 生命周期 | 集成/E2E | `tests/integration/agent-runtime.test.ts`、`tests/e2e/agent-runtime.spec.ts`、`src/main/settings/agent.ts` | `pnpm check:package` | 本地通过 |
 | AC02 | 目标 receipt 与恢复 | 集成 | `tests/integration/agent-runtime.test.ts`、`tests/integration/settings.test.ts` | `pnpm check:package` | 本地通过 |
-| AC03 | 插话/审批/停止 | 集成/E2E | `packages/agent-runtime/upstream/test/engine-steer.test.ts`、`tests/e2e/settings.spec.ts` | `pnpm check:package` | 本地通过 |
-| AC04 | 资料/脚本/模型边界 | 集成 | `tests/integration/agent-runtime.test.ts`、`packages/agent-runtime/upstream/test/durable-tools.test.ts` | `pnpm test:agent` | 已创建 |
+| AC03 | 插话/审批/停止 | 集成/E2E | `packages/agent-runtime/runtime-core/test/engine-steer.test.ts`、`tests/e2e/settings.spec.ts` | `pnpm check:package` | 本地通过 |
+| AC04 | 资料/脚本/模型边界 | 集成 | `tests/integration/agent-runtime.test.ts`、`packages/agent-runtime/runtime-core/test/durable-tools.test.ts` | `pnpm test:agent` | 已创建 |
 | AC05 | watch 补查去重 | 集成/E2E | `tests/integration/generation.test.ts`、`tests/e2e/generation.spec.ts` | `pnpm check:package` | 本地通过 |
-| AC06 | 失败/观测/历史 | 集成/E2E | `tests/integration/agent-runtime.test.ts`、`packages/agent-runtime/upstream/test/engine-compaction.test.ts` | `pnpm check:package` | 已创建 |
+| AC06 | 失败/观测/历史 | 集成/E2E | `tests/integration/agent-runtime.test.ts`、`packages/agent-runtime/runtime-core/test/engine-compaction.test.ts` | `pnpm check:package` | 已创建 |
 
 ## 技术设计
 
@@ -172,7 +172,7 @@ macOS arm64/APFS 的 `env -u ELECTRON_RUN_AS_NODE pnpm check:package` 验证了�
 
 `pnpm check:package` 的集成 90/90、上游 144/144、源码版与未签名目录包 E2E 各 9/9 通过。上游 store 崩溃测试报告中引用的 `test/fixtures/append-events.ts` 当前缺失，虽总报告为 144/144，不能把该子进程路径作为额外证据；设置回执恢复由 `tests/integration/settings.test.ts` 覆盖。FR-007 整体仍为开发中，等待 S4 接入画布工具、真实 watch 和完整双入口 E2E。
 
-2026-11-19，macOS arm64/APFS：`pnpm agent:build` 后本地 9 项集成、`pnpm test:agent:upstream` 的 144 项迁入回归、源码/目录包各 3 项 Electron 测试通过。完整命令与版本见 [M0-05 实测记录](../../../04-技术架构/实施基线与开发批次.md#11-m0-05-实测记录)。覆盖双 scope 执行端校验、合成目标 receipt/恢复、审批重启、插话/取消、事件回放、code-mode 子工具与 QuickJS 限制；watch/压缩仅具迁入引擎 fixture 证据。上表保守标“已创建”，因为每条完整业务 AC 仍缺 UI、真实项目/任务或宿主模型桥证据，不将部分断言通过升级为整条 AC 通过。
+2026-11-19，macOS arm64/APFS：`pnpm agent:build` 后本地 9 项集成、`pnpm test:agent:core` 的 Runtime Core 回归、源码/目录包各 3 项 Electron 测试通过。完整命令与版本见 [M0-05 实测记录](../../../04-技术架构/实施基线与开发批次.md#11-m0-05-实测记录)。覆盖双 scope 执行端校验、合成目标 receipt/恢复、审批重启、插话/取消、事件回放、code-mode 子工具与 QuickJS 限制；watch/压缩由 Runtime Core 的定向测试覆盖。上表保守标“已创建”，因为每条完整业务 AC 仍缺 UI、真实项目/任务或宿主模型桥证据，不将部分断言通过升级为整条 AC 通过。
 
 ## 变更记录
 

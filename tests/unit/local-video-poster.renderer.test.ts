@@ -26,10 +26,12 @@ function installPreviewMock(getAssetPreview: Mock) {
   stubProperty(window, "desktop", { projects: { getAssetPreview } } as unknown as DesktopAPI);
 }
 
-it("本地视频封面暂时不可用时按 100/250/500ms 有界退避重试", async () => {
+it("本地视频封面暂时不可用时按 2/4/8/16/25 秒有界退避重试", async () => {
   vi.useFakeTimers();
   const getAssetPreview = vi
     .fn()
+    .mockResolvedValueOnce(failure())
+    .mockResolvedValueOnce(failure())
     .mockResolvedValueOnce(failure())
     .mockResolvedValueOnce(failure())
     .mockResolvedValueOnce(failure())
@@ -48,15 +50,21 @@ it("本地视频封面暂时不可用时按 100/250/500ms 有界退避重试", a
   expect(getAssetPreview).toHaveBeenCalledTimes(1);
   expect(settled).toHaveBeenLastCalledWith(false);
 
-  await advanceRendererTimers(100);
+  await advanceRendererTimers(2000);
   await view.flush();
   expect(getAssetPreview).toHaveBeenCalledTimes(2);
-  await advanceRendererTimers(250);
+  await advanceRendererTimers(4000);
   await view.flush();
   expect(getAssetPreview).toHaveBeenCalledTimes(3);
-  await advanceRendererTimers(500);
+  await advanceRendererTimers(8000);
   await view.flush();
   expect(getAssetPreview).toHaveBeenCalledTimes(4);
+  await advanceRendererTimers(16000);
+  await view.flush();
+  expect(getAssetPreview).toHaveBeenCalledTimes(5);
+  await advanceRendererTimers(25000);
+  await view.flush();
+  expect(getAssetPreview).toHaveBeenCalledTimes(6);
   expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
     "data:image/png;base64,poster",
   );
@@ -76,16 +84,20 @@ it("封面重试耗尽后停止，永久错误立即停止", async () => {
   );
 
   await view.flush();
-  await advanceRendererTimers(100);
+  await advanceRendererTimers(2000);
   await view.flush();
-  await advanceRendererTimers(250);
+  await advanceRendererTimers(4000);
   await view.flush();
-  await advanceRendererTimers(500);
+  await advanceRendererTimers(8000);
   await view.flush();
-  expect(getAssetPreview).toHaveBeenCalledTimes(4);
+  await advanceRendererTimers(16000);
+  await view.flush();
+  await advanceRendererTimers(25000);
+  await view.flush();
+  expect(getAssetPreview).toHaveBeenCalledTimes(6);
   expect(settled).toHaveBeenLastCalledWith(true);
-  await advanceRendererTimers(10_000);
-  expect(getAssetPreview).toHaveBeenCalledTimes(4);
+  await advanceRendererTimers(30_000);
+  expect(getAssetPreview).toHaveBeenCalledTimes(6);
 
   getAssetPreview.mockClear();
   getAssetPreview.mockResolvedValue(failure("ASSET_NOT_FOUND"));

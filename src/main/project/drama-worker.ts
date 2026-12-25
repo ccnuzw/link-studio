@@ -7,7 +7,10 @@ import {
   dramaPromptBatchSize,
   dramaStyles,
 } from "../../../packages/link-studio-core/src/drama.ts";
-import { DramaOutputTruncatedError } from "../../../packages/provider-runtime/src/runner.ts";
+import {
+  DramaAssetDraftTooLongError,
+  DramaOutputTruncatedError,
+} from "../../../packages/provider-runtime/src/runner.ts";
 import type { SettingsRegistry } from "../settings/registry.ts";
 import { applyCanvas, projectCanvas } from "./canvas.ts";
 import type { CanvasMedia } from "./canvas-media.ts";
@@ -35,7 +38,10 @@ async function processModelBatch<Item, Result>(
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof ProjectError) throw error;
-    if (error instanceof DramaOutputTruncatedError && items.length > 1) {
+    if (
+      items.length > 1 &&
+      (error instanceof DramaOutputTruncatedError || error instanceof DramaAssetDraftTooLongError)
+    ) {
       const half = Math.floor(items.length / 2);
       await processModelBatch(items.slice(0, half), signal, generate, commit, onModelError);
       await processModelBatch(items.slice(half), signal, generate, commit, onModelError);

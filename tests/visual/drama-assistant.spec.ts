@@ -19,6 +19,41 @@ test.afterAll(async () => {
   await server?.close();
 });
 
+test("短剧新建入口布局在桌面和窄屏保持完整", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`${fixture}?new`);
+  const source = page.locator(".drama-source");
+  const panel = source.locator(":scope > fieldset");
+  await expect(page.getByRole("heading", { name: "把剧本交给灵可" })).toBeVisible();
+  await expect(page.locator(".drama-project-tabs")).toHaveCount(0);
+  const desktopBounds = await source.evaluate((element) => {
+    const sourceBounds = element.getBoundingClientRect();
+    const panelBounds = element.querySelector(":scope > fieldset")?.getBoundingClientRect();
+    return {
+      sourceLeft: sourceBounds.left,
+      sourceRight: sourceBounds.right,
+      sourceWidth: sourceBounds.width,
+      panelWidth: panelBounds?.width,
+      panelLeft: panelBounds?.left,
+    };
+  });
+  expect(desktopBounds.sourceLeft).toBeGreaterThanOrEqual(0);
+  expect(desktopBounds.sourceRight).toBeLessThanOrEqual(1440);
+  expect(desktopBounds.panelWidth).toBeGreaterThan(700);
+  expect(Math.abs((desktopBounds.sourceWidth - (desktopBounds.panelWidth ?? 0)) / 2)).toBeLessThan(
+    40,
+  );
+  await page.screenshot({ path: info.outputPath("drama-studio-new-desktop.png"), fullPage: true });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrowBounds = await source.boundingBox();
+  expect(narrowBounds?.x).toBeGreaterThanOrEqual(0);
+  expect((narrowBounds?.x ?? 0) + (narrowBounds?.width ?? 0)).toBeLessThanOrEqual(390);
+  await expect(panel).toBeVisible();
+  await page.screenshot({ path: info.outputPath("drama-studio-new-narrow.png"), fullPage: true });
+});
+
 const look = (panel: Locator) =>
   panel.evaluate((element) => {
     const tokens = getComputedStyle(element);

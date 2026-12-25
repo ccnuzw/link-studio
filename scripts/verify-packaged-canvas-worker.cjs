@@ -39,7 +39,7 @@ async function verify() {
     const format = await contents.executeJavaScript(
       `new Promise((resolve,reject)=>{const worker=new Worker(new URL('./worker.js',location.href),{type:'module'});const timer=setTimeout(()=>{worker.terminate();reject(Error('worker timed out'));},5000);worker.onerror=()=>{clearTimeout(timer);worker.terminate();reject(Error('worker load failed'));};worker.onmessage=({data})=>{clearTimeout(timer);worker.terminate();if(data.error)reject(Error(data.error));else resolve(JSON.parse(data.result.json).format);};worker.postMessage([{schemaVersion:1,revision:1,nodes:[],edges:[],viewport:{x:0,y:0,zoom:1}},'打包回放',[]]);})`,
     );
-    assert.equal(format, "video-canvas/canvas");
+    assert.equal(format, "link-studio/canvas");
     console.log(
       "Packaged worker exported successfully under Electron file:// and production CSP; no window created.",
     );

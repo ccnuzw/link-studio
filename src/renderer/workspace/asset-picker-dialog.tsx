@@ -263,6 +263,20 @@ export function AssetPickerDialog({
       ),
     [libraryRows],
   );
+  const libraryNames = useMemo(
+    () =>
+      new Map(
+        libraryRows.flatMap(({ asset, sourceId, libraryName }) =>
+          libraryName
+            ? [
+                [asset.assetId, libraryName] as const,
+                ...(sourceId ? [[sourceId, libraryName] as const] : []),
+              ]
+            : [],
+        ),
+      ),
+    [libraryRows],
+  );
   const history = useMemo(
     () =>
       new Map(
@@ -293,7 +307,14 @@ export function AssetPickerDialog({
         .map(({ asset }) => [asset.assetId, asset]),
     );
   }, [assets, libraryRows]);
-  const visible = (library ? [...assets, ...remoteItems.values()] : assets)
+  const visible = (
+    library
+      ? [...assets, ...remoteItems.values()].map((asset) => {
+          const name = libraryNames.get(String(asset.metadata.libraryItemId ?? asset.assetId));
+          return name ? { ...asset, displayName: name } : asset;
+        })
+      : assets
+  )
     .filter((asset) => {
       if (asset.availability !== "ready" || (lockedKind && asset.mediaType !== lockedKind))
         return false;

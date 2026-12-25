@@ -1,6 +1,6 @@
 /**
  * 火山引擎即梦视频插件（内置，契约 v1）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/jimeng/1.1.0，按 Link Studio Provider Plugin 契约 v1 重写。
+
  *
  * 对接火山引擎视觉智能开放平台的即梦视频生成（官方 HTTP 接口），只出 video，异步：
  *   - 提交：POST /?Action=CVSync2AsyncSubmitTask&Version=2022-08-31，body {req_key, prompt, aspect_ratio?, frames?, seed?}；

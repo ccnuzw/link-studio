@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { requirePresent } from "@link-studio/core";
+import { createCanvas } from "@napi-rs/canvas";
 import type { DramaJobRecord } from "../../../packages/link-studio-core/src/drama.ts";
+import type { DramaClip } from "../../../packages/link-studio-core/src/drama-timeline.ts";
 import {
   evenGridLines,
   GRID_MAX,
@@ -35,6 +37,17 @@ const splitFormats: Record<string, string> = {
   "image/jpeg": "jpeg_pipe",
   "image/webp": "webp_pipe",
 };
+export function timelineComposeDimensions(ratio: string | undefined, resolution: 360 | 720 | 1080) {
+  const even = (value: number) => 2 * Math.round(value / 2);
+  return ratio === "16:9"
+    ? { width: even((resolution * 16) / 9), height: resolution }
+    : ratio === "9:16"
+      ? { width: resolution, height: even((resolution * 16) / 9) }
+      : ratio === "4:3"
+        ? { width: even((resolution * 4) / 3), height: resolution }
+        : { width: resolution, height: resolution };
+}
+
 const frameSide = 320;
 function h264EncoderArgs(): string[] {
   return process.platform === "win32"
@@ -283,7 +296,9 @@ export class CanvasMedia {
 
   async composeDrama(store: ProjectStore, job: DramaJobRecord, session: AbortSignal) {
     const input = job.compose_input;
-    if (!input?.asset_ids.length) throw Error("转码失败：合成输入不可用");
+    if (!input || (!input.timeline && !input.asset_ids.length))
+      throw Error("转码失败：合成输入不可用");
+    if (input.timeline) return this.composeDramaTimeline(store, job, session);
     const signal = AbortSignal.any([session, AbortSignal.timeout(600_000)]);
     const directory = await mkdtemp(join(tmpdir(), "link-drama-compose-"));
     const args = ["-nostdin", "-v", "error"];
@@ -386,6 +401,298 @@ export class CanvasMedia {
           episode.revision = (episode.revision ?? 1) + 1;
           document.overview_revision ??= document.revision;
           document.revision++;
+          task.final_asset_id = staged.asset.assetId;
+          task.status = "succeeded";
+          task.progress = 100;
+          return { changed: true, result: null };
+        }, signal);
+      } finally {
+        await this.assets.discard(staged);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  private async writeTimelineCaption(
+    path: string,
+    caption: NonNullable<DramaClip["text"]>,
+    width: number,
+    height: number,
+  ) {
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    const size = Math.round(
+      (height * (caption.style === "title" ? 0.065 : 0.045) * caption.size) / 100,
+    );
+    ctx.font = `${caption.style === "title" ? "bold " : ""}${size}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = "#000";
+    ctx.lineWidth = Math.max(2, size / 10);
+    ctx.lineJoin = "round";
+    const lines = caption.text.trim().split(/\r?\n/u);
+    const step = size * 1.2;
+    const block = lines.length * step;
+    const top =
+      caption.pos === "top"
+        ? height * 0.08
+        : caption.pos === "bottom"
+          ? height * 0.92 - block
+          : (height - block) / 2;
+    for (const [index, line] of lines.entries()) {
+      const y = top + (index + 0.5) * step;
+      ctx.strokeText(line, width / 2, y, width * 0.9);
+      ctx.fillText(line, width / 2, y, width * 0.9);
+    }
+    await writeFile(path, await canvas.encode("png"));
+  }
+
+  private async composeDramaTimeline(
+    store: ProjectStore,
+    job: DramaJobRecord,
+    session: AbortSignal,
+  ) {
+    const input = requirePresent(job.compose_input, "job.compose_input");
+    const timeline = requirePresent(input.timeline, "input.timeline");
+    const signal = AbortSignal.any([session, AbortSignal.timeout(600_000)]);
+    const directory = await mkdtemp(join(tmpdir(), "link-drama-timeline-compose-"));
+    const specs = new Map<string, { path: string; type: string; hasAudio: boolean }>();
+    try {
+      const visible = timeline.tracks.filter(
+        (track) => !track.hidden && (track.kind !== "audio" || !track.muted),
+      );
+      const references = new Set<string>();
+      for (const track of visible) {
+        for (const clip of track.clips) {
+          if (
+            clip.ref?.startsWith("asset:") &&
+            (track.kind !== "audio" || (!clip.muted && clip.volume > 0))
+          )
+            references.add(clip.ref.slice(6));
+        }
+      }
+      for (const assetId of references) {
+        const asset = store.snapshot.assets[assetId];
+        if (asset?.availability !== "ready") throw Error("下载失败：时间线素材不可用");
+        const path = join(directory, `input-${specs.size}`);
+        await this.files.materialize(store, asset, path, signal);
+        const hasAudio =
+          asset.mediaType === "video" &&
+          (typeof asset.metadata.hasAudio === "boolean"
+            ? asset.metadata.hasAudio
+            : (
+                await probeMedia(
+                  join(
+                    dirname(this.ffmpeg),
+                    process.platform === "win32" ? "ffprobe.exe" : "ffprobe",
+                  ),
+                  path,
+                  { signal },
+                )
+              ).streams.some((stream) => stream.codec_type === "audio"));
+        specs.set(assetId, { path, type: asset.mediaType, hasAudio });
+      }
+      const main = timeline.tracks.find((track) => track.kind === "main");
+      if (!main?.clips.length) throw Error("转码失败：合成输入不可用");
+      const ratio = dramaDocument(store.snapshot)?.ratio;
+      const resolution = input.spec?.resolution ?? 720;
+      const { width, height } = timelineComposeDimensions(ratio, resolution);
+      const even = (value: number) => 2 * Math.round(value / 2);
+      const dimensions = `${width}:${height}`;
+      const fps = input.spec?.fps ?? 30;
+      const args = ["-nostdin", "-v", "error", "-filter_complex_threads", "1"];
+      for (const { path } of specs.values()) args.push("-i", path);
+      const visualTrim = (media: string, clip: (typeof main.clips)[number]) => {
+        const duration = (clip.outMs - clip.inMs) / 1000;
+        return media === "image"
+          ? `tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration}`
+          : `trim=start=${clip.inMs / 1000}:end=${clip.outMs / 1000}`;
+      };
+      const audioFades = (clip: (typeof main.clips)[number]) =>
+        (clip.fadeInMs ? `,afade=t=in:d=${clip.fadeInMs / 1000}` : "") +
+        (clip.fadeOutMs
+          ? `,afade=t=out:st=${(clip.outMs - clip.inMs - clip.fadeOutMs) / 1000}:d=${clip.fadeOutMs / 1000}`
+          : "");
+      const inputIndex = new Map([...specs.keys()].map((assetId, index) => [assetId, index]));
+      const filters: string[] = [];
+      const mainPads: string[] = [];
+      for (const [index, clip] of main.clips.entries()) {
+        const duration = (clip.outMs - clip.inMs) / 1000;
+        const assetId = clip.ref?.slice(6);
+        if (!assetId) {
+          filters.push(`color=c=black:s=${width}x${height}:r=${fps}:d=${duration}[v${index}]`);
+          filters.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${duration}[a${index}]`);
+          mainPads.push(`[v${index}][a${index}]`);
+          continue;
+        }
+        const sourceIndex = requirePresent(inputIndex.get(assetId), "inputIndex.get(assetId)");
+        const media = requirePresent(specs.get(assetId), "specs.get(assetId)");
+        const endFade =
+          clip.fadeOutMs > 0
+            ? `,fade=t=out:st=${Math.max(0, duration - clip.fadeOutMs / 1000)}:d=${clip.fadeOutMs / 1000}:color=black`
+            : "";
+        const startFade =
+          clip.fadeInMs > 0 ? `,fade=t=in:st=0:d=${clip.fadeInMs / 1000}:color=black` : "";
+        filters.push(
+          `[${sourceIndex}:v:0]${visualTrim(media.type, clip)},setpts=PTS-STARTPTS,scale=${dimensions}:force_original_aspect_ratio=decrease,pad=${dimensions}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps}${startFade}${endFade},format=yuv420p[v${index}]`,
+        );
+        const audio = `a${index}`;
+        if (media.hasAudio && !clip.muted && !main.muted && clip.volume > 0) {
+          filters.push(
+            `[${sourceIndex}:a:0]atrim=start=${clip.inMs / 1000}:end=${clip.outMs / 1000},asetpts=PTS-STARTPTS,volume=${clip.volume / 100},apad,atrim=duration=${duration}${audioFades(clip)}[${audio}]`,
+          );
+        } else filters.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${duration}[${audio}]`);
+        mainPads.push(`[v${index}][${audio}]`);
+      }
+      if (!mainPads.length) throw Error("转码失败：主轨素材不可用");
+      filters.push(`${mainPads.join("")}concat=n=${mainPads.length}:v=1:a=1[video][baseaudio]`);
+      let videoLabel = "video";
+      let overlayIndex = 0;
+      for (const track of timeline.tracks.filter(
+        (entry) => entry.kind === "overlay" && !entry.hidden,
+      )) {
+        for (const clip of track.clips) {
+          if (!clip.ref?.startsWith("asset:")) continue;
+          const assetId = clip.ref.slice(6);
+          const sourceIndex = requirePresent(inputIndex.get(assetId), "inputIndex.get(assetId)");
+          const media = requirePresent(specs.get(assetId), "specs.get(assetId)").type;
+          const label = `overlay${overlayIndex++}`;
+          const duration = (clip.outMs - clip.inMs) / 1000;
+          const opacity = (clip.overlay?.opacity ?? 100) / 100;
+          const alphaFadeIn =
+            clip.fadeInMs > 0 ? `,fade=t=in:st=0:d=${clip.fadeInMs / 1000}:alpha=1` : "";
+          const alphaFadeOut =
+            clip.fadeOutMs > 0
+              ? `,fade=t=out:st=${Math.max(0, duration - clip.fadeOutMs / 1000)}:d=${clip.fadeOutMs / 1000}:alpha=1`
+              : "";
+          filters.push(
+            `[${sourceIndex}:v:0]${visualTrim(media, clip)},setpts=PTS-STARTPTS,scale=${Math.max(2, even((width * (clip.overlay?.scale ?? 100)) / 100))}:-2,format=rgba,colorchannelmixer=aa=${opacity}${alphaFadeIn}${alphaFadeOut},setpts=PTS+${clip.startMs / 1000}/TB[${label}]`,
+          );
+          const nextLabel = `layer${overlayIndex}`;
+          filters.push(
+            `[${videoLabel}][${label}]overlay=x=(W-w)*${clip.overlay?.x ?? 50}/100:y=(H-h)*${clip.overlay?.y ?? 50}/100:enable='between(t,${clip.startMs / 1000},${(clip.startMs + clip.outMs - clip.inMs) / 1000})'[${nextLabel}]`,
+          );
+          videoLabel = nextLabel;
+        }
+      }
+      let textIndex = 0;
+      for (const track of timeline.tracks.filter(
+        (entry) => entry.kind === "text" && !entry.hidden,
+      )) {
+        for (const clip of track.clips) {
+          const text = clip.text;
+          if (!text?.text.trim()) continue;
+          const nextLabel = `caption${textIndex}`;
+          const path = join(directory, `${nextLabel}.png`);
+          signal.throwIfAborted();
+          await this.writeTimelineCaption(path, text, width, height);
+          const index = specs.size + textIndex++;
+          args.push("-i", path);
+          filters.push(
+            `[${videoLabel}][${index}:v:0]overlay=enable='gte(t,${clip.startMs / 1000})*lt(t,${(clip.startMs + clip.outMs - clip.inMs) / 1000})'[${nextLabel}]`,
+          );
+          videoLabel = nextLabel;
+        }
+      }
+      const audioPads = ["[baseaudio]"];
+      let audioIndex = 0;
+      const audios = visible
+        .filter((track) => track.kind === "audio")
+        .flatMap((track) =>
+          track.clips
+            .filter(
+              (clip) =>
+                clip.type === "audio" &&
+                clip.ref?.startsWith("asset:") &&
+                !clip.muted &&
+                clip.volume > 0,
+            )
+            .map((clip) => ({ track, clip })),
+        );
+      for (const track of visible.filter((entry) => entry.kind === "overlay" && !entry.muted)) {
+        for (const clip of track.clips) {
+          if (
+            clip.type !== "video" ||
+            !clip.ref?.startsWith("asset:") ||
+            clip.muted ||
+            clip.volume <= 0
+          )
+            continue;
+          const assetId = clip.ref.slice(6);
+          const media = requirePresent(specs.get(assetId), "specs.get(assetId)");
+          if (!media.hasAudio) continue;
+          const sourceIndex = requirePresent(inputIndex.get(assetId), "inputIndex.get(assetId)");
+          const label = `mix${audioIndex++}`;
+          filters.push(
+            `[${sourceIndex}:a:0]atrim=start=${clip.inMs / 1000}:end=${clip.outMs / 1000},asetpts=PTS-STARTPTS,volume=${clip.volume / 100}${audioFades(clip)},adelay=${clip.startMs}:all=1[${label}]`,
+          );
+          audioPads.push(`[${label}]`);
+        }
+      }
+      for (const { clip } of audios) {
+        const assetId = requirePresent(clip.ref?.slice(6), "clip.ref");
+        const sourceIndex = requirePresent(inputIndex.get(assetId), "inputIndex.get(assetId)");
+        const label = `mix${audioIndex++}`;
+        filters.push(
+          `[${sourceIndex}:a:0]atrim=start=${clip.inMs / 1000}:end=${clip.outMs / 1000},asetpts=PTS-STARTPTS,volume=${clip.volume / 100}${audioFades(clip)},adelay=${clip.startMs}:all=1[${label}]`,
+        );
+        audioPads.push(`[${label}]`);
+      }
+      filters.push(
+        `${audioPads.join("")}amix=inputs=${audioPads.length}:duration=first:normalize=0[audio]`,
+      );
+      const output = join(directory, "final.mp4");
+      await runMediaProcess(
+        this.ffmpeg,
+        [
+          ...args,
+          "-filter_complex",
+          filters.join(";"),
+          "-map",
+          `[${videoLabel}]`,
+          "-map",
+          "[audio]",
+          ...h264EncoderArgs(),
+          "-r",
+          String(fps),
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-movflags",
+          "+faststart",
+          output,
+        ],
+        { signal, timeoutMs: 600_000, maxRssMiB: 1024 },
+      );
+      await recordDramaProgress(store, job.id, 80, signal);
+      const handle = await open(output, "r");
+      const staged = await this.assets
+        .stage(store, handle, `第${job.episodes[0]}集成片.mp4`, randomUUID(), { signal })
+        .finally(() => handle.close());
+      try {
+        staged.asset.origin = "derived";
+        await store.updateGeneration(async (state) => {
+          const doc = dramaDocument(state);
+          const task = doc?.jobs?.find((entry) => entry.id === job.id);
+          const episode = doc?.episodes.find((entry) => entry.episode_no === job.episodes[0]);
+          if (!doc || !episode || task?.status !== "running")
+            return { changed: false, result: null };
+          await this.assets.publishBlob(store, staged, signal);
+          state.assets[staged.asset.assetId] = staged.asset;
+          episode.final_asset_id = staged.asset.assetId;
+          episode.final_segment_version = input.segment_version;
+          episode.final_timeline_revision = input.timeline_revision ?? timeline.revision;
+          episode.final_spec = input.spec;
+          episode.revision = (episode.revision ?? 1) + 1;
+          doc.overview_revision ??= doc.revision;
+          doc.revision++;
           task.final_asset_id = staged.asset.assetId;
           task.status = "succeeded";
           task.progress = 100;

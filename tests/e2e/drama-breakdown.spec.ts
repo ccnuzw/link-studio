@@ -198,7 +198,7 @@ test("资产管理直接拆解：选集不出站，取消中断，重新确认�
     await rail.getByRole("button", { name: /^第 2 集 ·/ }).click();
     await gate.getByRole("button", { name: "去写剧本" }).click();
     await expect(page.getByRole("heading", { name: /^第 2 集 ·/ })).toBeVisible();
-    await expect(page.getByLabel("分集剧本", { exact: true })).toBeEditable();
+    await expect(page.getByLabel("第 2 集结构化剧本")).toBeVisible();
     await studio.click();
     await rail.getByRole("button", { name: /^第 3 集 ·/ }).click();
     await gate.getByRole("button", { name: "去拆解" }).click();
@@ -251,6 +251,11 @@ test("资产管理直接拆解：选集不出站，取消中断，重新确认�
     await overview.click();
     await next.getByRole("button", { name: "去剧本" }).click();
     await expect(page.getByRole("heading", { name: /^第 2 集 ·/ })).toBeVisible();
+    await expect(page.getByLabel("第 2 集结构化剧本")).toBeVisible();
+    await page
+      .getByRole("group", { name: "剧本编辑模式" })
+      .getByRole("button", { name: "Markdown" })
+      .click();
     await page.getByRole("textbox", { name: "分集剧本" }).fill("站台上的旧信封。");
     await expect(page.locator(".drama-episode-paper>small")).toHaveText("已保存");
     const pill = page.locator(".drama-script-next"),
@@ -358,6 +363,11 @@ test("资产管理直接拆解：选集不出站，取消中断，重新确认�
     await page
       .getByRole("navigation", { name: "分集" })
       .getByRole("button", { name: /^第 2 集 ·/ })
+      .click();
+    await expect(page.getByLabel("第 2 集结构化剧本")).toBeVisible();
+    await page
+      .getByRole("group", { name: "剧本编辑模式" })
+      .getByRole("button", { name: "Markdown" })
       .click();
     await paper.fill("站台上的最后一封信。");
     await fromScript.click();

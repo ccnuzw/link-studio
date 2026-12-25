@@ -45,6 +45,11 @@ export class PersonalLibrary {
           CREATE TABLE IF NOT EXISTS library_items(id TEXT PRIMARY KEY, source_project TEXT NOT NULL, source_asset TEXT NOT NULL, record TEXT NOT NULL, UNIQUE(source_project,source_asset));
           CREATE TABLE IF NOT EXISTS folder_members(item TEXT PRIMARY KEY REFERENCES library_items(id) ON DELETE CASCADE, folder TEXT NOT NULL REFERENCES library_folders(id));
           CREATE TABLE IF NOT EXISTS removed_library_items(item TEXT PRIMARY KEY REFERENCES library_items(id) ON DELETE CASCADE)`);
+          const columns = database.prepare("PRAGMA table_info(library_items)").all();
+          if (!columns.some((column) => column.name === "library_name"))
+            database.exec(
+              "ALTER TABLE library_items ADD COLUMN library_name TEXT NOT NULL DEFAULT ''",
+            );
         } catch (error) {
           database.close();
           throw error;
@@ -65,11 +70,23 @@ export class PersonalLibrary {
       throw new ProjectError("ASSET_READ_FAILED", "个人库索引不可用");
     return { ...item, availability: "ready" as const };
   }
+  private itemName(raw: string) {
+    const name = raw.trim();
+    if (!name) throw new ProjectError("VALIDATION_FAILED", "素材名称不能为空");
+    if (name.includes("\0")) throw new ProjectError("VALIDATION_FAILED", "素材名称包含无效字符");
+    if (Array.from(name).length > 255)
+      throw new ProjectError("VALIDATION_FAILED", "素材名称最多 255 个字");
+    return name;
+  }
+  private libraryAsset(row: { record?: unknown; library_name?: unknown }) {
+    const asset = this.record(row.record);
+    return row.library_name ? { ...asset, displayName: String(row.library_name) } : asset;
+  }
   async list(projectId: string, before = Number.MAX_SAFE_INTEGER) {
     const db = await this.index();
     const rows = db
       .prepare(
-        "SELECT library_items.rowid AS cursor,record,source_project,source_asset,folder FROM library_items LEFT JOIN folder_members ON item=id WHERE library_items.rowid < ? AND id NOT IN (SELECT item FROM removed_library_items) ORDER BY library_items.rowid DESC LIMIT 41",
+        "SELECT library_items.rowid AS cursor,record,library_name,source_project,source_asset,folder FROM library_items LEFT JOIN folder_members ON item=id WHERE library_items.rowid < ? AND id NOT IN (SELECT item FROM removed_library_items) ORDER BY library_items.rowid DESC LIMIT 41",
       )
       .all(before);
     const removedSourceIds =
@@ -83,7 +100,8 @@ export class PersonalLibrary {
         : [];
     return {
       items: rows.slice(0, 40).map((row) => ({
-        asset: this.record(row.record),
+        asset: this.libraryAsset(row),
+        ...(row.library_name && { libraryName: String(row.library_name) }),
         folderId: row.folder === null ? null : String(row.folder),
         ...(row.source_project === projectId && { sourceId: String(row.source_asset) }),
       })),
@@ -112,7 +130,11 @@ export class PersonalLibrary {
     const name = raw.trim();
     if (!name || Array.from(name).length > 30)
       throw new ProjectError("VALIDATION_FAILED", name ? "名称最多 30 个字" : "请输入文件夹名称");
-    if (db.prepare("SELECT id FROM library_folders WHERE name=? AND id<>?").get(name, except))
+    if (
+      db
+        .prepare("SELECT id FROM library_folders WHERE lower(name)=lower(?) AND id<>?")
+        .get(name, except)
+    )
       throw new ProjectError("VALIDATION_FAILED", "文件夹名称已存在");
     return name;
   }
@@ -179,6 +201,17 @@ export class PersonalLibrary {
       } else db.prepare("DELETE FROM folder_members WHERE item=?").run(itemId);
     });
   }
+  async renameItem(itemId: string, raw: string) {
+    const db = await this.index();
+    const name = this.itemName(raw);
+    const result = db
+      .prepare(
+        "UPDATE library_items SET library_name=? WHERE id=? AND id NOT IN (SELECT item FROM removed_library_items)",
+      )
+      .run(name, itemId);
+    if (!result.changes) throw new ProjectError("ASSET_NOT_FOUND", "该内容已不存在");
+    return name;
+  }
   async removeItem(itemId: string) {
     const db = await this.index();
     this.transaction(db, () => {
@@ -197,35 +230,45 @@ export class PersonalLibrary {
     db: DatabaseSync,
     item: ReturnType<PersonalLibrary["record"]>,
     folderId?: string,
+    libraryName?: string,
   ) {
     this.transaction(db, () => {
-      if (
-        db.prepare("DELETE FROM removed_library_items WHERE item=?").run(item.assetId).changes &&
-        folderId
-      ) {
+      db.prepare("DELETE FROM removed_library_items WHERE item=?").run(item.assetId);
+      if (libraryName !== undefined)
+        db.prepare("UPDATE library_items SET library_name=? WHERE id=?").run(
+          libraryName,
+          item.assetId,
+        );
+      if (folderId) {
         this.requireFolder(db, folderId);
-        db.prepare("INSERT INTO folder_members VALUES(?,?)").run(item.assetId, folderId);
+        db.prepare(
+          "INSERT INTO folder_members VALUES(?,?) ON CONFLICT(item) DO UPDATE SET folder=excluded.folder",
+        ).run(item.assetId, folderId);
       }
     });
-    return item;
+    return libraryName !== undefined ? { ...item, displayName: libraryName } : item;
+  }
+  private async storedItem(itemId: string, includeRemoved = false) {
+    const query = includeRemoved
+      ? "SELECT record,library_name FROM library_items WHERE id=?"
+      : "SELECT record,library_name FROM library_items WHERE id=? AND id NOT IN (SELECT item FROM removed_library_items)";
+    const row = (await this.index()).prepare(query).get(itemId);
+    if (!row) throw new ProjectError("ASSET_NOT_FOUND", "个人库素材不存在");
+    return this.libraryAsset(row);
   }
   async get(itemId: string) {
-    const row = (await this.index())
-      .prepare("SELECT record FROM library_items WHERE id=?")
-      .get(itemId);
-    if (!row) throw new ProjectError("ASSET_NOT_FOUND", "个人库素材不存在");
-    return this.record(row.record);
+    return this.storedItem(itemId);
   }
   async filingPage(before = Number.MAX_SAFE_INTEGER, search = "", folder?: string) {
     const db = await this.index(),
       keyword = search.trim();
     const rows = db
-      .prepare(`SELECT library_items.rowid AS cursor,record FROM library_items LEFT JOIN folder_members ON item=id
+      .prepare(`SELECT library_items.rowid AS cursor,record,library_name FROM library_items LEFT JOIN folder_members ON item=id
       WHERE library_items.rowid < ? AND json_extract(record,'$.mediaType')='image' AND id NOT IN (SELECT item FROM removed_library_items)
-      AND (? <> '' OR folder IS ?) AND instr(lower(json_extract(record,'$.displayName')),lower(?))>0 ORDER BY library_items.rowid DESC LIMIT 41`)
+      AND (? <> '' OR folder IS ?) AND instr(lower(COALESCE(NULLIF(library_name,''),json_extract(record,'$.displayName'))),lower(?))>0 ORDER BY library_items.rowid DESC LIMIT 41`)
       .all(before, keyword, folder ?? null, keyword);
     return {
-      assets: rows.slice(0, 40).map((row) => this.record(row.record)),
+      assets: rows.slice(0, 40).map((row) => this.libraryAsset(row)),
       folders: this.folderList(db),
       ...(rows.length > 40 && { next: Number(requirePresent(rows[39], "rows[39]").cursor) }),
     };
@@ -233,10 +276,10 @@ export class PersonalLibrary {
   async filingSelection(itemId: string) {
     const row = (await this.index())
       .prepare(
-        "SELECT record FROM library_items WHERE id=? AND id NOT IN (SELECT item FROM removed_library_items)",
+        "SELECT record,library_name FROM library_items WHERE id=? AND id NOT IN (SELECT item FROM removed_library_items)",
       )
       .get(itemId);
-    return row ? this.record(row.record) : undefined;
+    return row ? this.libraryAsset(row) : undefined;
   }
   async filingImage(itemId: string) {
     const row = (await this.index())
@@ -402,29 +445,38 @@ export class PersonalLibrary {
       await unlink(temporary).catch(() => {});
     }
   }
-  async register(store: ProjectStore, assetId: string, folderId?: string) {
+  async register(store: ProjectStore, assetId: string, folderId?: string, name?: string) {
     const source = store.snapshot.assets[assetId];
     if (source?.availability !== "ready")
       throw new ProjectError("ASSET_NOT_FOUND", "项目素材不可用");
-    return this.registerSource(store, source, folderId);
+    return this.registerSource(store, source, folderId, name);
   }
-  async registerSource(store: MediaLocation, source: AssetRecord, folderId?: string) {
+  async registerSource(
+    store: MediaLocation,
+    source: AssetRecord,
+    folderId?: string,
+    rawName?: string,
+  ) {
+    const name = rawName?.trim() ? this.itemName(rawName) : undefined;
     const database = await this.index();
     const assetId = source.assetId;
     if (typeof source.metadata.libraryItemId === "string") {
-      const existing = await this.get(source.metadata.libraryItemId);
-      if (existing.sha256 === source.sha256) return this.restore(database, existing, folderId);
+      const existing = await this.storedItem(source.metadata.libraryItemId, true);
+      if (existing.sha256 === source.sha256)
+        return this.restore(database, existing, folderId, name);
     }
     const find = () =>
       database
-        .prepare("SELECT record FROM library_items WHERE source_project=? AND source_asset=?")
+        .prepare(
+          "SELECT record,library_name FROM library_items WHERE source_project=? AND source_asset=?",
+        )
         .get(store.projectId, assetId);
     const previous = find();
     if (previous) {
-      const item = this.record(previous.record);
+      const item = this.libraryAsset(previous);
       if (item.sha256 !== source.sha256)
         throw new ProjectError("ASSET_REFERENCE_CHANGED", "个人库素材的来源已变更");
-      return this.restore(database, item, folderId);
+      return this.restore(database, item, folderId, name);
     }
     const item: StagedAsset["asset"] = {
       ...source,
@@ -461,24 +513,46 @@ export class PersonalLibrary {
     try {
       const inserted = database
         .prepare(
-          "INSERT INTO library_items(id,source_project,source_asset,record) VALUES(?,?,?,?) ON CONFLICT(source_project,source_asset) DO NOTHING",
+          "INSERT INTO library_items(id,source_project,source_asset,record,library_name) VALUES(?,?,?,?,?) ON CONFLICT(source_project,source_asset) DO NOTHING",
         )
-        .run(item.assetId, store.projectId, assetId, JSON.stringify(item));
-      if (inserted.changes && folderId)
-        database.prepare("INSERT INTO folder_members VALUES(?,?)").run(item.assetId, folderId);
+        .run(item.assetId, store.projectId, assetId, JSON.stringify(item), name ?? "");
+      if (inserted.changes) {
+        if (folderId) {
+          this.requireFolder(database, folderId);
+          database.prepare("INSERT INTO folder_members VALUES(?,?)").run(item.assetId, folderId);
+        }
+      } else {
+        const existing = requirePresent(find(), "find()");
+        const existingAsset = this.libraryAsset(existing);
+        if (existingAsset.sha256 !== source.sha256)
+          throw new ProjectError("ASSET_REFERENCE_CHANGED", "个人库素材的来源已变更");
+        const itemId = existingAsset.assetId;
+        database.prepare("DELETE FROM removed_library_items WHERE item=?").run(itemId);
+        if (name !== undefined)
+          database.prepare("UPDATE library_items SET library_name=? WHERE id=?").run(name, itemId);
+        if (folderId) {
+          this.requireFolder(database, folderId);
+          database
+            .prepare(
+              "INSERT INTO folder_members VALUES(?,?) ON CONFLICT(item) DO UPDATE SET folder=excluded.folder",
+            )
+            .run(itemId, folderId);
+        }
+      }
       database.exec("COMMIT");
     } catch (error) {
       database.exec("ROLLBACK");
       throw error;
     }
     this.pendingRecords.delete(key);
-    return this.record(requirePresent(find(), "find()").record);
+    const current = requirePresent(find(), "find()");
+    return this.libraryAsset(current);
   }
   async attach(store: ProjectStore, itemId: string, operationId: string, signal?: AbortSignal) {
-    const item = await this.get(itemId);
     const requestHash = contentHash({ kind: "personal-library", itemId });
     const prior = store.replayAssetImport(operationId, requestHash);
     if (prior) return prior;
+    const item = await this.get(itemId);
     const state = store.snapshot;
     const existing = Object.values(state.assets).find(
       (asset) =>

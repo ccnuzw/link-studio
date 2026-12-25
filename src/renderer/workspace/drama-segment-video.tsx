@@ -230,6 +230,10 @@ function SegmentWorkspace({
   async function requestRewrite(latest: Segment) {
     if (format === "seedance") throw Error(t("dramaInternal.segmentVideo.noRewriteNeeded", locale));
     if (!latest.prompt.trim()) throw Error(t("dramaInternal.segmentVideo.emptySource", locale));
+    const plan =
+      format === "h3" && options
+        ? planFor(await referenceContext(projectHandle, latest.prompt), latest.prompt)
+        : undefined;
     const result = await window.desktop.projects.drama({
       projectHandle,
       adaptSegment: {
@@ -238,6 +242,19 @@ function SegmentWorkspace({
         episodeOrder,
         revision: latest.revision,
         format,
+        ...(plan && {
+          h3: {
+            mode:
+              plan.input.op === "omni" && (plan.counts.images || plan.counts.audios)
+                ? "reference"
+                : "text",
+            refs: plan.refs.map((ref) => ({
+              node_id: ref.id,
+              image: ref.stateKey === "image",
+              voice: ref.stateKey === "audio" || !!ref.voiceId,
+            })),
+          },
+        }),
       },
     });
     if (!result.ok)

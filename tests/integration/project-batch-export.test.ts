@@ -126,6 +126,34 @@ test("批量导出：取消、碰撞命名、无效/不可用素材和项目授�
   expect(await readFile(join(destination, "镜头.png"), "utf8")).toBe("existing");
   expect(await readFile(join(destination, "镜头 (2).png"))).toEqual(png);
 
+  const upper = await invoke("attachImage", {
+    projectHandle,
+    operationId: randomUUID(),
+    name: "SHOT.PNG",
+    bytes: new Uint8Array(png),
+  });
+  const lower = await invoke("attachImage", {
+    projectHandle,
+    operationId: randomUUID(),
+    name: "shot.png",
+    bytes: new Uint8Array(png),
+  });
+  vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({
+    canceled: false,
+    filePaths: [destination],
+  });
+  expect(
+    await invoke("exportAssets", {
+      projectHandle,
+      assetIds: [upper.value.asset.assetId, lower.value.asset.assetId],
+    }),
+  ).toMatchObject({
+    ok: true,
+    value: {
+      exported: [{ fileName: "SHOT.PNG" }, { fileName: "shot (2).png" }],
+    },
+  });
+
   const projectDirectory = join(
     root,
     requireTestValue((await readdir(root)).find((entry) => entry.endsWith(".linkstudio"))),

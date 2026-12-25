@@ -5,21 +5,33 @@ import { BackdropDialog } from "./backdrop-dialog";
 export function LibraryFolderForm({
   handle,
   folder,
+  item,
   close,
+  done,
 }: {
   handle?: string;
   folder?: { id: string; name: string };
+  item?: { id: string; name: string };
   close: () => void;
+  done?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLInputElement>(null);
-  const title = folder ? "重命名文件夹" : "新建文件夹";
-  const [name, setName] = useState(folder?.name ?? ""),
+  const title = item ? "重命名素材" : folder ? "重命名文件夹" : "新建文件夹";
+  const label = item ? "素材名称" : "文件夹名称";
+  const limit = item ? 255 : 30;
+  const [name, setName] = useState(item?.name ?? folder?.name ?? ""),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [touched, setTouched] = useState(false);
   const clean = name.trim(),
-    invalid = !clean ? "请输入文件夹名称" : Array.from(clean).length > 30 ? "名称最多 30 个字" : "";
+    invalid = !clean
+      ? `请输入${label}`
+      : clean.includes("\0")
+        ? "名称包含无效字符"
+        : Array.from(clean).length > limit
+          ? `名称最多 ${limit} 个字`
+          : "";
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -45,18 +57,32 @@ export function LibraryFolderForm({
           if (invalid || busy) return;
           setBusy(true);
           try {
-            const result = folder
-              ? await window.desktop.projects.renameLibraryFolder({
+            const result = item
+              ? await window.desktop.projects.renameLibraryItem({
                   ...(handle && { projectHandle: handle }),
-                  folderId: folder.id,
+                  itemId: item.id,
                   name: clean,
                 })
-              : await window.desktop.projects.createLibraryFolder({
-                  ...(handle && { projectHandle: handle }),
-                  name: clean,
-                });
-            if (result.ok) close();
-            else setMessage(result.error.message ?? `无法${title}`);
+              : folder
+                ? await window.desktop.projects.renameLibraryFolder({
+                    ...(handle && { projectHandle: handle }),
+                    folderId: folder.id,
+                    name: clean,
+                  })
+                : await window.desktop.projects.createLibraryFolder({
+                    ...(handle && { projectHandle: handle }),
+                    name: clean,
+                  });
+            if (result.ok) {
+              done?.();
+              close();
+            } else if (item && result.error.code === "ASSET_NOT_FOUND") {
+              done?.();
+              close();
+              return;
+            } else {
+              setMessage(result.error.message ?? `无法${title}`);
+            }
           } catch {
             setMessage(`无法${title}`);
           } finally {
@@ -66,12 +92,16 @@ export function LibraryFolderForm({
       >
         <header>
           <h2>{title}</h2>
-          <p>名称最多 {30} 个字，不能与已有文件夹重名。</p>
+          <p>
+            {item
+              ? "只修改资产库中的显示名称，不改项目文件名。"
+              : "名称最多 30 个字，不能与已有文件夹重名。"}
+          </p>
         </header>
         <div>
           <input
             ref={input}
-            aria-label="文件夹名称"
+            aria-label={label}
             placeholder="例如：角色图"
             aria-invalid={touched && !!invalid}
             value={name}
@@ -88,7 +118,7 @@ export function LibraryFolderForm({
             取消
           </button>
           <button type="submit" disabled={busy}>
-            {folder ? "保存" : "创建"}
+            {folder || item ? "保存" : "创建"}
           </button>
         </footer>
       </form>

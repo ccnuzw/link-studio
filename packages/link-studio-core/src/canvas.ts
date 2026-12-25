@@ -1,5 +1,6 @@
 import { type Static, Type } from "@sinclair/typebox";
 import { DirectorScene } from "./director.ts";
+import { DramaTimeline } from "./drama-timeline.ts";
 import { GenerationParameters } from "./generation-parameters.ts";
 
 const strict = { additionalProperties: false };
@@ -54,6 +55,7 @@ export function characterVoice(
     .trim();
   return { assetId, origin, ...(name && { name }) };
 }
+
 export const shotSizes = [
   "大远景",
   "远景",
@@ -249,6 +251,12 @@ export const CreativeData = Type.Object(
       ]),
     ),
     storyboard: Type.Optional(Type.Array(CanvasShot, { maxItems: maxStoryboardShots })),
+    dramaTimeline: Type.Optional(
+      Type.Object(
+        { episodeNo: Type.Integer({ minimum: 1, maximum: 100000 }), timeline: DramaTimeline },
+        strict,
+      ),
+    ),
     shotId: Type.Optional(CanvasId),
     director: Type.Optional(DirectorScene),
     directorThumbnailId: Type.Optional(assetIdentifier),

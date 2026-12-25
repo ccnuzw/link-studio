@@ -3,13 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { PublishedEvent } from "../../packages/agent-runtime/runtime-core/src/engine/engine";
+import type { Approval, Run } from "../../packages/agent-runtime/runtime-core/src/store/types";
+import { type FakeGoOptions, fakeGo } from "../../packages/agent-runtime/runtime-core/test/fake-go";
 import { addCanvasGateway } from "../../packages/agent-runtime/src/canvas-gateway";
 import { AgentWorkerClient } from "../../packages/agent-runtime/src/client";
 import { createLocalGateway } from "../../packages/agent-runtime/src/gateway";
 import { type AgentScope, SpikeTargets } from "../../packages/agent-runtime/src/targets";
-import type { PublishedEvent } from "../../packages/agent-runtime/upstream/src/engine/engine";
-import type { Approval, Run } from "../../packages/agent-runtime/upstream/src/store/types";
-import { type FakeGoOptions, fakeGo } from "../../packages/agent-runtime/upstream/test/fake-go";
 import { requireTestValue } from "../require-test-value";
 
 const clients: AgentWorkerClient[] = [];

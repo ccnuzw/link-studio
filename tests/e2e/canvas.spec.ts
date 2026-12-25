@@ -1054,7 +1054,7 @@ test("导入画布仅按本机模型键恢复配置", async () => {
     await writeFile(
       exchange,
       JSON.stringify({
-        format: "video-canvas/canvas",
+        format: "link-studio/canvas",
         version: 1,
         canvas: {
           title: "模型键",
@@ -1755,7 +1755,7 @@ test("原版画布文件导入后保留主图、手动素材、提示词引用�
     await seedCanvasFixture(
       page,
       root,
-      join(process.cwd(), "tests/fixtures/upstream-reference.canvas.json"),
+      join(process.cwd(), "tests/fixtures/canvas-reference.canvas.json"),
     );
     const image = page.locator(".react-flow__node").filter({ hasText: "上游主图" });
     const video = page.locator(".react-flow__node").filter({ hasText: "上游视频" });
@@ -1837,7 +1837,7 @@ test("跨画布粘贴复制主图、手动素材和选区内的连线，目标�
     await seedCanvasFixture(
       page,
       root,
-      join(process.cwd(), "tests/fixtures/upstream-reference.canvas.json"),
+      join(process.cwd(), "tests/fixtures/canvas-reference.canvas.json"),
     );
     const nodes = page.locator(".react-flow__node"),
       edges = page.locator(".react-flow__edge");
@@ -3163,7 +3163,7 @@ test("文本生成中卡片锁定，无历史时隐藏工具栏，下游引用�
     }, `http://127.0.0.1:${address.port}`);
     await createCanvasProject(page);
     const fixture = {
-      format: "video-canvas/canvas",
+      format: "link-studio/canvas",
       version: 1,
       assets: {},
       canvas: {
@@ -3292,7 +3292,7 @@ test("原版文本失败卡编辑后恢复正文，撤销和重开恢复失败�
       mimeType: "application/json",
       buffer: Buffer.from(
         JSON.stringify({
-          format: "video-canvas/canvas",
+          format: "link-studio/canvas",
           version: 1,
           assets: {},
           canvas: { title: "剧本恢复", nodes: [node], edges: [] },
@@ -3333,7 +3333,7 @@ test("文本节点预览链接支持点击和回车，保留当前画布", async
     await createCanvasProject(page, "剧本链接");
     const url = "https://example.invalid/plan?shot=2";
     const fixture = {
-      format: "video-canvas/canvas",
+      format: "link-studio/canvas",
       version: 1,
       assets: {},
       canvas: {
@@ -6226,7 +6226,7 @@ test("从剧本拆分镜支持空表、追加确认、取消和覆盖", async ()
       data,
     });
     const fixture = {
-      format: "video-canvas/canvas",
+      format: "link-studio/canvas",
       version: 1,
       assets: {},
       canvas: {
@@ -6489,7 +6489,7 @@ test("分镜表手动图片按全能参考模型和步长生成视频", async ()
     await expect(page.getByRole("button", { name: "将icon-32.png加入画布" })).toBeVisible();
     await page.getByRole("button", { name: "关闭项目文件" }).click();
     const fixture = JSON.parse(
-      await readFile(join(process.cwd(), "tests/fixtures/upstream-storyboard.canvas.json"), "utf8"),
+      await readFile(join(process.cwd(), "tests/fixtures/storyboard.canvas.json"), "utf8"),
     );
     const imported = fixture.canvas.nodes.find((node: { id: string }) => node.id === "video");
     imported.data.model = preferredVideo;
@@ -6624,7 +6624,7 @@ test("原版分镜表导入、复制行并重新导出时保留正确的图片�
     await seedCanvasFixture(
       page,
       root,
-      join(process.cwd(), "tests/fixtures/upstream-storyboard.canvas.json"),
+      join(process.cwd(), "tests/fixtures/storyboard.canvas.json"),
     );
     await expect(
       page.locator(".react-flow__node").getByText("雨夜分镜", { exact: true }),
@@ -6720,9 +6720,7 @@ test("旧分镜同时保留手传图与节点图时缩略图和大图选用各�
   try {
     const bytes = await readFile(requireTestValue(icons[1]));
     const hash = createHash("sha256").update(bytes).digest("hex");
-    const fixture = JSON.parse(
-      await readFile("tests/fixtures/upstream-storyboard.canvas.json", "utf8"),
-    );
+    const fixture = JSON.parse(await readFile("tests/fixtures/storyboard.canvas.json", "utf8"));
     fixture.canvas.nodes[0].data.storyboard.shots[0].image = { assetHash: hash };
     fixture.assets[hash] = {
       kind: "image",
@@ -8627,7 +8625,7 @@ test("默认视频模型决定音频拉线候选，以及多选时允许的来�
       mimeType: "application/json",
       buffer: Buffer.from(
         JSON.stringify({
-          format: "video-canvas/canvas",
+          format: "link-studio/canvas",
           version: 1,
           assets: {},
           canvas: { title: "扇出", nodes, edges: [] },
@@ -8863,7 +8861,7 @@ test("两种视频模型的落点、重复连线切方式及重开状态与固�
       mimeType: "application/json",
       buffer: Buffer.from(
         JSON.stringify({
-          format: "video-canvas/canvas",
+          format: "link-studio/canvas",
           version: 1,
           assets: {},
           canvas: {
@@ -9152,7 +9150,7 @@ test("图片线经过七类节点，视觉反馈与实际建线分别对齐原�
       mimeType: "application/json",
       buffer: Buffer.from(
         JSON.stringify({
-          format: "video-canvas/canvas",
+          format: "link-studio/canvas",
           version: 1,
           assets: {},
           canvas: { title: "七类拉线", nodes: graph, edges: [] },
@@ -9767,7 +9765,7 @@ test("组内交叉连线按叠放顺序选中，剪断只影响一条并可撤�
       name: "crossed.canvas.json",
       mimeType: "application/json",
       buffer: Buffer.from(
-        JSON.stringify({ format: "video-canvas/canvas", version: 1, assets: {}, canvas: graph }),
+        JSON.stringify({ format: "link-studio/canvas", version: 1, assets: {}, canvas: graph }),
       ),
     });
     const edges = page.locator(".react-flow__edge");

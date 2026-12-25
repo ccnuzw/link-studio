@@ -18,6 +18,7 @@ import {
   SetDramaSegmentSeconds,
   UpdateDramaBoardSettings,
 } from "./drama.ts";
+import { DramaExportSpec, DramaTimeline } from "./drama-timeline.ts";
 import { GenerationInput, type GenerationJob } from "./generation.ts";
 
 const Identifier = Type.String({
@@ -48,6 +49,7 @@ const storyboardInput = {
 };
 const recentEntry = { ...request, recentEntryId: Identifier };
 const libraryScope = { ...request, projectHandle: Type.Optional(Identifier) };
+const libraryItemName = Type.String({ maxLength: 1024 });
 const assetSession = { ...request, projectHandle: Identifier };
 const mediaAssetRequest = Type.Union([
   Type.Object({ ...assetSession, assetId: Identifier }, { additionalProperties: false }),
@@ -89,6 +91,43 @@ export const ProjectRequests = {
     { ...request, folder: Type.Optional(Identifier) },
     { additionalProperties: false },
   ),
+  dramaCanvasImportPreview: Type.Object(
+    {
+      ...session,
+      episodes: Type.Array(Type.Integer({ minimum: 1, maximum: 100000 }), { maxItems: 500 }),
+      content: Type.Array(
+        Type.Union([
+          Type.Literal("script"),
+          Type.Literal("assets"),
+          Type.Literal("media"),
+          Type.Literal("timeline"),
+        ]),
+        { maxItems: 4, uniqueItems: true },
+      ),
+    },
+    { additionalProperties: false },
+  ),
+  dramaCanvasImport: Type.Object(
+    {
+      ...session,
+      directoryToken: Identifier,
+      operationId: Identifier,
+      name: Type.String({ minLength: 1, maxLength: 200 }),
+      episodes: Type.Array(Type.Integer({ minimum: 1, maximum: 100000 }), { maxItems: 500 }),
+      content: Type.Array(
+        Type.Union([
+          Type.Literal("script"),
+          Type.Literal("assets"),
+          Type.Literal("media"),
+          Type.Literal("timeline"),
+        ]),
+        { maxItems: 4, uniqueItems: true },
+      ),
+      sourceRevision: Revision,
+      allowGaps: Type.Boolean(),
+    },
+    { additionalProperties: false },
+  ),
   globalHistory: Type.Object(
     {
       ...request,
@@ -103,9 +142,15 @@ export const ProjectRequests = {
     { additionalProperties: false },
   ),
   collectHistory: Type.Object(
-    { ...request, id: Identifier, folderId: Type.Optional(Identifier) },
+    {
+      ...request,
+      id: Identifier,
+      folderId: Type.Optional(Identifier),
+      name: Type.Optional(libraryItemName),
+    },
     { additionalProperties: false },
   ),
+  hideHistory: Type.Object({ ...request, id: Identifier }, { additionalProperties: false }),
   globalLibrary: Type.Object(
     { ...request, before: Type.Optional(Revision) },
     { additionalProperties: false },
@@ -191,6 +236,17 @@ export const ProjectRequests = {
       addSegment: Type.Optional(AddDramaSegment),
       addEpisode: Type.Optional(AddDramaEpisode),
       saveScript: Type.Optional(SaveDramaScript),
+      saveTimeline: Type.Optional(
+        Type.Object(
+          {
+            episodeNo: Type.Integer({ minimum: 1, maximum: 100000 }),
+            episodeOrder: Type.Integer({ minimum: 0 }),
+            expectedRevision: DramaTimeline.properties.revision,
+            timeline: DramaTimeline,
+          },
+          { additionalProperties: false },
+        ),
+      ),
       editField: Type.Optional(EditDramaField),
       compose: Type.Optional(
         Type.Object(
@@ -198,6 +254,8 @@ export const ProjectRequests = {
             episodeNo: Type.Integer({ minimum: 1, maximum: 100000 }),
             episodeOrder: Type.Integer({ minimum: 0 }),
             operationId: Identifier,
+            timelineRevision: Type.Optional(DramaTimeline.properties.revision),
+            spec: Type.Optional(DramaExportSpec),
           },
           { additionalProperties: false },
         ),
@@ -506,8 +564,17 @@ export const ProjectRequests = {
     { ...libraryScope, itemId: Identifier },
     { additionalProperties: false },
   ),
+  renameLibraryItem: Type.Object(
+    { ...libraryScope, itemId: Identifier, name: libraryItemName },
+    { additionalProperties: false },
+  ),
   registerLibrary: Type.Object(
-    { ...assetSession, assetId: Identifier, folderId: Type.Optional(Identifier) },
+    {
+      ...assetSession,
+      assetId: Identifier,
+      folderId: Type.Optional(Identifier),
+      name: Type.Optional(libraryItemName),
+    },
     { additionalProperties: false },
   ),
   attachOfficialVoice: Type.Object(
@@ -696,7 +763,10 @@ export const ProjectChannels = {
   listAssets: "link-studio:assets:list",
   listLibrary: "link-studio:library:list",
   globalHistory: "link-studio:library:globalHistory",
+  dramaCanvasImportPreview: "link-studio:drama:canvasImportPreview",
+  dramaCanvasImport: "link-studio:drama:canvasImport",
   collectHistory: "link-studio:library:collectHistory",
+  hideHistory: "link-studio:library:hideHistory",
   globalLibrary: "link-studio:library:globalList",
   importGlobalAsset: "link-studio:library:importGlobalAsset",
   dropGlobalAsset: "link-studio:library:dropGlobalAsset",
@@ -710,6 +780,7 @@ export const ProjectChannels = {
   deleteLibraryFolder: "link-studio:library:deleteFolder",
   moveLibraryItem: "link-studio:library:moveItem",
   removeLibraryItem: "link-studio:library:removeItem",
+  renameLibraryItem: "link-studio:library:renameItem",
   removeAsset: "link-studio:assets:remove",
   getAssetPreview: "link-studio:assets:getPreview",
   captureCanvasClipboard: "link-studio:canvas:captureClipboard",
@@ -984,7 +1055,12 @@ export interface ProjectValues {
   discardMedia: { discarded: true };
   listAssets: { assets: ProjectAsset[] };
   listLibrary: {
-    items: { asset: ProjectAsset; sourceId?: string; folderId: string | null }[];
+    items: {
+      asset: ProjectAsset;
+      libraryName?: string;
+      sourceId?: string;
+      folderId: string | null;
+    }[];
     folders: LibraryFolder[];
     removedSourceIds?: string[];
     next?: number;
@@ -995,6 +1071,12 @@ export interface ProjectValues {
   dropGlobalAsset: { imported: boolean };
   cancelGlobalImport: { cancelled: boolean };
   collectHistory: { saved: true };
+  hideHistory: { hidden: true };
+  dramaCanvasImportPreview: {
+    sourceRevision: number;
+    report: { nodes: number; assets: number; gaps: string[]; pending: string[] };
+  };
+  dramaCanvasImport: ProjectValues["create"];
   globalHistory: {
     canvases: { id: string; name: string }[];
     items: {
@@ -1016,6 +1098,7 @@ export interface ProjectValues {
   deleteLibraryFolder: { removed: number };
   moveLibraryItem: { updated: true };
   removeLibraryItem: { updated: true };
+  renameLibraryItem: { updated: true; name: string };
   registerLibrary: ProjectAsset;
   attachOfficialVoice: ProjectValues["attachImage"];
   attachLibrary: ProjectValues["attachImage"];

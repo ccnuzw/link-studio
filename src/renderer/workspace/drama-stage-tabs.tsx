@@ -1,4 +1,3 @@
-import { motion } from "motion/react";
 import { t, useLocale } from "../i18n";
 import { type Stage, stages } from "./drama-workspace-nav";
 
@@ -31,12 +30,7 @@ export function DramaStageTabs({
           title={`${labels[key]}（${index + 1}）`}
           onClick={() => go(key)}
         >
-          {stage === key && (
-            <motion.i
-              layoutId="drama-stage-active"
-              transition={{ type: "spring", stiffness: 500, damping: 38, mass: 0.8 }}
-            />
-          )}
+          {stage === key && <i aria-hidden="true" />}
           <span>{labels[key]}</span>
           {hints[key] && <b aria-hidden="true" data-hint={hints[key]} />}
         </button>

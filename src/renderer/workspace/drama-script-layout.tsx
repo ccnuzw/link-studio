@@ -1,9 +1,10 @@
 import { type DramaDocument, type DramaJobRecord, episodeScriptPhase } from "@link-studio/core";
 import { Clock3, LoaderCircle, Lock } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import { createContext, type ReactNode, useState } from "react";
 import { t, useLocale } from "../i18n";
 import { DramaFieldEditor, type FieldAccess } from "./drama-field-editor";
-import { extractScenes, normalizeSceneTitle } from "./drama-scenes";
+
+export const DramaScriptSceneRailContext = createContext<HTMLDivElement | null>(null);
 
 export function DramaScriptLayout({
   episode,
@@ -21,12 +22,11 @@ export function DramaScriptLayout({
   sourceKind?: string;
 }) {
   const locale = useLocale();
-  const paper = useRef<HTMLDivElement>(null);
-  const scenes = extractScenes(episode.script_md);
+  const [sceneRailTarget, setSceneRailTarget] = useState<HTMLDivElement | null>(null);
   const phase = scriptJob && episodeScriptPhase(scriptJob, episode.episode_no);
   return (
     <div className="dp-script">
-      <div ref={paper}>
+      <div>
         <header className="dp-paper-head">
           <h2>
             {t("dramaInternal.scriptLayout.episodeTitle", locale)
@@ -77,47 +77,14 @@ export function DramaScriptLayout({
             </div>
           </section>
         ) : (
-          children
+          <DramaScriptSceneRailContext.Provider value={sceneRailTarget}>
+            {children}
+          </DramaScriptSceneRailContext.Provider>
         )}
       </div>
       <aside aria-label={t("dramaInternal.scriptLayout.episodeInfo", locale)}>
         {!phase && episode.script_md && (
-          <>
-            <h3>{t("dramaInternal.scriptLayout.scenes", locale)}</h3>
-            {scenes.length ? (
-              <ol>
-                {scenes.map((title, index) => {
-                  const occurrence = scenes
-                    .slice(0, index)
-                    .filter((scene) => scene === title).length;
-                  return (
-                    <li key={`${title}:${occurrence}`}>
-                      <button
-                        type="button"
-                        className="dp-link"
-                        onClick={() => {
-                          const matches = Array.from(
-                            paper.current?.querySelectorAll(".drama-paper-prose :is(h2,h3,h4,p)") ??
-                              [],
-                          ).filter((node) => normalizeSceneTitle(node.textContent ?? "") === title);
-                          matches[occurrence]?.scrollIntoView({
-                            block: "start",
-                            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-                              ? "auto"
-                              : "smooth",
-                          });
-                        }}
-                      >
-                        {title}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            ) : (
-              <p>{t("dramaInternal.scriptLayout.noScenes", locale)}</p>
-            )}
-          </>
+          <div ref={setSceneRailTarget} className="dp-script-scene-slot" />
         )}
         <h3>{t("dramaInternal.scriptLayout.synopsis", locale)}</h3>
         <p>{episode.synopsis || t("dramaInternal.scriptLayout.noSynopsis", locale)}</p>

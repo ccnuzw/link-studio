@@ -1,4 +1,4 @@
-import type { RunContext, ToolDecl } from "../upstream/src/platform-client.ts";
+import type { RunContext, ToolDecl } from "../runtime-core/src/platform-client.ts";
 import { LocalAgentError } from "./targets.ts";
 
 export const skillTools: ToolDecl[] = [

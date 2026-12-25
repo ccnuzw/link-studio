@@ -1,4 +1,4 @@
-import type { GenerationInput } from "./generation.ts";
+import { type GenerationInput, generationDurationRange } from "./generation.ts";
 import type { modelGenerationOptions } from "./media-generation.ts";
 import type { ProjectAsset } from "./projects-api.ts";
 export type MediaParameters = Pick<
@@ -66,7 +66,7 @@ function fields(options: Options) {
   choices("count", options.countUnit === "首" ? "生成首数" : "生成张数", options.counts);
   choices("audioFormat", "音频格式", options.audioFormats);
   if (options.durationRange || options.manualDuration) {
-    const range = options.durationRange ?? { min: 1, max: 30 };
+    const range = options.durationRange ?? generationDurationRange;
     add(
       "duration",
       "时长",

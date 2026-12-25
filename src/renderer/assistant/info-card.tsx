@@ -13,7 +13,7 @@ import {
   type CardRef,
   type CardTone,
   validateCard,
-} from "../../../packages/agent-runtime/upstream/src/card";
+} from "../../../packages/agent-runtime/runtime-core/src/card";
 import { keyedItems } from "../occurrence-keys";
 import "./info-card.css";
 

@@ -1028,10 +1028,10 @@ function ModelEditorForm({
   if (durationParam?.range) {
     const { min, max, step } = durationParam.range;
     if (
-      ![min, max, step].every((value) => Number.isInteger(value) && value >= 1 && value <= 30) ||
+      ![min, max, step].every((value) => Number.isInteger(value) && value >= 1 && value <= 45) ||
       max < min
     )
-      check("params", "durationRange", "时长范围须在 1 至 30 秒之间，最大值不能小于最小值");
+      check("params", "durationRange", "时长范围须在 1 至 45 秒之间，最大值不能小于最小值");
     else if (!durationParam.values.includes(durationParam.default))
       check("params", "durationRange", "默认时长须符合范围和步长");
   }

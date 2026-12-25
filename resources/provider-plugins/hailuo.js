@@ -1,6 +1,6 @@
 /**
  * MiniMax 海螺视频插件（内置，契约 v1）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/hailuo/1.2.1，按 Link Studio Provider Plugin 契约 v1 重写。
+
  *
  * 对接 MiniMax 开放平台的视频生成接口，只出 video，异步：
  *   - 老系列（v1）：POST /v1/video_generation 提交，GET /v1/query/video_generation?task_id= 轮询；

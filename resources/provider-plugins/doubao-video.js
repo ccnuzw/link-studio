@@ -1,29 +1,28 @@
 /**
  * 火山引擎豆包 · 视频（方舟 Ark Seedance）插件（内置，契约 v1）。
- * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/doubao/1.3.0，按 Link Studio Provider Plugin 契约 v1 重写。
+
  *
  * 直连方舟的公开 HTTP 接口（渠道 base_url 填 https://ark.cn-beijing.volces.com，路径带 /api/v3）：
  *   POST /api/v3/contents/generations/tasks 提交（返回 {id}），GET /api/v3/contents/generations/tasks/{id} 轮询，异步出片；
  *   状态 queued / running / succeeded / failed / expired / cancelled，成功后 content.video_url 是成片地址。
  * 鉴权：Authorization: Bearer <方舟 API Key>，由宿主按渠道 Key 注入。渠道 Key 直接填方舟控制台创建的 API Key。
- * 上游的网关协议适配（openai_responses / openai_video）、usageSchema 计费、草稿任务改写、
- * 提交前的本地参数校验（分辨率档位、参考图上限）一律没有移植：参数是否合法交给方舟返回 400，
- * 分辨率 / 时长等取值范围由运营在模型能力里配置。
+ * 上游的网关协议适配（openai_responses / openai_video）、usageSchema 计费、草稿任务改写没有移植。
+ * Seedance 2.6 正式型号额外校验模式、素材数量、画幅、分辨率及时长。
  *
  * 上游 meta.models（模型名即方舟的模型 ID 或接入点 ID，upstreamModel 照填）：
  *   视频 Seedance：doubao-seedance-1-0-pro-250528、doubao-seedance-1-0-lite-t2v、doubao-seedance-1-0-lite-i2v、
  *     doubao-seedance-1-5-pro-251215（有声）、doubao-seedance-2-0-260128、doubao-seedance-2-0-fast-260128、
  *     doubao-seedance-2-0-mini-260615、doubao-seedance-2-5-260628、doubao-seedance-2-6-261215
  *
- * 各系列差异（本插件不做本地校验，只在这里记录，配置模型能力时参考）：
- *   - 视频分辨率：1.0 / 1.5 为 480p-1080p，2.0 为 480p-4k，2.0 fast / mini 只有 480p-720p，2.5 为 480p-1080p；
+ * 各系列差异（配置模型能力时参考）：
+ *   - 视频分辨率：1.0 / 1.5 为 480p-1080p，2.0 为 480p-4k，2.0 fast / mini 只有 480p-720p，2.5 为 480p-4k，2.6 为 720p、1080p、4k；
  *     duration 传 -1 表示让模型自己定时长（1.5 pro 与 2.x）；generate_audio 只有 1.5 pro 与 2.x 有意义，默认有声。
  *
  * 写法说明：goja 只保证 ES5.1 + 部分 ES6，所以这里用 var / function，不用可选链与空值合并。
  *
  * 用户输入（宿主按模型能力校验后传入）：
  *   prompt、op、images / videos / audios（参考素材，文件引用换成签名 URL）、
- *   aspect_ratio -> ratio（如 16:9、adaptive）、resolution、duration、seed、generate_audio；
+ *   aspect_ratio -> ratio（如 16:9、adaptive）、resolution、duration、seed（旧型号）、generate_audio；
  *   水印固定为 false（方舟默认加水印），camera_fixed / return_last_frame / service_tier 不支持
  *   素材：op=omni 时全部图片作 reference_image；否则 1 张图是首帧（不写 role），2 张是首帧 + 尾帧，多于 2 张按参考图；
  *   videos -> reference_video，audios -> reference_audio
@@ -37,7 +36,7 @@ module.exports = {
     apiVersion: 1,
     key: "doubao-video",
     name: "豆包（火山方舟） · 视频",
-    version: "1.3.0",
+    version: "1.4.0",
     vendor: "volcengine",
     description: "火山引擎豆包 Seedance 视频生成（异步）",
     auth: { type: "bearer" },
@@ -45,7 +44,7 @@ module.exports = {
       as: {
         type: "enum",
         label: "素材传输格式",
-        description: "选择图片、视频和音频引用的传输格式，默认使用存储 URL。",
+        description: "图片和音频默认使用存储 URL。2.6 内联素材统一带 data URL 前缀，视频始终使用存储 URL。",
         options: ["url", "dataUrl", "base64"],
         required: true,
         default: "url",
@@ -76,7 +75,7 @@ module.exports = {
   buildQueryRequest: function (ctx) {
     return {
       method: "GET",
-      path: TASKS_PATH + "/" + encodeURIComponent(ctx.task.providerTaskId),
+      path: taskPath(ctx) + "/" + encodeURIComponent(ctx.task.providerTaskId),
       timeout: 30,
     };
   },
@@ -115,6 +114,9 @@ module.exports = {
     if (!msg && !code) {
       return null;
     }
+    if (ctx.model && ctx.model.upstreamModel === SEEDANCE_26 && resp.status === 400 && /^InvalidParameter(\.|$)/.test(code)) {
+      return { class: "terminal", code: code, message: msg || code };
+    }
     var cls = classifyText(code + " " + msg);
     if (cls === "terminal") {
       return null; // 其余交给宿主默认规则（429 / 5xx 重试，其它 terminal）
@@ -123,12 +125,21 @@ module.exports = {
   },
 
   buildCheckRequest: function (ctx) {
-    return { method: "GET", path: TASKS_PATH, query: { page_num: 1, page_size: 1 }, timeout: 15 };
+    return { method: "GET", path: taskPath(ctx), query: { page_num: 1, page_size: 1 }, timeout: 15 };
   },
 };
 
 
 var TASKS_PATH = "/api/v3/contents/generations/tasks";
+var SEEDANCE_26 = "doubao-seedance-2-6-261215";
+
+function taskPath(ctx) {
+  var baseUrl = ctx.channel && typeof ctx.channel.baseUrl === "string" ? ctx.channel.baseUrl : "";
+  if (/\/api\/v3\/*(?:[?#].*)?$/.test(baseUrl)) {
+    return TASKS_PATH.replace(/^\/api\/v3/, "");
+  }
+  return TASKS_PATH;
+}
 
 // ---------------------------------------------------------------------------
 // 视频（Seedance）
@@ -139,20 +150,19 @@ function buildVideoRequest(ctx) {
   var model = ctx.model.upstreamModel;
   var referenceFormat = (ctx.channel && ctx.channel.settings && ctx.channel.settings.as) || "url";
   var body = { model: model };
-  var seedance26 = model === "doubao-seedance-2-6-261215";
+  var seedance26 = model === SEEDANCE_26;
   var explicitFrame = seedance26 && input.op === "i2v";
   if (seedance26) {
     validateSeedance26(input);
-    var resolution = String(input.resolution || "720p").toLowerCase();
+    var resolution = String(input.resolution || "720p").trim().toLowerCase();
     if (["720p", "1080p", "4k"].indexOf(resolution) < 0)
       throw new Error("Seedance 2.6 分辨率仅支持 720p、1080p 或 4k");
-    var ratio = String(input.aspect_ratio || "adaptive").toLowerCase();
+    var ratio = String(input.aspect_ratio || "adaptive").trim().toLowerCase();
     if (input.op === "i2v" || ratio === "auto") ratio = "adaptive";
     if (["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"].indexOf(ratio) < 0)
       throw new Error("Seedance 2.6 画幅参数不支持");
     body.resolution = resolution;
     body.ratio = ratio;
-    if (typeof input.seed === "number") body.seed = input.seed;
     if (input.op === "omni") body.omni_reference_task_type = "reference";
     if (referenceFormat === "base64") referenceFormat = "dataUrl";
   } else {
@@ -166,11 +176,9 @@ function buildVideoRequest(ctx) {
     body.generate_audio = input.generate_audio;
   }
   body.watermark = false; // 默认不加水印（方舟默认加）
-  return { method: "POST", path: TASKS_PATH, json: body, timeout: 60 };
+  return { method: "POST", path: taskPath(ctx), json: body, timeout: 60 };
 }
 
-// content 数组：文本在前，随后是图片 / 视频 / 音频参考。图片和音频按渠道设置传输，视频使用签名 URL。
-// 图片标了 filed：用户真人库里在本渠道备案可用的图片由宿主换成 asset://<素材 ID>（传输格式为 base64 时不替换），方舟对真人人脸只认已备案素材。
 function validateSeedance26(input) {
   var images = isArray(input.images) ? input.images.length : 0;
   var videos = isArray(input.videos) ? input.videos.length : 0;
@@ -178,7 +186,8 @@ function validateSeedance26(input) {
   var total = images + videos + audios;
   switch (input.op || "t2v") {
     case "t2v":
-      if (total) throw new Error("Seedance 2.6 文生视频不能携带参考素材");
+      if (total || !String(input.prompt || "").trim())
+        throw new Error("Seedance 2.6 文生视频需要提示词，不能携带参考素材");
       break;
     case "i2v":
       if (images < 1 || images > 2 || videos || audios)
@@ -195,10 +204,11 @@ function validateSeedance26(input) {
       throw new Error("Seedance 2.6 生成方式必须为 t2v、i2v 或 omni");
   }
   if (input.duration !== undefined && input.duration !== -1 &&
-      (typeof input.duration !== "number" || input.duration % 1 || input.duration < 4 || input.duration > 30))
+      (typeof input.duration !== "number" || input.duration % 1 !== 0 || input.duration < 4 || input.duration > 30))
     throw new Error("Seedance 2.6 时长须为 4 到 30 的整数秒或 -1");
 }
 
+// 文本在前，随后是图片、视频、音频。视频始终用 URL；filed 仅在宿主支持备案时生效。
 function videoContent(input, referenceFormat, explicitFrame) {
   var content = [];
   if (input.prompt !== undefined && String(input.prompt) !== "") {

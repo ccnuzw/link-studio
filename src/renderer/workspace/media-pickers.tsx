@@ -1,5 +1,9 @@
 import { Popover } from "@base-ui/react/popover";
-import type { ModelConfig, modelGenerationOptions } from "@link-studio/core";
+import {
+  generationDurationRange,
+  type ModelConfig,
+  type modelGenerationOptions,
+} from "@link-studio/core";
 import type { MediaParameters } from "./model-switch";
 
 export type { MediaParameters } from "./model-switch";
@@ -652,8 +656,8 @@ export function MediaParameterPicker({
             时长（秒）
             <input
               type="number"
-              min={1}
-              max={30}
+              min={generationDurationRange.min}
+              max={generationDurationRange.max}
               value={duration}
               onChange={(event) => setDuration(event.target.value.slice(0, 64))}
               placeholder="由模型决定"

@@ -1,6 +1,9 @@
 import { type Static, Type } from "@sinclair/typebox";
 import { CanvasId } from "./canvas.ts";
 import { GenerationParameters } from "./generation-parameters.ts";
+
+export { generationDurationRange } from "./generation-parameters.ts";
+
 import { maximumModelPromptLength, maxMixedReferences } from "./model-config.ts";
 
 const strict = { additionalProperties: false };
