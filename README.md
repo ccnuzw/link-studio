@@ -20,13 +20,13 @@
 
 「模型设置 → 技能管理」可导入 ZIP 技能包、技能文件夹或单个 `SKILL.md`，预检后确认入库。技能库全局存储在本机，支持按名称、说明和场景筛选，预览包内文本，以及配置启用状态和生效版本。重新导入同名技能会新增版本，保留已有配置和生效版本。画布 Agent 与短剧场景当前仅保存配置，导入的内容不会自动进入小灵会话或执行。
 
-单击图片或视频节点可打开生成面板，选择已启用的模型、调整模型支持的参数并应用预设。风格、模板、运镜及封面来自已固定的上游提交 `ccffac4e2f628c2b3a3655cafeffd4b38524ab22`；上游来源与许可见 [Provider 适配器来源清单](resources/provider-plugins/README.md) 和 [UPSTREAM-LICENSE](resources/provider-plugins/UPSTREAM-LICENSE)。
+单击图片或视频节点可打开生成面板，选择已启用的模型、调整模型支持的参数并应用预设。风格、模板、运镜及封面由 Link Studio 内置资源与当前功能配置提供。
 
 试跑默认在本机准备附件，可内联的文件合计上限为 10 MB。需要使用更大的附件或只接受 URL 的适配器时，可在启动桌面前将 `LINK_STUDIO_TRIAL_ASSET_ENDPOINT` 设为自己的素材服务完整上传地址（如 `https://assets.your-domain.com/api/assets`），服务需要鉴权时另设 `LINK_STUDIO_TRIAL_ASSET_TOKEN`。配置后，在模型预览或测试中选择「上传」会向该服务发送 multipart 表单字段 `file`。服务返回公开 HTTPS `url` 后，请求预览与正式测试复用这个地址。各类素材仍遵循模型配置的数量和单文件上限。
 
 将图片节点连到生成节点时，面板会列出符合当前模型要求的参考素材；只有点击「确认生成」才会发送。视频节点可切回「文生视频」不发送参考图，或断开连线移除引用。超过模型上限时，手动添加的素材优先。
 
-技术栈为 Electron + React + TypeScript、typed IPC；小灵保留原 Pi Durable engine/store，以独立 Worker、SQLite 和 QuickJS 运行，后续接入真实业务服务。版本和验证范围见实施基线。
+技术栈为 Electron + React + TypeScript、typed IPC；小灵使用独立 Agent Runtime，以 Worker、SQLite 和 QuickJS 运行，后续接入真实业务服务。版本和验证范围见实施基线。
 
 ## 本地运行
 
@@ -45,16 +45,12 @@ pnpm dev
 
 `pnpm package:mac` 生成 `release/mac-arm64/灵可.app`（当前 Apple Silicon 主机）；这是未签名的本地目录包，已验证启动，不是正式分发安装包。Windows 与 macOS Intel 尚未验证。
 
-`pnpm test:agent` 验证小灵共享引擎：9 项本地集成与 144 项迁入上游回归；`pnpm agent:build` 构建包内 Worker/QuickJS。使用回环 mock 模型与合成目标，不要求云服务或真实凭证；审批、插话、watch 和恢复的证据边界见 [Agent runtime 说明](packages/agent-runtime/README.md)。
+`pnpm test:agent` 验证小灵共享引擎及 Runtime Core；`pnpm agent:build` 构建包内 Worker/QuickJS。使用回环 mock 模型与合成目标，不要求云服务或真实凭证。
 
 ## 开发入口
 
 - [贡献指南与 CI 检查](CONTRIBUTING.md)：`pnpm check` 快速检查，`pnpm check:desktop` 完整桌面验证，`pnpm check:package` 打包验证。
 - [文档中心](docs/README.md)
 - [实施基线与开发批次](docs/04-技术架构/实施基线与开发批次.md)
-- [上游能力迁移台账](docs/04-技术架构/上游能力迁移台账.md)
-- [子能力补充与渐进落盘计划](docs/04-技术架构/子能力补充与渐进落盘计划.md)
 - [版本进入开发门禁](docs/02-产品与版本/版本进入开发门禁.md)
 - [V1 实现状态](docs/02-产品与版本/当前版本/V1-实现状态.md)
-
-复用上游代码、媒体、字体及 3D 资源时，逐项记录来源并保留适用的许可声明。

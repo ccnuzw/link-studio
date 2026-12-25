@@ -5,9 +5,9 @@ import { Value } from "@sinclair/typebox/value";
 import { feedbackValue } from "../../link-studio-core/src/agent-feedback.ts";
 import { isAgentBudget } from "../../link-studio-core/src/agent-generation-quote.ts";
 import { canvasNoticeKind } from "../../link-studio-core/src/agent-notice.ts";
-import type { AttachmentCheck } from "../upstream/src/attachments.ts";
-import { AgentError } from "../upstream/src/engine/errors.ts";
-import type { ApprovalDecision } from "../upstream/src/platform-client.ts";
+import type { AttachmentCheck } from "../runtime-core/src/attachments.ts";
+import { AgentError } from "../runtime-core/src/engine/errors.ts";
+import type { ApprovalDecision } from "../runtime-core/src/platform-client.ts";
 import { LocalAgentRuntime, type RuntimeOptions } from "./runtime.ts";
 import { type AgentScope, LocalAgentError } from "./targets.ts";
 
@@ -94,6 +94,7 @@ async function dispatch(command: string, args: Record<string, unknown>) {
         Array.isArray(args.attachments) ? (args.attachments as AttachmentCheck[]) : undefined,
         args.allowWebResearch === true,
         canvasBudget(scope, args.budgetCredits),
+        args.replyLocale === "en-US" ? "en-US" : "zh-CN",
       );
     case "sessions":
       return runtime.sessions(scope);

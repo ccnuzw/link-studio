@@ -30,6 +30,8 @@ export interface GoSeen {
   body: any;
 }
 
+type SideReply = string | { text: string; finishReason: "length" } | { error: { status: number; message: string } };
+
 type ToolReply = {
   content?: string;
   is_error?: boolean;
@@ -74,19 +76,9 @@ export interface FakeGoOptions {
     | string
     | ((body: any, n: number) => string | { error: { status: number; message: string } });
   /** 会话命名请求（X-Agent-Purpose: title）的回答；函数形式可以按请求变化或出错，也可以先等一会儿再回。不消耗 turns */
-  title?:
-    | string
-    | ((
-        body: any,
-        n: number,
-      ) =>
-        | string
-        | { error: { status: number; message: string } }
-        | Promise<string | { error: { status: number; message: string } }>);
+  title?: SideReply | ((body: any, n: number) => SideReply | Promise<SideReply>);
   /** 活动摘要请求（X-Agent-Purpose: activity）的回答；函数形式可以按请求变化或出错。不消耗 turns */
-  activity?:
-    | string
-    | ((body: any, n: number) => string | { error: { status: number; message: string } });
+  activity?: SideReply | ((body: any, n: number) => SideReply);
   /** 会话侧：模型清单、画布归属、消息引用、撤销 */
   models?: unknown[];
   checkCanvas?: (body: any) => { error: { status: number; code: number; msg: string } } | void;
@@ -169,7 +161,7 @@ export async function fakeGo(opts: FakeGoOptions) {
             });
           return ok(res, {
             model: { name: "Claude", context_window: 200000, max_tokens: 8192, vision: true },
-            system_prompt: "你是小镜",
+            system_prompt: "你是小灵",
             tools: DECLS,
             disabled_tools: [],
             ...(body?.message
@@ -353,9 +345,9 @@ export async function fakeGo(opts: FakeGoOptions) {
   function sideCall(
     res: ServerResponse,
     purpose: "summary" | "title" | "activity",
-    r: string | { error: { status: number; message: string } },
+    r: SideReply,
   ) {
-    if (typeof r !== "string") {
+    if (typeof r !== "string" && "error" in r) {
       res.writeHead(r.error.status, { "content-type": "application/json" });
       return void res.end(
         JSON.stringify({ error: { message: r.error.message, type: "upstream_error" } }),
@@ -367,8 +359,8 @@ export async function fakeGo(opts: FakeGoOptions) {
     res.writeHead(200, { "content-type": "text/event-stream", "x-agent-call-id": String(callId) });
     const chunk = (delta: object, finish: string | null = null) =>
       `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
-    res.write(chunk({ role: "assistant", content: r }));
-    res.write(chunk({}, "stop"));
+    res.write(chunk({ role: "assistant", content: typeof r === "string" ? r : r.text }));
+    res.write(chunk({}, typeof r === "string" ? "stop" : r.finishReason));
     res.write(
       `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [], usage: { prompt_tokens: 500, completion_tokens: 80, total_tokens: 580 } })}\n\n`,
     );

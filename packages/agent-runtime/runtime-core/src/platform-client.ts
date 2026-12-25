@@ -21,6 +21,8 @@ export interface RunContext {
   canvas_id: string;
   /** 任务模式，空按全能创作 */
   mode?: string;
+  /** 本次运行固定的回复语言；重开/继续必须沿用，而不是读取当前 UI 语言 */
+  locale?: "zh-CN" | "en-US";
   /** 本次运行的 Agent 模型 */
   model_key?: string;
   /** 用户选中的节点 */

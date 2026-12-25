@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import type { CanvasNoticeKind } from "../../link-studio-core/src/agent-notice.ts";
-import type { PublishedEvent } from "../upstream/src/engine/engine.ts";
+import type { PublishedEvent } from "../runtime-core/src/engine/engine.ts";
 import { LocalAgentError } from "./targets.ts";
 
 export interface AgentWorkerOptions {

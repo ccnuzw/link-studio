@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const [mode = "quality", option, ...extra] = process.argv.slice(2);
-const desktopStages = ["build", "integration", "upstream", "e2e"];
-const fastDesktopStages = ["build", "integration", "upstream"];
+const desktopStages = ["build", "integration", "agent-core", "e2e"];
+const fastDesktopStages = ["build", "integration", "agent-core"];
 const packageStages = ["package", "packaged-e2e"];
 if (
   extra.length ||
@@ -101,7 +101,7 @@ async function runIntegration() {
 const stages = {
   build: () => run("pnpm", ["build"]),
   integration: runIntegration,
-  upstream: () => run("pnpm", ["test:agent:upstream"]),
+  "agent-core": () => run("pnpm", ["test:agent:core"]),
   e2e: () => runE2E("desktop"),
   package: () => run("pnpm", ["package:mac"]),
   "packaged-e2e": () =>

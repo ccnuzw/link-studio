@@ -1,16 +1,19 @@
 import { createCipheriv, createDecipheriv, createHash } from "node:crypto";
 
 /**
- * Agent 服务的 ID：生成（雪花算法）和对外编码（和 Go 的 idcodec 完全一致）。
+ * Agent 服务的 ID：生成雪花 ID，并对外编码为稳定的 32 位十六进制串。
  *
- * 服务内部、和 Go 平台 API 之间的 ID 都是十进制字符串（雪花 ID 超过 2^53，用数字会在 JavaScript 里丢精度）；
- * 对前端暴露的 ID 是 idcodec 编码的 32 位十六进制串，编码的密钥和 Go 的 APP_SERVER_ID_KEY 相同。
+ * 服务内部 ID 使用十进制字符串（雪花 ID 超过 2^53，用数字会在 JavaScript 里丢精度）；
+ * 对前端暴露的 ID 使用本项目自有的 idcodec 编码。
  */
 
 const MAX_U64 = (1n << 64n) - 1n;
 const DECIMAL = /^[1-9][0-9]{0,19}$/;
 const HEX32 = /^[0-9a-fA-F]{32}$/; // Go 的 hex.DecodeString 大小写都认
-const TAG = Buffer.from("vcanvas!", "latin1"); // 拼在 ID 后面的校验串，和 Go 的 tag 相同
+const TAG = Buffer.from("linkstd!", "latin1");
+const LEGACY_TAG = Buffer.from("vcanvas!", "latin1");
+const KEY_NAMESPACE = "link-studio/idcodec/";
+const LEGACY_KEY_NAMESPACE = "video-canvas/idcodec/";
 
 export interface IdCodec {
   /** 把正整数 ID 编成 32 位小写十六进制串 */
@@ -24,17 +27,17 @@ export interface IdCodec {
 }
 
 /**
- * 对应 Go 的 idcodec：ID（8 字节大端）和固定校验串拼成 16 字节，AES-128 单块加密（ECB）。
- * 密钥 = SHA-256("video-canvas/idcodec/" + key) 的前 16 字节。
+ * ID（8 字节大端）和固定校验串拼成 16 字节，使用 AES-128 单块加密（ECB）。
+ * 密钥取 SHA-256("link-studio/idcodec/" + key) 的前 16 字节。
  */
 export function createIdCodec(key: string): IdCodec {
   if (!key) throw new Error("idcodec 的密钥不能为空");
-  const aesKey = createHash("sha256")
-    .update("video-canvas/idcodec/" + key)
-    .digest()
-    .subarray(0, 16);
-  const run = (make: typeof createCipheriv, input: Buffer): Buffer => {
-    const c = make("aes-128-ecb", aesKey, null);
+  const aesKey = (namespace: string) =>
+    createHash("sha256").update(namespace + key).digest().subarray(0, 16);
+  const currentKey = Buffer.from(aesKey(KEY_NAMESPACE));
+  const legacyKey = Buffer.from(aesKey(LEGACY_KEY_NAMESPACE));
+  const run = (make: typeof createCipheriv, input: Buffer, cipherKey = currentKey): Buffer => {
+    const c = make("aes-128-ecb", cipherKey, null);
     c.setAutoPadding(false);
     return Buffer.concat([c.update(input), c.final()]);
   };
@@ -46,15 +49,23 @@ export function createIdCodec(key: string): IdCodec {
     TAG.copy(plain, 8);
     return run(createCipheriv, plain).toString("hex");
   };
-  const decode = (hex: string): bigint | undefined => {
-    if (!HEX32.test(hex)) return undefined;
+  const decodeWith = (
+    hex: string,
+    cipherKey: typeof currentKey,
+    tag: Buffer,
+  ): bigint | undefined => {
     const plain = run(
       createDecipheriv as unknown as typeof createCipheriv,
       Buffer.from(hex, "hex"),
+      cipherKey,
     );
-    if (!plain.subarray(8).equals(TAG)) return undefined;
+    if (!plain.subarray(8).equals(tag)) return undefined;
     const id = plain.readBigUInt64BE(0);
     return id > 0n ? id : undefined;
+  };
+  const decode = (hex: string): bigint | undefined => {
+    if (!HEX32.test(hex)) return undefined;
+    return decodeWith(hex, currentKey, TAG) ?? decodeWith(hex, legacyKey, LEGACY_TAG);
   };
   return {
     encode,

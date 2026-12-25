@@ -62,6 +62,7 @@ import {
   requireGenerationPlugin,
 } from "../../../packages/provider-runtime/src/plugin.ts";
 import {
+  DramaAssetDraftTooLongError,
   PluginRunner,
   ProviderError,
   record,
@@ -322,8 +323,8 @@ export class SettingsRegistry {
       CREATE TABLE IF NOT EXISTS assistant_preferences(id INTEGER PRIMARY KEY CHECK(id=1), show_thinking INTEGER NOT NULL CHECK(show_thinking IN (0,1)));
       CREATE TABLE IF NOT EXISTS agent_notice_permission(id INTEGER PRIMARY KEY CHECK(id=1), allowed INTEGER NOT NULL CHECK(allowed IN (0,1)));
       CREATE TABLE IF NOT EXISTS assistant_layout(id INTEGER PRIMARY KEY CHECK(id=1), layout TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS assistant_session_locale(session_id TEXT PRIMARY KEY, locale TEXT NOT NULL CHECK(locale IN ('zh-CN','en-US')));
       CREATE TABLE IF NOT EXISTS canvas_view(id INTEGER PRIMARY KEY CHECK(id=1), background TEXT NOT NULL CHECK(background IN ('dots','lines','cross','none')), wheel_mode TEXT NOT NULL CHECK(wheel_mode IN ('pan','zoom')), locale TEXT NOT NULL DEFAULT 'zh-CN' CHECK(locale IN ('zh-CN','en-US')));
+      CREATE TABLE IF NOT EXISTS assistant_session_locale(session_id TEXT PRIMARY KEY, locale TEXT NOT NULL CHECK(locale IN ('zh-CN','en-US')));
       CREATE TABLE IF NOT EXISTS agent_plugin_checks(run_id TEXT NOT NULL, plugin_key TEXT NOT NULL, token TEXT NOT NULL, attempt INTEGER NOT NULL CHECK(attempt BETWEEN 1 AND 3), PRIMARY KEY(run_id,plugin_key,token), UNIQUE(run_id,plugin_key,attempt));
       CREATE TABLE IF NOT EXISTS gateway_attempts(call_id TEXT NOT NULL, net_attempt INTEGER NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(call_id,net_attempt));
       CREATE TRIGGER IF NOT EXISTS gateway_attempts_limit AFTER INSERT ON gateway_attempts BEGIN
@@ -2535,9 +2536,15 @@ export class SettingsRegistry {
       try {
         return await this.runner.call("", "dramaAssetOutput", [step, result.text, scope], signal);
       } catch (error) {
-        if (!(error instanceof ProviderError) || !error.code.startsWith("模型输出无法解析："))
-          throw error;
-        input = { ...variables, validation_error: error.code };
+        if (!(error instanceof ProviderError)) throw error;
+        if (error.code === "DRAMA_ASSET_DRAFT_TOO_LONG") {
+          const tooLong = new DramaAssetDraftTooLongError();
+          if (attempt === 1) throw tooLong;
+          input = { ...variables, validation_error: tooLong.message };
+        } else {
+          if (!error.code.startsWith("模型输出无法解析：")) throw error;
+          input = { ...variables, validation_error: error.code };
+        }
       }
     }
     throw new ProviderError("模型输出无法解析");

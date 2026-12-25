@@ -68,8 +68,17 @@ test("一轮对话：发起 → 模型回答 → 成功；事件、用量、会�
       selection: [],
     });
     const msgs = req.body.messages as Array<{ role: string; content: any }>;
-    assert.match(JSON.stringify(msgs[0]), /你是小镜/);
+    assert.match(JSON.stringify(msgs[0]), /你是小灵/);
     assert.match(JSON.stringify(msgs.find((m) => m.role === "user")), /拆分镜[\s\S]*画布目录/);
+  }));
+
+test("运行回复语言随运行持久化，并进入恢复所用的上下文", () =>
+  withEngine({ turns: [{ text: "好的" }] }, async (e) => {
+    const r = await e.start({ locale: "en-US" });
+    await e.engine.idle();
+    assert.equal(e.run(r.id).locale, "en-US");
+    const context = decodeRunContext(String(e.go.modelRequests[0].headers["x-agent-context"]));
+    assert.equal(context.locale, "en-US");
   }));
 
 test("文字增量只推送不落库（seq 为 0）；完整内容在 message.done 里", () =>
@@ -521,3 +530,49 @@ test("输出被截断时一个字都没有（模型把额度都花在思考上�
     assert.equal(run.status, "failed");
     assert.match(run.errorMessage, /截断|输出上限/);
   }));
+
+test("标题使用 1024 token，截断时保留草稿", () =>
+  withEngine(
+    {
+      turns: [{ text: "主回答" }],
+      title: (body) => {
+        assert.equal(body.max_tokens, 1024);
+        return { text: "截断的标题", finishReason: "length" };
+      },
+    },
+    async (e) => {
+      await e.start();
+      await e.engine.idle();
+      assert.equal(e.go.titleRequests.length, 1);
+      const session = e.store.getSession("1", e.sessionId);
+      assert.equal(session.title, "拆分镜");
+      assert.equal(session.titleSource, "draft");
+    },
+    { autoTitle: true },
+  ));
+
+test("活动说明使用 256 token，截断时不发布", () =>
+  withEngine(
+    {
+      turns: [
+        { tools: [{ id: "tool-1", name: "canvas_get_state", args: {} }] },
+        { tools: [{ id: "tool-2", name: "canvas_apply_ops", args: {} }] },
+        { text: "主回答" },
+      ],
+      tools: {
+        canvas_get_state: { content: "画布状态" },
+        canvas_apply_ops: { content: "已修改" },
+      },
+      activity: (body) => {
+        assert.equal(body.max_tokens, 256);
+        return { text: "截断的说明", finishReason: "length" };
+      },
+    },
+    async (e) => {
+      await e.start();
+      await e.engine.idle();
+      assert.equal(e.go.activityRequests.length, 1);
+      assert.deepEqual(e.persisted("activity.summarized"), []);
+    },
+    { activitySummary: true },
+  ));

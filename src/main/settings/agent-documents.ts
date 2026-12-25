@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AttachmentCheck } from "../../../packages/agent-runtime/upstream/src/attachments.ts";
+import type { AttachmentCheck } from "../../../packages/agent-runtime/runtime-core/src/attachments.ts";
 import { maxAgentDocumentBytes } from "../../../packages/link-studio-core/src/canvas-agent.ts";
 import { ProviderError } from "../../../packages/provider-runtime/src/runner.ts";
 

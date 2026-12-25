@@ -62,6 +62,7 @@ function runOf(r: Row): Run {
     userId: id(r.user_id),
     status: String(r.status),
     mode: String(r.mode),
+    ...(r.locale === "en-US" && { locale: "en-US" as const }),
     budgetCredits: num(r.budget_credits),
     spentCredits: num(r.spent_credits),
     contextTokens: num(r.context_tokens),
@@ -471,8 +472,8 @@ export class AgentStore {
     try {
       const row = this.#get(
         `INSERT INTO agent_runs (id, session_id, canvas_id, user_id, status, mode, budget_credits, max_steps, prompt_version,
-           tools_hash, build_sha, harness_key, lease_until, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+           tools_hash, build_sha, harness_key, lease_until, created_at, updated_at, locale)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
         this.#newId(),
         dec(in_.sessionId),
         dec(in_.canvasId),
@@ -488,6 +489,7 @@ export class AgentStore {
         in_.leaseUntil ?? 0,
         t,
         t,
+        in_.locale ?? "zh-CN",
       );
       return runOf(row!);
     } catch (e) {

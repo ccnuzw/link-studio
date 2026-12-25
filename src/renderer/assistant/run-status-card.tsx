@@ -1,5 +1,5 @@
 import { CircleStop, Play, TriangleAlert } from "lucide-react";
-import { statusEvent } from "../../../packages/agent-runtime/upstream/src/engine/status";
+import { statusEvent } from "../../../packages/agent-runtime/runtime-core/src/engine/status";
 
 export function showsContinue(status: unknown) {
   return ["interrupted", "budget_exhausted", "step_limit", "timeout"].includes(String(status));

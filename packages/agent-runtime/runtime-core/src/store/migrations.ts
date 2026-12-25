@@ -140,6 +140,17 @@ CREATE UNIQUE INDEX uk_agent_runs_active_canvas ON agent_runs (canvas_id) WHERE 
 CREATE UNIQUE INDEX uk_agent_runs_active_admin ON agent_runs (user_id) WHERE canvas_id = 0 AND status IN (${ACTIVE_RUN_STATUSES});
 `,
   },
+  {
+    version: 6,
+    name: "run-locale",
+    sql: `
+ALTER TABLE agent_runs ADD COLUMN locale TEXT NOT NULL DEFAULT 'zh-CN';
+UPDATE agent_runs SET locale = 'en-US' WHERE mode = 'admin' AND id IN (
+  SELECT run_id FROM agent_events WHERE type = 'message.user'
+    AND json_extract(payload, '$.page_context.reply_locale') = 'en-US'
+);
+`,
+  },
 ];
 
 const checksum = (sql: string): string => createHash("sha256").update(sql).digest("hex");

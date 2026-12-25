@@ -1,5 +1,5 @@
 import type { SettingsEvent } from "@link-studio/core";
-import { validateCard } from "../../../packages/agent-runtime/upstream/src/card";
+import { validateCard } from "../../../packages/agent-runtime/runtime-core/src/card";
 import { activeStatuses, planFinished, planSteps } from "./run-plan";
 
 type Tool = {

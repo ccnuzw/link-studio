@@ -83,10 +83,10 @@ jobs:
       - name: Integration tests
         id: integration
         run: node scripts/check.mjs desktop integration
-      - name: Agent upstream regression
+      - name: Agent Runtime Core tests
         id: upstream
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node scripts/check.mjs desktop upstream
+        run: node scripts/check.mjs desktop agent-core
       - name: Electron E2E
         id: e2e
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.FULL_E2E == 'true' }}

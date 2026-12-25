@@ -11,7 +11,7 @@ import type {
   ApprovalDecision,
   ApprovalOutcome,
   ToolDecl,
-} from "../upstream/src/platform-client.ts";
+} from "../runtime-core/src/platform-client.ts";
 import askDeclaration from "./ask-tool.json" with { type: "json" };
 import { LocalAgentError } from "./targets.ts";
 

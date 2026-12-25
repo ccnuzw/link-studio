@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const directory = fileURLToPath(new URL("../packages/agent-runtime/upstream", import.meta.url));
+const directory = fileURLToPath(new URL("../packages/agent-runtime/runtime-core", import.meta.url));
 const tests = [
   "engine",
   "engine-approval",
@@ -10,6 +10,7 @@ const tests = [
   "engine-recovery",
   "engine-compaction",
   "durable-tools",
+  "ids",
   "store",
   "model-provider",
 ];

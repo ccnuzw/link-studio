@@ -28,6 +28,7 @@ export interface Run {
   userId: string;
   status: string;
   mode: string;
+  locale?: "zh-CN" | "en-US";
   budgetCredits: number;
   spentCredits: number;
   contextTokens: number;
@@ -91,6 +92,7 @@ export interface NewRun {
   userId: string;
   status: string;
   mode: string;
+  locale?: "zh-CN" | "en-US";
   budgetCredits?: number;
   maxSteps?: number;
   promptVersion?: number;

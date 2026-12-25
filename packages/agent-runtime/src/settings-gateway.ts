@@ -1,6 +1,6 @@
 import { ModelConfig } from "../../link-studio-core/src/model-config.ts";
 import { SettingsProposal } from "../../link-studio-core/src/settings-api.ts";
-import type { Platform, RunContext, ToolDecl } from "../upstream/src/platform-client.ts";
+import type { Platform, RunContext, ToolDecl } from "../runtime-core/src/platform-client.ts";
 import { createLocalGateway } from "./gateway.ts";
 import presentationDeclarations from "./presentation-tools.json" with { type: "json" };
 import {
@@ -228,7 +228,8 @@ export function createSettingsGateway(
         request?.page_context && typeof request.page_context === "object"
           ? (request.page_context as Record<string, unknown>)
           : {};
-      const replyLocale = pageContext.reply_locale === "en-US" ? "en-US" : "zh-CN";
+      const replyLocale =
+        context.locale === "en-US" || pageContext.reply_locale === "en-US" ? "en-US" : "zh-CN";
       const visibleEntries = Object.entries(pageContext).filter(([key]) => key !== "reply_locale");
       const visibleContext = visibleEntries.length ? Object.fromEntries(visibleEntries) : null;
       return {

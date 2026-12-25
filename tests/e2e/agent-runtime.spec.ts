@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
-import { fakeGo } from "../../packages/agent-runtime/upstream/test/fake-go";
+import { fakeGo } from "../../packages/agent-runtime/runtime-core/test/fake-go";
 import { createCanvasProject, projectAction } from "./workspace-actions";
 
 test("M0 Agent spike：包内 SQLite/QuickJS 可运行，模型等待期间 UI/IPC 可响应", async () => {

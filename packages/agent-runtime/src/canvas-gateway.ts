@@ -9,8 +9,13 @@ import {
   CanvasAgentOps,
   CanvasAgentRead,
 } from "../../link-studio-core/src/canvas-agent.ts";
-import { Err } from "../upstream/src/engine/errors.ts";
-import type { Platform, RunContext, TaskState, ToolDecl } from "../upstream/src/platform-client.ts";
+import { Err } from "../runtime-core/src/engine/errors.ts";
+import type {
+  Platform,
+  RunContext,
+  TaskState,
+  ToolDecl,
+} from "../runtime-core/src/platform-client.ts";
 import { canvasUserMessage } from "./canvas-user-message.ts";
 import {
   proposeWorkspaceQuestions,
@@ -288,9 +293,15 @@ export function addCanvasGateway(
           const task = tasks.find(({ task_id }) => task_id === taskId);
           if (!task)
             return { content: "当前项目中找不到该任务。", is_error: true, terminate: false };
-          const outputs = task.outputs?.map((output) =>
-            output.text ? { ...output, text: output.text.slice(0, 500) } : output,
-          );
+          const outputs = task.outputs?.map((output) => {
+            if (!output.text || output.text.length <= 500) return output;
+            return {
+              ...output,
+              text: output.text.slice(0, 500),
+              truncated: true,
+              originalLength: output.text.length,
+            };
+          });
           return {
             content: JSON.stringify({ ...task, outputs }),
             is_error: false,

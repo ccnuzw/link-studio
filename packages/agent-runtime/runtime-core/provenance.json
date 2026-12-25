@@ -65,32 +65,44 @@
       "reason": "Strict indexed-access narrowing / bounded array assertions for desktop TypeScript configuration; no test assertion changes."
     },
     "src/engine/engine.ts": {
-      "sha256": "8896a194eff4ad242dff5362c1d76407c1784827d7add1c6da5ad338b5c05501",
-      "reason": "Strict indexed-access narrowing, scoped task lookups, desktop watch recovery including receipt-only delivery for stopped runs, metadata diagnostics, preserve the model API, persist local main-call context usage, pass fresh-run web consent to platform preparation and rehydrate held image steers from project-scoped assets. Carry short-drama workspace context into the first persisted user turn and model preparation."
+      "sha256": "b48d917733c662fd14d37c56441f6e53d1ba721582fc152028f16cb452c95f46",
+      "reason": "Carry forward desktop runtime adaptations, persist reply locale across runs and wakeups, and reject truncated title/activity side responses."
+    },
+    "src/ids.ts": {
+      "sha256": "c4f925daf114a1016546a89ab5c88ff8cf6d555c2114a03fcb822f1bc88f562e",
+      "reason": "Use the Link Studio codec namespace/tag for new IDs while decoding legacy video-canvas persisted IDs."
     },
     "src/model-provider.ts": {
       "sha256": "e52c420b5f993328a28f67a2033c7d0a161e9cd73f51a2bd31c71e3342f00bf0",
       "reason": "Expose model response status and call purpose for desktop diagnostics, count local main request characters for missing usage, and register native OpenAI Responses."
     },
     "src/platform-client.ts": {
-      "sha256": "54aad8d43d9ce042f98f3b84e2648d10bdf1973d0630679845d59710573b996d",
-      "reason": "Declare the optional watch session ID, unknown local task outcomes, model API, and fresh-run web consent. Declare the approval kind for short-drama asset prompt edits."
+      "sha256": "effa7f4f71e05875a0bf6a872bfdbf26fe616613b10a6e96abb65e12757d9f0c",
+      "reason": "Carry forward desktop platform adaptations and the persisted run reply locale."
     },
     "src/engine/watch.ts": {
       "sha256": "1243f2cd64bd33bec1456d356048f29d2a0cd5843ecbb45a09e68f63f28df826",
       "reason": "Report unknown provider acceptance separately from confirmed failure."
     },
     "src/store/migrations.ts": {
-      "sha256": "3f17eb515e9872a38f11e8e3fd467138cb7824453f683d0c407645e861590667",
-      "reason": "Strict indexed-access narrowing / bounded array assertions for desktop TypeScript configuration; no test assertion changes."
+      "sha256": "19385af8a18393ff3f8a34c7938ce186c28791f7ad04a2e91f878e0ca19ad54d",
+      "reason": "Carry forward desktop schema adaptations and persist run reply locale."
     },
     "src/store/store.ts": {
-      "sha256": "41916b9606839c129d056cdfb55a54a8560d7bdcc696cd0ec07e5f3c712e9288",
-      "reason": "Reconcile unfinished generation approvals for the local user and canvas regardless of age; only resume executed watches inside their retention window. Expose the first user turn for the short-drama scope to recover its pinned workspace context."
+      "sha256": "c5658742b64155878692869f2d04e3bbca40bbb2a406f5b6f5f265fe7437121c",
+      "reason": "Carry forward desktop store adaptations and read/write the persisted run reply locale."
+    },
+    "src/store/types.ts": {
+      "sha256": "eb80c42ad59f11c292b628e826ab854152c9f59793f4eb552f2c77d56d79e20b",
+      "reason": "Declare the persisted run reply locale in runtime store types."
+    },
+    "test/engine.test.ts": {
+      "sha256": "25ceafe2c80ad3d5ab1c27acb63206626b889a1035ae176c1660dc9492984991",
+      "reason": "Cover reply-locale persistence and truncated title/activity side responses."
     },
     "test/fake-go.ts": {
-      "sha256": "bace906bcf8e8f8c7027524b76aeaa519294d1cc5bdaade8d2ae7b9e731bedc3",
-      "reason": "Strict indexed-access narrowing / bounded array assertions for desktop TypeScript configuration; no test assertion changes."
+      "sha256": "3f4ed55c2836c9434065422aadb602ada157f328ddc1a9aa1f99f1ab3c7b06a3",
+      "reason": "Support truncated side-response fixtures and current Link Studio runtime identity."
     },
     "test/store.test.ts": {
       "sha256": "da6753872d455a8e7620d04d5b4490c0bff305c14374472e3132efa4526b0c3b",
@@ -109,6 +121,10 @@
     "test/fixtures/append-events.ts": {
       "sha256": "1a952c2b459761cc3e7db68231d249f2387b41bbb347d2ad813b4f0dc58fae51",
       "reason": "Local implementation of the missing commit acknowledgement fixture."
+    },
+    "test/ids.test.ts": {
+      "sha256": "19beeb0a91e8b1f5dedede0f28736e1e2dd52ce42a455a18e6d5d1c1174c331b",
+      "reason": "Cover legacy persisted ID decoding while current IDs remain on the Link Studio codec namespace/tag."
     }
   }
 }
