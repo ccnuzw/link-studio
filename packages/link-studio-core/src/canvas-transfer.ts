@@ -6,8 +6,8 @@ import {
   restoreMediaVersion,
 } from "./canvas.ts";
 import { parseCanvasExchange } from "./canvas-exchange.ts";
-import { mapLegacyCanvas } from "./canvas-legacy-mapper.ts";
-import { exportLegacyCanvasParameters } from "./canvas-legacy-parameters.ts";
+import { mapCanvas } from "./canvas-mapper.ts";
+import { exportCanvasParameters } from "./canvas-parameters.ts";
 import type { ProjectAsset } from "./projects-api.ts";
 
 export type CanvasExportInput = [
@@ -27,7 +27,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function exportCanvasTransfer(
-  format: typeof LEGACY_CANVAS_FORMAT | typeof LINK_STUDIO_CANVAS_FORMAT,
+  format: typeof LINK_STUDIO_CANVAS_FORMAT,
   ...[canvas, title, assets]: CanvasExportInput
 ): CanvasExportResult {
   const byId = new Map(
@@ -116,7 +116,7 @@ function exportCanvasTransfer(
       data.params = {
         prompt: source.text,
         ...refs,
-        ...exportLegacyCanvasParameters(source),
+        ...exportCanvasParameters(source),
         ...((source.videoMode || source.imageMode) && { op: source.videoMode ?? source.imageMode }),
       };
       if (Object.keys(paramAssets).length) data.paramAssets = paramAssets;
@@ -212,18 +212,9 @@ export function exportLinkStudioCanvas(...input: CanvasExportInput): CanvasExpor
   return exportCanvasTransfer(LINK_STUDIO_CANVAS_FORMAT, ...input);
 }
 
-export function exportVideoCanvas(...input: CanvasExportInput): CanvasExportResult {
-  return exportCanvasTransfer(LEGACY_CANVAS_FORMAT, ...input);
-}
-
 export function isAssetCanvasTransfer(value: unknown): boolean {
   const format = record(value).format;
   return format === LINK_STUDIO_CANVAS_FORMAT || format === LEGACY_CANVAS_FORMAT;
-}
-
-export function prepareVideoCanvasExchange(value: unknown, assets: readonly ProjectAsset[]) {
-  if (record(value).format !== LEGACY_CANVAS_FORMAT) throw new Error("不是本系统导出的画布文件");
-  return prepareCanvasImport(value, assets);
 }
 
 export function prepareCanvasImport(value: unknown, assets: readonly ProjectAsset[]) {
@@ -312,7 +303,7 @@ export function prepareCanvasImport(value: unknown, assets: readonly ProjectAsse
       return [node.id, record(node.data)] as const;
     }),
   );
-  const mapped = mapLegacyCanvas({ ...graph, nodes }, lookup);
+  const mapped = mapCanvas({ ...graph, nodes }, lookup);
   const editable = mapped.nodes.filter(
     (node) => Value.Check(CreativeCanvasNode, node) || Value.Check(CanvasGroup, node),
   );

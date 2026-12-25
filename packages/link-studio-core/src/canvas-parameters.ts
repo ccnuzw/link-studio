@@ -29,9 +29,7 @@ export function canvasParameterKey(name: string) {
   return fields.find((key) => names[key] === name || key === name);
 }
 
-export function importLegacyCanvasParameters(
-  params: Record<string, unknown>,
-): GenerationParameters {
+export function importCanvasParameters(params: Record<string, unknown>): GenerationParameters {
   const standard = Object.fromEntries(
     fields.flatMap((key) => {
       const value = params[names[key]];
@@ -58,7 +56,7 @@ export function canvasVideoDuration(data: Pick<CreativeData, "generation" | "vid
   return Value.Check(GenerationParameters.properties.duration, seconds) ? seconds : undefined;
 }
 
-export function exportLegacyCanvasParameters(data: CreativeData) {
+export function exportCanvasParameters(data: CreativeData) {
   const draft = data.generation;
   const params = { ...draft?.params };
   if (draft?.sizeInput !== undefined) params.size = draft.sizeInput;

@@ -14,17 +14,10 @@ import {
   defaultDirectorScene,
   retimeDirectorScene,
 } from "../../packages/link-studio-core/src/director";
-import {
-  exportVideoCanvas,
-  prepareVideoCanvasExchange,
-} from "../../packages/link-studio-core/src/index";
+import { isAssetCanvasTransfer } from "../../packages/link-studio-core/src/index";
 import type { ProjectAsset } from "../../packages/link-studio-core/src/projects-api";
-import {
-  exportVideoCanvas as exportVideoCanvasFromLegacyPath,
-  prepareVideoCanvasExchange as prepareVideoCanvasExchangeFromLegacyPath,
-} from "../../packages/link-studio-core/src/video-canvas-exchange";
-import upstreamFile from "../fixtures/upstream-reference.canvas.json";
-import storyboardFile from "../fixtures/upstream-storyboard.canvas.json";
+import upstreamFile from "../fixtures/canvas-reference.canvas.json";
+import storyboardFile from "../fixtures/storyboard.canvas.json";
 import { requireTestValue } from "../require-test-value";
 
 const canvas: ProjectCanvasView = {
@@ -55,20 +48,15 @@ const canvas: ProjectCanvasView = {
 };
 
 describe("画布交换", () => {
-  it("旧画布 API 与旧子路径仍可调用，并保留 video-canvas wire discriminator", () => {
-    for (const exportLegacy of [exportVideoCanvas, exportVideoCanvasFromLegacyPath]) {
-      const wire = JSON.parse(exportLegacy(canvas, "兼容导出", []).json);
-      expect(wire.format).toBe("video-canvas/canvas");
-      const imported = prepareVideoCanvasExchange(wire, []);
-      expect(imported.document.nodes).toHaveLength(canvas.nodes.length);
-      expect(prepareVideoCanvasExchangeFromLegacyPath(wire, []).document.nodes).toHaveLength(
-        canvas.nodes.length,
-      );
-    }
-    const currentWire = JSON.parse(exportLinkStudioCanvas(canvas, "新版导出", []).json);
-    expect(currentWire.format).toBe("link-studio/canvas");
-    expect(() => prepareVideoCanvasExchange(currentWire, [])).toThrow("不是本系统导出的画布文件");
-    expect(prepareCanvasImport(currentWire, []).document.nodes).toHaveLength(canvas.nodes.length);
+  it("新画布 API 只导出 Link Studio 格式，并兼容读取历史格式", () => {
+    const wire = JSON.parse(exportLinkStudioCanvas(canvas, "新版导出", []).json);
+    expect(wire.format).toBe("link-studio/canvas");
+    expect(isAssetCanvasTransfer(wire)).toBe(true);
+    expect(prepareCanvasImport(wire, []).document.nodes).toHaveLength(canvas.nodes.length);
+
+    const legacyWire = { ...wire, format: "video-canvas/canvas" };
+    expect(isAssetCanvasTransfer(legacyWire)).toBe(true);
+    expect(prepareCanvasImport(legacyWire, []).document.nodes).toHaveLength(canvas.nodes.length);
   });
   it("失败文本节点往返保留可复制的任务引用，缺少任务或已成功时隐藏引用", () => {
     const makeNode = (id: string, extra: object) => ({
@@ -85,7 +73,7 @@ describe("画布交换", () => {
       },
     });
     const file = {
-      format: "video-canvas/canvas",
+      format: "link-studio/canvas",
       version: 1,
       assets: {},
       canvas: {
@@ -128,7 +116,7 @@ describe("画布交换", () => {
       raw("invalid", "image", { origin: [0, "0.5"] }),
     ];
     const file = {
-      format: "video-canvas/canvas",
+      format: "link-studio/canvas",
       version: 1,
       assets: {},
       canvas: { nodes, edges: [{ id: "linked", source: "left", target: "right" }] },
@@ -186,7 +174,7 @@ describe("画布交换", () => {
       data: { kind: "script", label: "对白", ...fields },
     }));
     const file = {
-      format: "video-canvas/canvas",
+      format: "link-studio/canvas",
       version: 1,
       assets: {},
       canvas: { nodes, edges: [] },

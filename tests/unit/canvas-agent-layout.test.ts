@@ -6,8 +6,8 @@ import type {
   CanvasAgentArrange,
   CanvasAgentOps,
 } from "../../packages/link-studio-core/src/canvas-agent";
-import { mapLegacyCanvas } from "../../packages/link-studio-core/src/canvas-legacy-mapper";
-import { exportLegacyCanvasParameters } from "../../packages/link-studio-core/src/canvas-legacy-parameters";
+import { mapCanvas } from "../../packages/link-studio-core/src/canvas-mapper";
+import { exportCanvasParameters } from "../../packages/link-studio-core/src/canvas-parameters";
 import { canvasBounds, compileArrange } from "../../src/main/project/canvas-agent-layout";
 import { compileAgentOps } from "../../src/main/project/canvas-agent-ops";
 import { mediaNodeFrame } from "../../src/renderer/workspace/media-node-model";
@@ -126,23 +126,19 @@ it("横竖图和分组交错创建的 180 种合法顺序均贴合且不重叠",
 });
 
 for (const { name, w, h, ...data } of frames.cases) {
-  it(`小镜工程导入后节点边界 · ${name}`, () => {
-    const imported = mapLegacyCanvas(
-      { nodes: [{ id: "frame", type: "canvas", data }] },
-      () => undefined,
-    );
+  it(`画布交换数据导入后节点边界 · ${name}`, () => {
+    const imported = mapCanvas({ nodes: [{ id: "frame", type: "canvas", data }] }, () => undefined);
     const node = imported.nodes[0];
     if (!Value.Check(CreativeCanvasNode, node)) throw Error("导入节点异常");
     expect(canvasBounds(node, () => node, {})).toEqual({ x: 0, y: 0, width: w, height: h });
     if (node.data.kind !== "script")
       expect(mediaNodeFrame(node.data, [])).toEqual({ width: w, height: h });
-    if (data.params?.ratio)
-      expect(exportLegacyCanvasParameters(node.data).ratio).toBe(data.params.ratio);
+    if (data.params?.ratio) expect(exportCanvasParameters(node.data).ratio).toBe(data.params.ratio);
   });
 }
 
 for (const fixture of fixtures.cases) {
-  it(`小镜布局坐标对照 · ${fixture.name}`, () => {
+  it(`画布布局坐标验证 · ${fixture.name}`, () => {
     const canvas: ProjectCanvasView = {
       nodes: fixture.nodes.map(({ id, x, y, kind }) => ({
         id,

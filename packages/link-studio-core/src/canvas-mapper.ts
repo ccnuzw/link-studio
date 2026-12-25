@@ -12,12 +12,12 @@ import {
   maxStoryboardShots,
 } from "./canvas.ts";
 import { canvasAnchorPosition } from "./canvas-layout.ts";
-import { importLegacyCanvasParameters } from "./canvas-legacy-parameters.ts";
+import { importCanvasParameters } from "./canvas-parameters.ts";
 import { DirectorScene, validDirectorScene } from "./director.ts";
 import type { JsonValue, ProjectState } from "./project.ts";
 
 type WebRecord = Record<string, unknown>;
-type ResolveAsset = (upstreamId: string, kind: "image" | "video" | "audio") => string | undefined;
+type ResolveAsset = (sourceId: string, kind: "image" | "video" | "audio") => string | undefined;
 const mediaKinds = new Set(["image", "video", "audio"]);
 
 function asRecord(value: unknown): WebRecord {
@@ -28,10 +28,7 @@ function safeLabel(value: unknown, fallback: string) {
   return typeof value === "string" ? value.slice(0, 255) : fallback;
 }
 
-export function mapLegacyCanvas(
-  input: unknown,
-  resolveAsset: ResolveAsset,
-): ProjectState["canvas"] {
+export function mapCanvas(input: unknown, resolveAsset: ResolveAsset): ProjectState["canvas"] {
   const { nodes: rawNodes, edges: rawEdges, viewport } = asRecord(input);
   const nodes: JsonValue[] = [];
   const ids = new Map<string, string>();
@@ -111,7 +108,7 @@ export function mapLegacyCanvas(
             ? "script"
             : kind;
       const params = asRecord(data.params);
-      const generationParams = mediaKinds.has(kind) ? importLegacyCanvasParameters(params) : {};
+      const generationParams = mediaKinds.has(kind) ? importCanvasParameters(params) : {};
       const modelKey =
         (kind === "script" || mediaKinds.has(kind)) && Value.Check(CanvasModelKey, data.model)
           ? data.model

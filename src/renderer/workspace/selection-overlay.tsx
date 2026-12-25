@@ -15,7 +15,8 @@ export function SelectionOverlay({
   openFan: OpenFan;
   children: ReactNode;
 }) {
-  const zoom = useStore((state) => state.transform[2]);
+  const multiple = ids.length >= 2;
+  const zoom = useStore((state) => (multiple ? state.transform[2] : 1));
   const bounds = useStore((state) => {
     let left = Infinity,
       top = Infinity,

@@ -7,7 +7,7 @@ import { chromium, expect } from "@playwright/test";
 import { createServer } from "vite";
 
 const root = process.cwd(),
-  baseline = resolve(process.env.VIDEO_CANVAS_WEB ?? "../video-canvas/web");
+  baseline = resolve(process.env.UPSTREAM_REFERENCE_WEB ?? "../upstream-reference/web");
 assert.equal(
   execFileSync("git", ["-C", baseline, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
   "ff4070c7b23581b1a79eacbfeddc56f836562377",
@@ -124,7 +124,7 @@ try {
       assert.ok(await page.getByRole("dialog").evaluate((dialog) => dialog.matches(":modal")));
       await page.getByRole("button", { name: "取消导出" }).click();
       assert.equal(await page.evaluate(() => window.checkExport(true)), "AbortError");
-      assert.equal(await page.evaluate(() => window.checkExport(false)), "video-canvas/canvas");
+      assert.equal(await page.evaluate(() => window.checkExport(false)), "link-studio/canvas");
       const show = (zoom, selected = false, id = "image") =>
         page.evaluate((props) => window.setPreviewCase(props), { zoom, selected, id });
       await show(0.45);
