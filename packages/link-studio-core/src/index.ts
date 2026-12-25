@@ -20,20 +20,20 @@ export {
 } from "./canvas-agent.ts";
 export * from "./canvas-exchange.ts";
 export * from "./canvas-layout.ts";
-export { canvasVideoDuration } from "./canvas-legacy-parameters.ts";
+export { canvasVideoDuration } from "./canvas-parameters.ts";
 export type { CanvasExportInput, CanvasExportResult } from "./canvas-transfer.ts";
 export {
   exportLinkStudioCanvas,
-  exportVideoCanvas,
   isAssetCanvasTransfer,
   prepareCanvasImport,
-  prepareVideoCanvasExchange,
 } from "./canvas-transfer.ts";
 export * from "./channel-validation.ts";
 export * from "./director.ts";
 export * from "./drama-board.ts";
 export * from "./drama-image-params.ts";
 export * from "./drama-prompts.ts";
+export * from "./drama-script.ts";
+export * from "./drama-timeline.ts";
 export * from "./generation.ts";
 export * from "./grid-split.ts";
 export * from "./media-generation.ts";

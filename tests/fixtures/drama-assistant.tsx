@@ -98,6 +98,7 @@ const assetEditor: DramaAssetEditor = {
   canCreate: false,
   prompt: () => null,
   character: noop,
+  history: noop,
   fill: noop,
   drop: noop,
   generate: async () => {},
@@ -144,7 +145,7 @@ window.desktop = {
   },
   skills: { list: async () => ok([]) },
   projects: {
-    drama: async () => ok(structuredClone(doc)),
+    drama: async () => ok(location.search.includes("new") ? null : structuredClone(doc)),
     getCanvas: async () => ok({ canvas: graph }),
     listAssets: async () => ok({ assets: [] }),
     canvasAgent: async ({ action, mode }: { action: CanvasAgentAction; mode?: string }) => {
