@@ -40,8 +40,15 @@ export function syncDramaScriptCanvas(
       operations.push({ type: "removeNode", id });
     }
   }
+  const touchedEdges = new Set(
+    additionalOperations.flatMap((operation) => {
+      if (operation.type === "putEdge") return [operation.edge.id];
+      if (operation.type === "removeEdge") return [operation.id];
+      return [];
+    }),
+  );
   for (const edge of graph.edges) {
-    if (removed.has(edge.source) || removed.has(edge.target))
+    if (!touchedEdges.has(edge.id) && (removed.has(edge.source) || removed.has(edge.target)))
       operations.push({ type: "removeEdge", id: edge.id });
   }
   for (const episode of document.episodes) {

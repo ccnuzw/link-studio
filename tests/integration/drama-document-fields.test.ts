@@ -3,12 +3,15 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { projectCanvas } from "../../src/main/project/canvas";
+import { applyCanvas, projectCanvas } from "../../src/main/project/canvas";
 import {
+  addDramaSegment,
   createDrama,
   deleteDramaEpisode,
+  deleteDramaSegment,
   dramaDocument,
   editDramaField,
+  reorderDramaSegments,
   saveDramaEntities,
   saveDramaScript,
 } from "../../src/main/project/drama";
@@ -218,6 +221,103 @@ test("分镜片段视频同步到画布，画布改稿同步回片场片段", as
         ? node.data.drama.segmentVideo.sourceHash
         : "",
     ).toBe(createHash("sha256").update("林舟回头看向灯塔。").digest("hex"));
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("片段新增、排序与删除会立即同步视频画布节点", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-segment-canvas-lifecycle-"));
+  const store = await ProjectStore.create(root, "片段画布生命周期");
+  try {
+    let doc = await createDrama(store, { title: "来信", script: "敲门。" });
+    doc = await addDramaSegment(store, {
+      episode_no: 1,
+      revision: doc.revision,
+      prompt: "第一个镜头",
+      seconds: 5,
+    });
+    doc = await addDramaSegment(store, {
+      episode_no: 1,
+      revision: doc.revision,
+      prompt: "第二个镜头",
+      seconds: 5,
+    });
+    const [first, second] = requireTestValue(doc.segments);
+    const firstId = `drama-segment-video:${requireTestValue(first).id}`;
+    const secondId = `drama-segment-video:${requireTestValue(second).id}`;
+    expect(projectCanvas(store.snapshot.canvas).nodes.map((node) => node.id)).toEqual(
+      expect.arrayContaining([firstId, secondId]),
+    );
+
+    doc = await reorderDramaSegments(store, {
+      episodeNo: 1,
+      episodeOrder: doc.episode_order ?? 0,
+      previous: [requireTestValue(first).id, requireTestValue(second).id],
+      ids: [requireTestValue(second).id, requireTestValue(first).id],
+    });
+    const labels = Object.fromEntries(
+      projectCanvas(store.snapshot.canvas).nodes.flatMap((node) =>
+        node.type === "creative" ? [[node.id, node.data.label]] : [],
+      ),
+    );
+    expect(labels[secondId]).toContain("片段 01");
+    expect(labels[firstId]).toContain("片段 02");
+
+    await deleteDramaSegment(store, {
+      segmentId: requireTestValue(first).id,
+      episodeNo: 1,
+      episodeOrder: doc.episode_order ?? 0,
+    });
+    expect(projectCanvas(store.snapshot.canvas).nodes.some((node) => node.id === firstId)).toBe(
+      false,
+    );
+    expect(projectCanvas(store.snapshot.canvas).nodes.some((node) => node.id === secondId)).toBe(
+      true,
+    );
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("删集补位时保留幸存剧本文稿节点的边归属", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-script-edge-renumber-"));
+  const store = await ProjectStore.create(root, "剧本文稿边补位");
+  try {
+    const doc = await createDrama(store, {
+      title: "两集",
+      script: "第一集 初见\n敲门。\n第二集 离开\n出门。",
+    });
+    expect(doc.episodes).toHaveLength(2);
+    await store.updateGeneration((state) => {
+      state.canvas = applyCanvas(state, [
+        {
+          type: "putNode",
+          node: {
+            id: "script-anchor",
+            type: "creative",
+            position: { x: 0, y: 0 },
+            data: { kind: "script", label: "锚点", text: "anchor" },
+          },
+        },
+        {
+          type: "putEdge",
+          edge: { id: "edge-episode-1", source: "script_episode-1", target: "script-anchor" },
+        },
+        {
+          type: "putEdge",
+          edge: { id: "edge-episode-2", source: "script_episode-2", target: "script-anchor" },
+        },
+      ]);
+      return { changed: true, result: null };
+    });
+
+    await deleteDramaEpisode(store, { episode_no: 1, episodeOrder: doc.episode_order ?? 0 });
+    expect(projectCanvas(store.snapshot.canvas).edges).toEqual([
+      { id: "edge-episode-2", source: "script_episode-1", target: "script-anchor" },
+    ]);
   } finally {
     await store.close();
     await rm(root, { recursive: true, force: true });

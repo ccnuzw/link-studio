@@ -599,9 +599,9 @@ export function DramaReadingRoom({
   return (
     <section className="drama-reading-room" aria-label={title}>
       {page === "locations" ? (
-        <EntityWall type="location" doc={doc} access={access} />
+        <EntityWall key="location" type="location" doc={doc} access={access} />
       ) : page === "characters" ? (
-        <EntityWall type="character" doc={doc} access={access} />
+        <EntityWall key="character" type="character" doc={doc} access={access} />
       ) : (
         <>
           <header className="dp-paper-head">

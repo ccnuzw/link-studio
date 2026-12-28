@@ -179,6 +179,7 @@ export async function deleteDramaSegment(store: ProjectStore, input: unknown) {
       segment.revision++;
       bumpSegmentVersion(doc, input.episodeNo);
     }
+    syncDramaSegmentVideoCanvas(state);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
     return { changed: true, result: doc };
@@ -215,6 +216,7 @@ export async function reorderDramaSegments(store: ProjectStore, input: unknown) 
         ? requirePresent(next[index++], "next[index++]")
         : segment,
     );
+    syncDramaSegmentVideoCanvas(state);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
     return { changed: true, result: doc };
@@ -701,7 +703,16 @@ export async function deleteDramaEpisode(store: ProjectStore, input: unknown) {
         .map((segment) => segment.id),
     );
     const deletedVideoNodes = new Set<string>();
+    const scriptEpisodeByNode = new Map<string, number>();
     for (const node of graph.nodes) {
+      if (
+        node.type === "creative" &&
+        node.data.drama &&
+        "scriptDocument" in node.data.drama &&
+        node.data.drama.scriptDocument.doc === "episode"
+      ) {
+        scriptEpisodeByNode.set(node.id, node.data.drama.scriptDocument.episode);
+      }
       if (
         node.type === "creative" &&
         node.data.drama &&
@@ -729,8 +740,26 @@ export async function deleteDramaEpisode(store: ProjectStore, input: unknown) {
       });
     }
     for (const edge of graph.edges) {
-      if (deletedVideoNodes.has(edge.source) || deletedVideoNodes.has(edge.target))
+      if (deletedVideoNodes.has(edge.source) || deletedVideoNodes.has(edge.target)) {
         operations.push({ type: "removeEdge", id: edge.id });
+        continue;
+      }
+      const sourceEpisode = scriptEpisodeByNode.get(edge.source);
+      const targetEpisode = scriptEpisodeByNode.get(edge.target);
+      if (sourceEpisode === no || targetEpisode === no) {
+        operations.push({ type: "removeEdge", id: edge.id });
+        continue;
+      }
+      const source =
+        sourceEpisode !== undefined && sourceEpisode > no
+          ? `script_episode-${sourceEpisode - 1}`
+          : edge.source;
+      const target =
+        targetEpisode !== undefined && targetEpisode > no
+          ? `script_episode-${targetEpisode - 1}`
+          : edge.target;
+      if (source !== edge.source || target !== edge.target)
+        operations.push({ type: "putEdge", edge: { id: edge.id, source, target } });
     }
     doc.episodes = doc.episodes.filter((item) => item.episode_no !== no);
     for (const item of doc.episodes)
@@ -1326,6 +1355,7 @@ export async function addDramaSegment(store: ProjectStore, input: unknown) {
     });
     doc.segments = segments;
     bumpSegmentVersion(doc, input.episode_no);
+    syncDramaSegmentVideoCanvas(state);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
     state.extensions[key] = doc;

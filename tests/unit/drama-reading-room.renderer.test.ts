@@ -94,3 +94,107 @@ it("地点墙按名称和别名搜索，并将新增地点保存到项目实体"
   });
   expect(saved).toHaveBeenCalledOnce();
 });
+
+      const entities = request.saveEntities?.entities ?? [location];
+      calls.push(entities.map((entity) => entity.name));
+      if (calls.length === 1) await first;
+      expect(request.saveEntities?.revision).toBe(calls.length);
+      return {
+        ok: true as const,
+        value: {
+          ...doc,
+          revision: doc.revision + calls.length,
+          structured_script: { ...doc.structured_script, entities },
+        },
+      };
+it("人物与地点页面切换时不会复用另一类实体的本地状态", async () => {
+  const character = {
+    id: "character-one",
+    type: "character" as const,
+    name: "林舟",
+    aliases: ["阿舟"],
+    note: "信使。",
+    canvas_node_id: "",
+    confirmed: true,
+  };
+  const location = {
+    id: "location-one",
+    type: "location" as const,
+    name: "旧港",
+    aliases: ["潮汐码头"],
+    note: "雾天的码头。",
+    canvas_node_id: "",
+    confirmed: true,
+  };
+  const doc = {
+    revision: 1,
+    title: "来信",
+    outline_md: "",
+    characters_md: "",
+    episodes: [],
+    structured_script: {
+      schema_version: 1,
+      next_id: 3,
+      entities: [character, location],
+      episodes: {},
+    },
+  } as DramaDocument;
+  const requests: Array<{
+    saveEntities?: { entities: Array<typeof character | typeof location> };
+  }> = [];
+  const drama = vi.fn(
+    async (request: { saveEntities?: { entities: Array<typeof character | typeof location> } }) => {
+      requests.push(request);
+      const entities = request.saveEntities?.entities ?? [character, location];
+      return {
+        ok: true as const,
+        value: {
+          ...doc,
+          revision: 2,
+          structured_script: { ...doc.structured_script, entities },
+        },
+      };
+    },
+  );
+  stubProperty(window, "desktop", {
+    projects: {
+      drama,
+      getCanvas: async () => ({ ok: true as const, value: { canvas: { nodes: [] } } }),
+      listAssets: async () => ({ ok: true as const, value: { assets: [] } }),
+    },
+  });
+  const access: FieldAccess = { projectHandle: "project", saved: vi.fn() };
+  const props = {
+    access,
+    registerFlush: createRef<(() => Promise<void>) | null>(),
+    refresh: async () => undefined,
+    notify: () => undefined,
+    doc,
+    busy: false,
+    act: () => undefined,
+    settings: () => undefined,
+  };
+  const mounted = mountRenderer(createElement(DramaReadingRoom, { ...props, page: "characters" }));
+
+  mounted.rerender(createElement(DramaReadingRoom, { ...props, page: "locations" }));
+  const add = [...mounted.container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("新增地点"),
+  );
+  mounted.click(add);
+  await mounted.flush();
+
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.saveEntities?.entities).toEqual(
+    expect.arrayContaining([
+      character,
+      location,
+      expect.objectContaining({ type: "location", name: "未命名地点" }),
+    ]),
+  );
+  expect(
+    requests[0]?.saveEntities?.entities.filter((entity) => entity.id === character.id),
+  ).toHaveLength(1);
+  expect(
+    requests[0]?.saveEntities?.entities.filter((entity) => entity.id === location.id),
+  ).toHaveLength(1);
+});
