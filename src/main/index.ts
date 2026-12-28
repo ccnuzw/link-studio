@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -57,7 +56,7 @@ function createWindow() {
       nodeIntegration: false,
       webSecurity: true,
       webviewTag: false,
-      partition: `workspace-${randomUUID()}`,
+      partition: "persist:workspace",
     },
   });
   mainWindow = window;
@@ -107,7 +106,9 @@ function createWindow() {
     };
     return getAppInfo(request, trusted, info);
   });
-  window.once("ready-to-show", () => window.show());
+  window.once("ready-to-show", () => {
+    if (process.env.LINK_STUDIO_TEST_HIDE_WINDOW !== "1") window.show();
+  });
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = null;
     ipcMain.removeHandler(OPEN_SOURCE_CHANNEL);

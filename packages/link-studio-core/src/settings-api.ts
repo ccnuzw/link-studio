@@ -657,6 +657,9 @@ export const settingsRequests = {
   ),
 };
 export type SettingsMethod = keyof typeof settingsRequests;
+export const SettingsChannels = Object.fromEntries(
+  Object.keys(settingsRequests).map((method) => [method, `link-studio:settings:${method}`]),
+) as Record<SettingsMethod, `link-studio:settings:${SettingsMethod}`>;
 export type SettingsInput<Method extends SettingsMethod> = Static<
   (typeof settingsRequests)[Method]
 >;
@@ -867,11 +870,9 @@ export interface SettingsValues {
   agentConfigureSecret: { decided: true };
   agentDecide: { decided: true };
 }
+export type SettingsResult<Method extends SettingsMethod> =
+  | { ok: true; value: SettingsValues[Method] }
+  | { ok: false; code: string; issues?: { path: string; message: string }[] };
 export type SettingsAPI = {
-  [Method in SettingsMethod]: (
-    input: SettingsInput<Method>,
-  ) => Promise<
-    | { ok: true; value: SettingsValues[Method] }
-    | { ok: false; code: string; issues?: { path: string; message: string }[] }
-  >;
+  [Method in SettingsMethod]: (input: SettingsInput<Method>) => Promise<SettingsResult<Method>>;
 };

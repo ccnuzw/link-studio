@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { type AppInfo, isAppInfo, isAppInfoRequest } from "@link-studio/core";
+import {
+  type AppInfo,
+  isAppInfo,
+  isAppInfoRequest,
+  ProjectChannels,
+  ProjectRequests,
+  SettingsChannels,
+} from "@link-studio/core";
 import { describe, expect, it } from "vitest";
+import { settingsRequests } from "../../packages/link-studio-core/src/settings-api";
 import { getAppInfo } from "../../src/main/app-info";
 import { isTrustedDocument } from "../../src/main/security";
 
@@ -40,6 +48,17 @@ describe("桌面契约", () => {
       ok: false,
       error: { code: "INVALID_ARGUMENT" },
     });
+  });
+});
+
+describe("IPC 通道契约", () => {
+  it("项目请求与通道 key 完全一致，设置通道由方法名唯一派生", () => {
+    expect(Object.keys(ProjectChannels).sort()).toEqual(Object.keys(ProjectRequests).sort());
+    expect(Object.keys(SettingsChannels).sort()).toEqual(Object.keys(settingsRequests).sort());
+    for (const method of Object.keys(settingsRequests))
+      expect(SettingsChannels[method as keyof typeof SettingsChannels]).toBe(
+        `link-studio:settings:${method}`,
+      );
   });
 });
 

@@ -4567,7 +4567,7 @@ export function App() {
     }
   };
   const exportCanvasExchange = async () => {
-    if (busy || exportAttempt.current) return;
+    if (!projectSession || busy || exportAttempt.current) return;
     const attempt = new AbortController();
     exportAttempt.current = attempt;
     setWriting(true);
@@ -4577,11 +4577,16 @@ export function App() {
       setExchangeStage("正在生成画布交换文件…");
       const exported = await runCanvasExport([canvas, projectSession.name, assets], attempt.signal);
       if (attempt.signal.aborted) return;
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([exported.json], { type: "application/json" }));
-      link.download = `${sanitizeFileName(projectSession.name.trim()) || "未命名画布"}.canvas.json`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      const saved = await window.desktop.projects.saveCanvasExchange({
+        projectHandle: projectSession.projectHandle,
+        fileName: `${sanitizeFileName(projectSession.name.trim()) || "未命名画布"}.canvas.json`,
+        json: exported.json,
+      });
+      if (!saved.ok) {
+        setProjectError(assetErrors[saved.error.code] ?? "导出失败");
+        return;
+      }
+      if (!saved.value.saved) return;
       setProjectError(exported.skippedAssets ? `已跳过 ${exported.skippedAssets} 个缺失素材` : "");
     } catch (error) {
       if (!attempt.signal.aborted)
@@ -4597,18 +4602,18 @@ export function App() {
   const downloadOutput = async (output: CreativeOutput, name?: string) => {
     const asset = outputAsset(output);
     if (!asset || !projectSession) return;
-    const result = await window.desktop.projects.getAssetPreview({
+    const fileName =
+      sanitizeFileName(
+        name ? name + (asset.displayName.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? "") : asset.displayName,
+      ).trim() ||
+      sanitizeFileName(asset.displayName).trim() ||
+      "asset";
+    const result = await window.desktop.projects.saveAssetCopy({
       projectHandle: projectSession.projectHandle,
       assetId: asset.assetId,
+      fileName,
     });
-    if (!result.ok) return;
-    const link = document.createElement("a");
-    const fileName = sanitizeFileName(
-      name ? name + (asset.displayName.match(/\.[a-z0-9]{1,8}$/i)?.[0] ?? "") : asset.displayName,
-    );
-    link.href = `${result.value.url}/download/${encodeURIComponent(fileName)}`;
-    link.download = fileName;
-    link.click();
+    if (!result.ok) setProjectError(assetErrors[result.error.code] ?? "无法保存原文件");
   };
 
   const versionNode = nodes.find((node) => node.type === "creative" && node.id === versionNodeId);

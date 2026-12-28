@@ -349,6 +349,42 @@ test("桌面启动、画布交互与受限 IPC", async () => {
   }
 });
 
+test("Renderer localStorage 偏好跨应用重启保留", async () => {
+  const root = await mkdtemp(join(tmpdir(), "link-studio-local-storage-restart-"));
+  const env = {
+    ...process.env,
+    LINK_STUDIO_TEST_USER_DATA: root,
+    LINK_STUDIO_TEST_HIDE_WINDOW: "1",
+  };
+  delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE;
+  const executablePath = process.env.LINK_STUDIO_E2E_EXECUTABLE;
+  const launch = () =>
+    electron.launch({ ...(executablePath ? { executablePath, args: [] } : { args: ["."] }), env });
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch();
+    const page = await app.firstWindow();
+    await page.evaluate(() => {
+      localStorage.setItem("director:left-open", "1");
+      localStorage.setItem("storyboard-split-model", JSON.stringify({ id: "restart-model" }));
+    });
+    await app.close();
+    app = undefined;
+
+    app = await launch();
+    const reopened = await app.firstWindow();
+    expect(
+      await reopened.evaluate(() => ({
+        director: localStorage.getItem("director:left-open"),
+        shotModel: localStorage.getItem("storyboard-split-model"),
+      })),
+    ).toEqual({ director: "1", shotModel: JSON.stringify({ id: "restart-model" }) });
+  } finally {
+    await app?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("视频运镜标签跨重启保留并可原位替换", async () => {
   const root = await mkdtemp(join(tmpdir(), "link-studio-preset-reopen-"));
   const env = {
