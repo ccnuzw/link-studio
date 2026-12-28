@@ -21,14 +21,16 @@ pnpm check:desktop
 pnpm check:package
 ```
 
-| 命令                      | 内容                                                                   | 平台                 |
-| ------------------------- | ---------------------------------------------------------------------- | -------------------- |
-| `pnpm check`              | TypeScript、Biome 格式/lint/导入组织、Renderer/Core 模块边界、单元测试 | 通用；CI 使用 Ubuntu |
-| `pnpm check:desktop`      | 完整构建一次、全部集成测试、Agent 上游回归、Electron E2E               | macOS arm64          |
-| `pnpm check:desktop fast` | 构建、全部集成测试与 Agent 上游回归，不启动 Electron E2E               | macOS arm64          |
-| `pnpm check:package`      | 全部桌面检查，再生成未签名 `.app`，对包内应用运行 E2E                  | macOS arm64          |
+| 命令                      | 内容                                                                    | 平台                 |
+| ------------------------- | ----------------------------------------------------------------------- | -------------------- |
+| `pnpm check`              | TypeScript、Biome 格式/lint/导入组织、Renderer/Core 模块边界、单元测试  | 通用；CI 使用 Ubuntu |
+| `pnpm check:desktop`      | 完整构建一次、全部集成测试、Agent 上游回归、Electron E2E                | macOS arm64          |
+| `pnpm check:desktop fast` | 构建、全部集成测试与 Agent 上游回归，不启动 Electron E2E                | macOS arm64          |
+| `pnpm check:package`      | 全部桌面检查，再生成未签名 `.app`，对包内应用运行 E2E                   | macOS arm64          |
+| `pnpm check:migration`    | 迁移契约、开发运行时准备单测、完整构建与构建产物 smoke；不启动 Electron | macOS arm64          |
+| `pnpm migration:smoke`    | 已有构建上的 IPC/provenance、运行时产物和构建边界定向 smoke             | macOS arm64          |
 
-集成测试依赖构建产物，因此统一脚本先构建，再复用 `out/`；不重复调用会触发构建的测试命令。桌面脚本检查 JSON 报告，关键 Provider、媒体、Agent、构建产物测试必须存在并通过，集成测试和 E2E 不允许跳过。失败日志在终端或 Actions 日志中，测试报告、截图与失败 trace 在 `test-results/`。
+集成测试依赖构建产物，因此统一脚本先构建，再复用 `out/`；不重复调用会触发构建的测试命令。`pnpm lint` 还会校验 preload/core/Main IPC 映射、Provider/Agent provenance，以及 Main→Renderer 反向依赖；当前唯一遗留反向依赖 `src/main/project/ipc.ts` → `official-voices.json` 被精确 allowlist 锁定，新增同类依赖会失败。桌面脚本检查 JSON 报告，关键 Provider、媒体、Agent、构建产物测试必须存在并通过，集成测试和 E2E 不允许跳过。失败日志在终端或 Actions 日志中，测试报告、截图与失败 trace 在 `test-results/`。
 
 日常开发按 [项目开发规范](AGENTS.md) 选择覆盖本轮改动及受影响路径的定向检查。需要完整验收时选用上表对应入口，合并前核对目标提交的 CI。
 
