@@ -160,7 +160,12 @@ import {
 import { animateArrangement } from "./arrange-animation";
 import { ArrangeMenu } from "./arrange-menu";
 import { CanvasAssistant } from "./canvas-assistant";
-import { applyCommittedNodeChanges, isTransientDragMove } from "./canvas-drag-state";
+import {
+  applyCommittedNodeChanges,
+  isTransientDragMove,
+  newlyDragSelectedIds,
+  pruneDragSelectedIds,
+} from "./canvas-drag-state";
 import {
   CanvasDragging,
   CanvasEdge,
@@ -1245,6 +1250,8 @@ export function App() {
   const [arrangement, setArrangement] = useState<ReadonlyMap<string, Point>>();
   const cancelArrangement = useRef<() => void>(undefined);
   const transientDragPositions = useRef(new Map<string, FlowNode["position"]>());
+  const selectedBeforePointerDown = useRef<ReadonlySet<string>>(new Set());
+  const dragSelectedIds = useRef(new Set<string>());
   const dragging = pointerDragging || Boolean(arrangement);
   const displayedNodes = arrangement
     ? nodes.map((node) => {
@@ -1955,6 +1962,8 @@ export function App() {
   };
   const onNodeDragStart = (_event: unknown, node: FlowNode, dragged: FlowNode[]) => {
     setDragging(true);
+    for (const id of newlyDragSelectedIds(dragged, selectedBeforePointerDown.current))
+      dragSelectedIds.current.add(id);
     dropGroups.current = nodes.filter((candidate) => candidate.type === "group");
     if (node.type === "group") setDraggedGroupId(node.id);
     if (dragged.length !== 1) return;
@@ -2132,6 +2141,12 @@ export function App() {
     };
   }
   const onNodeDragStop = (_event: unknown, _node: FlowNode, dragged: FlowNode[]) => {
+    // XYFlow emits the synthesized click after pointer-up. Let onNodeClick consume the
+    // drag-selection marker first; if no click follows, avoid swallowing the next real click.
+    const dragSelected = dragged.map((node) => node.id);
+    window.setTimeout(() => {
+      for (const id of dragSelected) dragSelectedIds.current.delete(id);
+    }, 0);
     setDragging(false);
     setDraggedGroupId(undefined);
     highlightGroupTargets(new Set());
@@ -2164,6 +2179,7 @@ export function App() {
     });
   };
   const onNodesChange = (changes: NodeChange<FlowNode>[]) => {
+    pruneDragSelectedIds(dragSelectedIds.current, changes);
     changes = adjustAlignmentChanges(changes);
     for (const change of changes) {
       if (change.type === "dimensions" && change.resizing !== undefined) {
@@ -5905,6 +5921,11 @@ export function App() {
               aria-label="节点画布"
               className="flow-container"
               data-hand={hand}
+              onPointerDownCapture={() => {
+                selectedBeforePointerDown.current = new Set(
+                  liveNodes.current.filter((node) => node.selected).map((node) => node.id),
+                );
+              }}
               onDragOver={(event) => {
                 if (
                   !event.dataTransfer.types.includes("Files") ||
@@ -6217,6 +6238,7 @@ export function App() {
                                         openAddMenu({ x: event.clientX, y: event.clientY });
                                     }}
                                     onNodeClick={(event, node) => {
+                                      if (dragSelectedIds.current.delete(node.id)) return;
                                       if (
                                         writing ||
                                         hand ||

@@ -9,6 +9,20 @@ export function isTransientDragMove<NodeType extends Node>(
   return change.type === "position" && change.dragging === true && change.position !== undefined;
 }
 
+export function newlyDragSelectedIds<NodeType extends Node>(
+  dragged: readonly NodeType[],
+  selectedBeforePointerDown: ReadonlySet<string>,
+) {
+  return dragged.map((node) => node.id).filter((id) => !selectedBeforePointerDown.has(id));
+}
+
+export function pruneDragSelectedIds(dragSelected: Set<string>, changes: readonly NodeChange[]) {
+  for (const change of changes) {
+    if ((change.type === "select" && !change.selected) || change.type === "remove")
+      dragSelected.delete(change.id);
+  }
+}
+
 export function applyCommittedNodeChanges<NodeType extends Node>(
   changes: NodeChange<NodeType>[],
   current: NodeType[],
