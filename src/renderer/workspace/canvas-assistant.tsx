@@ -48,6 +48,7 @@ import {
   WorkspaceAssistantComposer,
   WorkspaceAssistantHeading,
 } from "./assistant-workspace";
+import { canSendCanvasMessage, canvasAssistantMessage } from "./canvas-assistant-send";
 import {
   CanvasApprovalRequest,
   CanvasNotificationRequest,
@@ -351,7 +352,9 @@ export function CanvasAssistant({
   const loading = listState === "loading" || (!!sessionId && !state && !readError);
   const blocked = busy || loading || !!readError || listState !== "ready";
   const pendingQuestion = state?.approvals.find((approval) => approval.kind === "ask");
+  const hasSendableInput = canSendCanvasMessage(message, imageIds.length);
   const canSend =
+    hasSendableInput &&
     !blocked &&
     !state?.otherActiveSession &&
     (!imageIds.length || model?.agentVision === true) &&
@@ -380,8 +383,11 @@ export function CanvasAssistant({
       }
     });
   const send = () => {
-    if (!canSend || !message.trim()) return;
-    const prompt = serializeModels(message, mentions).trim();
+    if (!canSend || !hasSendableInput) return;
+    const prompt = serializeModels(
+      canvasAssistantMessage(message, imageIds.length),
+      mentions,
+    ).trim();
     if (prompt.length > 24000) {
       setError("AGENT_ARGUMENT_INVALID");
       return;
@@ -1012,9 +1018,9 @@ export function CanvasAssistant({
               openSettings={openSettings}
               events={events}
               locked={blocked || Boolean(state?.activeRun)}
-              canSend={canSend && !!message.trim()}
+              canSend={canSend}
               active={Boolean(state?.activeRun)}
-              stop={state?.activeRun && !message.trim() ? stop : undefined}
+              stop={state?.activeRun && !hasSendableInput ? stop : undefined}
               stopDisabled={blocked}
               attachments={
                 <AssistantAttachMenu

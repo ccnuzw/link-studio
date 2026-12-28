@@ -291,6 +291,148 @@ it("时间线快捷键不拦截聚焦按钮的原生键盘操作", () => {
   act(() => textButton.dispatchEvent(event));
   expect(event.defaultPrevented).toBe(false);
 });
+
+it("时间线支持 N 切换吸附与 Esc 取消片段选择", () => {
+  localStorage.setItem("link-studio:drama-final-tour-v1", "seen");
+  const mounted = view();
+  const snap = mounted.container.querySelector<HTMLButtonElement>('button[aria-label="吸附"]');
+  expect(snap?.getAttribute("aria-pressed")).toBe("true");
+
+  act(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })));
+  expect(snap?.getAttribute("aria-pressed")).toBe("false");
+
+  const clip = mounted.container.querySelector<HTMLElement>(".df-clip");
+  if (clip) {
+    act(() => clip.click());
+    act(() =>
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(mounted.container.querySelector('.df-clip[data-selected="true"]')).toBeNull();
+  }
+});
+it("Q/W 按播放头裁剪，且拒绝最短片段、锁定轨道和片段外位置", () => {
+  localStorage.setItem("link-studio:drama-final-tour-v1", "seen");
+  const timeline: DramaTimeline = {
+    revision: 1,
+    tracks: [
+      {
+        id: "overlay",
+        kind: "overlay",
+        name: "overlay",
+        muted: false,
+        hidden: false,
+        locked: false,
+        clips: [
+          {
+            id: "clip-1",
+            type: "video",
+            ref: "asset-1",
+            startMs: 1000,
+            inMs: 0,
+            outMs: 5000,
+            muted: false,
+            volume: 100,
+            fadeInMs: 0,
+            fadeOutMs: 0,
+            overlay: null,
+            text: null,
+            host: { kind: "asset", assetId: "asset-1" },
+          },
+        ],
+      },
+    ],
+  };
+  const timelineDoc = { ...doc, episodes: [{ ...docEpisode, timeline }] } as DramaDocument;
+  const timelineEpisode = timelineDoc.episodes[0] as DramaDocument["episodes"][number];
+  stubProperty(window, "desktop", { projects: { drama: vi.fn() } } as unknown as DesktopAPI);
+  const mounted = mountRenderer(
+    createElement(DramaFinalArea, {
+      doc: timelineDoc,
+      episode: timelineEpisode,
+      editor,
+      projectHandle: "project",
+      saved: () => undefined,
+      studio: () => undefined,
+      select: () => undefined,
+    }),
+  );
+  const clip = mounted.container.querySelector<HTMLElement>(".df-clip");
+  const select = mounted.container.querySelector<HTMLButtonElement>(".df-clip-select");
+  const playhead = mounted.container.querySelector<HTMLInputElement>(
+    'input[aria-label="播放位置"]',
+  );
+  if (!clip || !select || !playhead) throw new Error("缺少 Q/W 快捷键测试节点");
+  const seek = (input: HTMLInputElement, ms: number) => {
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      if (!setter) throw new Error("缺少 range value setter");
+      setter.call(input, String(ms));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  const press = (key: string) =>
+    act(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+
+  act(() => select.click());
+  const initialWidth = Number.parseFloat(clip.style.width);
+  seek(playhead, 2000);
+  press("q");
+  expect(Number.parseFloat(clip.style.width)).toBeCloseTo(initialWidth * 0.8);
+
+  const afterStartCut = clip.style.width;
+  seek(playhead, 5700);
+  press("q");
+  expect(clip.style.width).toBe(afterStartCut);
+
+  seek(playhead, 3000);
+  press("w");
+  expect(Number.parseFloat(clip.style.width)).toBeCloseTo(initialWidth * 0.2);
+
+  const afterValidCuts = clip.style.width;
+  seek(playhead, 500);
+  press("q");
+  press("w");
+  expect(clip.style.width).toBe(afterValidCuts);
+
+  const lockedTimeline: DramaTimeline = {
+    ...timeline,
+    tracks: timeline.tracks.map((track) => ({ ...track, locked: true })),
+  };
+  const lockedDoc = {
+    ...doc,
+    episodes: [{ ...docEpisode, timeline: lockedTimeline }],
+  } as DramaDocument;
+  const lockedEpisode = lockedDoc.episodes[0] as DramaDocument["episodes"][number];
+  const lockedView = mountRenderer(
+    createElement(DramaFinalArea, {
+      doc: lockedDoc,
+      episode: lockedEpisode,
+      editor,
+      projectHandle: "project",
+      saved: () => undefined,
+      studio: () => undefined,
+      select: () => undefined,
+    }),
+  );
+  const lockedClip = lockedView.container.querySelector<HTMLElement>(".df-clip");
+  const lockedSelect = lockedView.container.querySelector<HTMLButtonElement>(".df-clip-select");
+  const lockedPlayhead = lockedView.container.querySelector<HTMLInputElement>(
+    'input[aria-label="播放位置"]',
+  );
+  if (!lockedClip || !lockedSelect || !lockedPlayhead) throw new Error("缺少锁定轨道 Q/W 测试节点");
+  act(() => lockedSelect.click());
+  act(() => {
+    lockedPlayhead.value = "2000";
+    lockedPlayhead.dispatchEvent(new Event("input", { bubbles: true }));
+    lockedPlayhead.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const originalWidth = lockedClip.style.width;
+  act(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "q", bubbles: true })));
+  act(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true })));
+  expect(lockedClip.style.width).toBe(originalWidth);
+});
+
 it("卸载前通过短剧 flusher 立即保存防抖中的时间线修改", async () => {
   vi.useFakeTimers();
   localStorage.setItem("link-studio:drama-final-tour-v1", "seen");

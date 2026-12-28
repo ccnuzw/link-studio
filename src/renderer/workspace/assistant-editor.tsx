@@ -22,6 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { clipboardImageFiles } from "./assistant-clipboard";
 import { documentDraft, draftDocument } from "./assistant-editor-doc";
 import { type ModelMention, serializeModels } from "./assistant-model-mentions";
 import {
@@ -124,7 +125,7 @@ export function AssistantEditor({
   settings?: boolean;
   selection?: SelectedReference[];
   onText: (message: string, mentions: ModelMention[]) => void;
-  onImages?: (files: FileList) => boolean;
+  onImages?: (files: FileList | File[]) => boolean;
   label?: string;
   placeholder?: string;
 }) {
@@ -187,8 +188,11 @@ export function AssistantEditor({
         "aria-multiline": "true",
         class: "agent-rich-input",
       },
-      handlePaste: (_view, event) =>
-        !!(event.clipboardData && live.current.onImages?.(event.clipboardData.files)),
+      handlePaste: (_view, event) => {
+        if (!event.clipboardData || !live.current.onImages) return false;
+        const images = clipboardImageFiles(event.clipboardData);
+        return images ? live.current.onImages(images) : false;
+      },
       handleDOMEvents: {
         keydown: (_view, event) => {
           if (settings && event.key === "Escape" && !live.current.showMenu) return true;
