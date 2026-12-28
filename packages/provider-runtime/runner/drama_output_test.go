@@ -103,19 +103,19 @@ func TestStoryboardDialogueReferencesDoNotCountTowardVoiceLimit(t *testing.T) {
 		t.Fatalf("dialogue mentions should not count toward voice refs: %+v", result)
 	}
 	encoded, _ := json.Marshal(result.Result)
-	if !strings.Contains(string(encoded), "@[侍女](a)奔到阶下，看向路人。") {
+	if !strings.Contains(string(encoded), "@[侍女](a)奔到阶下，看向路人。她急报：『昭仪娘娘带着随从来了！』") {
 		t.Fatalf("unexpected saved prompt: %s", encoded)
 	}
 }
 
-func TestStoryboardSpeechIsRemovedFromVisualPrompt(t *testing.T) {
+func TestStoryboardSpeechIsKeptWithDialogueReferencesSanitized(t *testing.T) {
 	output := dramaoutput.StoryboardOutput{Segments: []dramaoutput.StoryboardSegment{{
 		Seconds: 5,
 		Prompt:  "甲（压低声，迟疑）：『@[昭仪](known)别出声』她转身，未知引用 @[路人](gone) 站在门边。",
 	}}}
 	output.SanitizeReferences(map[string]bool{"known": true})
-	if got := output.Segments[0].Prompt; got != "她转身，未知引用 路人 站在门边。" {
-		t.Fatalf("speech was not removed or references were not sanitized: %q", got)
+	if got := output.Segments[0].Prompt; got != "甲（压低声，迟疑）：『昭仪别出声』她转身，未知引用 路人 站在门边。" {
+		t.Fatalf("speech was removed or references were not sanitized: %q", got)
 	}
 }
 
