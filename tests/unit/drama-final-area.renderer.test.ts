@@ -588,3 +588,104 @@ it("片场采用变化后同步跟随片段，并允许撤销同步", async () =
   act(() => undoSync?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   expect(mounted.container.textContent).not.toContain("片场采用已更新，已同步跟随片段");
 });
+
+it("裁剪片段时按素材全长夹紧终点", async () => {
+  vi.useFakeTimers();
+  localStorage.setItem("link-studio:drama-final-tour-v1", "seen");
+  const timeline: DramaTimeline = {
+    revision: 1,
+    tracks: [
+      {
+        id: "overlay",
+        kind: "overlay",
+        name: "overlay",
+        muted: false,
+        hidden: false,
+        locked: false,
+        clips: [
+          {
+            id: "clip-1",
+            type: "video",
+            ref: "asset:asset-1",
+            startMs: 1000,
+            inMs: 0,
+            outMs: 2000,
+            muted: false,
+            volume: 100,
+            fadeInMs: 0,
+            fadeOutMs: 0,
+            overlay: { x: 50, y: 50, scale: 100, opacity: 100 },
+            text: null,
+            host: { kind: "asset", assetId: "asset-1" },
+          },
+        ],
+      },
+    ],
+  };
+  const timelineDoc = { ...doc, episodes: [{ ...docEpisode, timeline }] } as DramaDocument;
+  const timelineEpisode = timelineDoc.episodes[0] as DramaDocument["episodes"][number];
+  const drama = vi.fn().mockResolvedValue({
+    ok: true,
+    requestId: "request",
+    value: {
+      ...timelineDoc,
+      episodes: [{ ...timelineEpisode, timeline: { ...timeline, revision: 2 } }],
+    },
+  });
+  stubProperty(window, "desktop", { projects: { drama } } as unknown as DesktopAPI);
+  const nextEditor = {
+    ...editor,
+    assets: [
+      {
+        assetId: "asset-1",
+        mediaType: "video",
+        availability: "ready",
+        metadata: { durationMs: 2500 },
+      },
+    ],
+  } as unknown as DramaAssetEditor;
+  const mounted = mountRenderer(
+    createElement(DramaFinalArea, {
+      doc: timelineDoc,
+      episode: timelineEpisode,
+      editor: nextEditor,
+      projectHandle: "project",
+      saved: () => undefined,
+      studio: () => undefined,
+      select: () => undefined,
+    }),
+  );
+  const trim = mounted.container.querySelector<HTMLElement>('[data-trim="end"]');
+  const clip = mounted.container.querySelector<HTMLElement>(".df-clip");
+  if (!trim || !clip) throw new Error("缺少裁剪测试节点");
+  const pointer = (type: string, clientX: number) => {
+    const event = new Event(type, { bubbles: true });
+    Object.defineProperties(event, { clientX: { value: clientX }, clientY: { value: 20 } });
+    return event;
+  };
+
+  act(() => trim.dispatchEvent(pointer("pointerdown", 100)));
+  act(() => window.dispatchEvent(pointer("pointermove", 400)));
+  expect(clip.style.width).toBe("110px");
+  act(() => window.dispatchEvent(pointer("pointerup", 400)));
+
+  await advanceRendererTimers(420);
+  await mounted.flush();
+  expect(drama).toHaveBeenCalledTimes(1);
+  const savedClip = drama.mock.calls[0]?.[0]?.saveTimeline?.timeline.tracks[0]?.clips[0];
+  expect(savedClip?.outMs).toBe(2500);
+});
+
+it("播放头处已有字幕时不再叠加新字幕并给出提示", () => {
+  localStorage.setItem("link-studio:drama-final-tour-v1", "seen");
+  const mounted = view();
+  const textButton = mounted.container.querySelector<HTMLButtonElement>(
+    'button[aria-label="文字"]',
+  );
+  if (!textButton) throw new Error("缺少添加文字按钮");
+  mounted.click(textButton);
+  expect(mounted.container.querySelectorAll(".df-clip")).toHaveLength(1);
+  mounted.click(textButton);
+  expect(mounted.container.querySelectorAll(".df-clip")).toHaveLength(1);
+  expect(mounted.container.textContent).toContain("播放头处已有字幕，请换一个位置");
+});
