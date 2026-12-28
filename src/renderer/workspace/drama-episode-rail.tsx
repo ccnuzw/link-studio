@@ -1,12 +1,12 @@
 import { type DramaDocument, dramaDeleteBlocked, episodeScriptPhase } from "@link-studio/core";
-import { ChevronsDown, Lock, Plus, ScrollText, Users } from "lucide-react";
+import { ChevronsDown, Lock, MapPin, Plus, ScrollText, Users } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t, useLocale } from "../i18n";
 import { EpisodeDeleteDialog, type EpisodeDeletion, EpisodeMenu } from "./drama-episode-delete";
 import type { Stage } from "./drama-workspace-nav";
 
-export type DramaPage = number | "outline" | "characters";
+export type DramaPage = number | "outline" | "characters" | "locations";
 export function EpisodeProgress({
   progress,
   queued,
@@ -112,6 +112,7 @@ export function EpisodeRail({
     [
       ["outline", t("drama.outline", locale), t("drama.outlineTitle", locale), ScrollText],
       ["characters", t("drama.characters", locale), t("drama.charactersTitle", locale), Users],
+      ["locations", "地点", "地点", MapPin],
     ] as const
   ).map(([key, label, title, Icon]) => (
     <button

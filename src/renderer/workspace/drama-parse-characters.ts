@@ -219,7 +219,7 @@ export type CardDisplay = {
 /** 这些资料放到名字下面，不在资料表里重复 */
 const ALIAS_LABELS = new Set(["别称", "别名", "外号", "绰号", "称呼"]);
 
-function placeholderAlias(alias: string) {
+export function placeholderAlias(alias: string) {
   return /^(?:n\s*\/\s*a|无|暂无|没有|暂时没有|无别名|暂无别名|none|null|nil|[-–—]+)$/i.test(
     alias.trim(),
   );

@@ -45,6 +45,7 @@ import {
   dramaScriptEntityCollision,
   ensureStructuredDramaScript,
   exportDramaScriptMarkdown,
+  StructuredDramaScriptEntity,
   syncStructuredDramaEpisode,
 } from "../../../packages/link-studio-core/src/drama-script.ts";
 import type { ProjectState } from "../../../packages/link-studio-core/src/project.ts";
@@ -52,6 +53,8 @@ import type { ProviderView } from "../../../packages/link-studio-core/src/settin
 import { applyCanvas, projectCanvas } from "./canvas.ts";
 import type { DramaDraft } from "./drama-drafts.ts";
 import { assetModel, type dramaImageModels, switchDramaAssetModels } from "./drama-image-models.ts";
+import { syncDramaScriptCanvas } from "./drama-script-canvas.ts";
+import { syncDramaSegmentVideoCanvas } from "./drama-segment-canvas.ts";
 import {
   checkDramaModelCapacity,
   importPastedDrama,
@@ -103,7 +106,7 @@ export function segmentTakes(state: ProjectState, segment: DramaSegment) {
       typeof job !== "object" ||
       Array.isArray(job) ||
       job.kind !== "video" ||
-      job.nodeId !== `seg:${segment.id}`
+      (job.nodeId !== `seg:${segment.id}` && job.nodeId !== `drama-segment-video:${segment.id}`)
     )
       return [];
     const output = Array.isArray(job.outputs)
@@ -176,6 +179,7 @@ export async function deleteDramaSegment(store: ProjectStore, input: unknown) {
       segment.revision++;
       bumpSegmentVersion(doc, input.episodeNo);
     }
+    syncDramaSegmentVideoCanvas(state);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
     return { changed: true, result: doc };
@@ -212,6 +216,7 @@ export async function reorderDramaSegments(store: ProjectStore, input: unknown) 
         ? requirePresent(next[index++], "next[index++]")
         : segment,
     );
+    syncDramaSegmentVideoCanvas(state);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
     return { changed: true, result: doc };
@@ -247,6 +252,7 @@ function updateSegmentField(
       segment.seconds = input.seconds;
     }
     segment.revision++;
+    syncDramaSegmentVideoCanvas(state);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
     return { changed: true, result: doc };
@@ -270,6 +276,7 @@ export async function chooseDramaTake(
     if (segment.chosen_task_id !== selection.taskId) bumpSegmentVersion(doc, segment.episode_no);
     segment.chosen_task_id = selection.taskId;
     segment.revision++;
+    syncDramaSegmentVideoCanvas(state);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
     return { changed: true, result: doc };
@@ -397,6 +404,7 @@ export async function createDrama(
     };
     ensureStructuredDramaScript(doc);
     if (!Value.Check(DramaDocument, doc)) return invalid();
+    syncDramaScriptCanvas(state, doc);
     state.extensions[key] = doc;
     return { result: doc, changed: true };
   });
@@ -424,6 +432,7 @@ export async function addDramaEpisode(store: ProjectStore, input: unknown) {
     syncStructuredDramaEpisode(doc, episode_no, script_md);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
+    syncDramaScriptCanvas(state, doc);
     state.extensions[key] = doc;
     return { result: doc, changed: true };
   });
@@ -484,7 +493,45 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
     const structuredScript = doc.structured_script;
     if (!structuredScript) return invalid();
     let changedEntities = false;
-    if (input.entities?.length) {
+    if (input.entity_values !== undefined) {
+      const nextEntities = input.entity_values;
+      if (new Set(nextEntities.map((entity) => entity.id)).size !== nextEntities.length)
+        return invalid();
+      for (const entity of nextEntities) {
+        const collision = dramaScriptEntityCollision(
+          nextEntities,
+          entity.type,
+          entity.id,
+          entity.name,
+          entity.aliases,
+        );
+        if (collision)
+          throw new ProjectError(
+            "VALIDATION_FAILED",
+            `剧本实体名称或别名与「${collision.name}」冲突`,
+          );
+      }
+      const nextStructuredScript = { ...structuredScript, entities: nextEntities };
+      for (const candidate of doc.episodes) {
+        if (!candidate.locked) continue;
+        const candidateStructured = structuredScript.episodes[String(candidate.episode_no)];
+        if (
+          candidateStructured &&
+          exportDramaScriptMarkdown(candidate.episode_no, candidateStructured, structuredScript) !==
+            exportDramaScriptMarkdown(
+              candidate.episode_no,
+              candidateStructured,
+              nextStructuredScript,
+            )
+        )
+          throw new ProjectError(
+            "DRAMA_EPISODE_LOCKED",
+            `第 ${candidate.episode_no} 集已锁定，不能修改其引用的全局剧本实体`,
+          );
+      }
+      structuredScript.entities = nextEntities;
+      changedEntities = true;
+    } else if (input.entities?.length) {
       const nextEntities = [...structuredScript.entities];
       for (const patch of input.entities) {
         const index = nextEntities.findIndex((entity) => entity.id === patch.id);
@@ -563,6 +610,74 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
     episode.updated_at = new Date().toISOString();
     doc.overview_revision ??= doc.revision;
     doc.revision++;
+    syncDramaScriptCanvas(state, doc);
+    state.extensions[key] = doc;
+    return { result: doc, changed: true };
+  });
+}
+
+export async function saveDramaEntities(store: ProjectStore, input: unknown) {
+  if (
+    !input ||
+    typeof input !== "object" ||
+    !Number.isInteger((input as { revision?: unknown }).revision) ||
+    !Array.isArray((input as { entities?: unknown }).entities)
+  )
+    return invalid();
+  const request = input as { revision: number; entities: unknown[] };
+  if (!request.entities.every((entity) => Value.Check(StructuredDramaScriptEntity, entity)))
+    return invalid();
+  return store.updateGeneration((state) => {
+    const doc = dramaDocument(state);
+    if (!doc || doc.revision !== request.revision) return stale();
+    if (doc.planning && doc.planning.phase !== "done")
+      throw new ProjectError("DRAMA_STEP_NOT_READY", "请先完成小说规划");
+    ensureStructuredDramaScript(doc);
+    const script = doc.structured_script;
+    if (!script) return invalid();
+    const entities = request.entities as typeof script.entities;
+    if (new Set(entities.map((entity) => entity.id)).size !== entities.length) return invalid();
+    for (const entity of entities) {
+      const collision = dramaScriptEntityCollision(
+        entities,
+        entity.type,
+        entity.id,
+        entity.name,
+        entity.aliases,
+      );
+      if (collision)
+        throw new ProjectError(
+          "VALIDATION_FAILED",
+          `剧本实体名称或别名与「${collision.name}」冲突`,
+        );
+    }
+    const nextScript = { ...script, entities };
+    for (const episode of doc.episodes) {
+      const structured = script.episodes[String(episode.episode_no)];
+      if (!episode.locked || !structured) continue;
+      if (
+        exportDramaScriptMarkdown(episode.episode_no, structured, script) !==
+        exportDramaScriptMarkdown(episode.episode_no, structured, nextScript)
+      )
+        throw new ProjectError(
+          "DRAMA_EPISODE_LOCKED",
+          `第 ${episode.episode_no} 集已锁定，不能修改其引用的全局剧本实体`,
+        );
+    }
+    script.entities = entities;
+    for (const episode of doc.episodes) {
+      if (episode.locked) continue;
+      const structured = script.episodes[String(episode.episode_no)];
+      if (!structured) continue;
+      const markdown = exportDramaScriptMarkdown(episode.episode_no, structured, script);
+      if (markdown === episode.script_md) continue;
+      episode.script_md = markdown;
+      episode.revision = (episode.revision ?? 1) + 1;
+      episode.updated_at = new Date().toISOString();
+    }
+    doc.overview_revision ??= doc.revision;
+    doc.revision++;
+    syncDramaScriptCanvas(state, doc);
     state.extensions[key] = doc;
     return { result: doc, changed: true };
   });
@@ -581,7 +696,33 @@ export async function deleteDramaEpisode(store: ProjectStore, input: unknown) {
     const blocked = dramaDeleteBlocked(doc);
     if (blocked) throw new ProjectError("DRAMA_JOB_CONFLICT", blocked);
     const operations: CanvasOperation[] = [];
-    for (const node of projectCanvas(state.canvas).nodes) {
+    const graph = projectCanvas(state.canvas);
+    const deletedSegmentIds = new Set(
+      (doc.segments ?? [])
+        .filter((segment) => segment.episode_no === no)
+        .map((segment) => segment.id),
+    );
+    const deletedVideoNodes = new Set<string>();
+    const scriptEpisodeByNode = new Map<string, number>();
+    for (const node of graph.nodes) {
+      if (
+        node.type === "creative" &&
+        node.data.drama &&
+        "scriptDocument" in node.data.drama &&
+        node.data.drama.scriptDocument.doc === "episode"
+      ) {
+        scriptEpisodeByNode.set(node.id, node.data.drama.scriptDocument.episode);
+      }
+      if (
+        node.type === "creative" &&
+        node.data.drama &&
+        "segmentVideo" in node.data.drama &&
+        deletedSegmentIds.has(node.data.drama.segmentVideo.segmentId)
+      ) {
+        deletedVideoNodes.add(node.id);
+        operations.push({ type: "removeNode", id: node.id });
+        continue;
+      }
       if (node.type !== "creative" || !node.data.drama?.episodes?.some((number) => number >= no))
         continue;
       const episodes = node.data.drama.episodes
@@ -598,7 +739,28 @@ export async function deleteDramaEpisode(store: ProjectStore, input: unknown) {
         },
       });
     }
-    if (operations.length) state.canvas = applyCanvas(state, operations);
+    for (const edge of graph.edges) {
+      if (deletedVideoNodes.has(edge.source) || deletedVideoNodes.has(edge.target)) {
+        operations.push({ type: "removeEdge", id: edge.id });
+        continue;
+      }
+      const sourceEpisode = scriptEpisodeByNode.get(edge.source);
+      const targetEpisode = scriptEpisodeByNode.get(edge.target);
+      if (sourceEpisode === no || targetEpisode === no) {
+        operations.push({ type: "removeEdge", id: edge.id });
+        continue;
+      }
+      const source =
+        sourceEpisode !== undefined && sourceEpisode > no
+          ? `script_episode-${sourceEpisode - 1}`
+          : edge.source;
+      const target =
+        targetEpisode !== undefined && targetEpisode > no
+          ? `script_episode-${targetEpisode - 1}`
+          : edge.target;
+      if (source !== edge.source || target !== edge.target)
+        operations.push({ type: "putEdge", edge: { id: edge.id, source, target } });
+    }
     doc.episodes = doc.episodes.filter((item) => item.episode_no !== no);
     for (const item of doc.episodes)
       if (item.episode_no > no) {
@@ -621,6 +783,7 @@ export async function deleteDramaEpisode(store: ProjectStore, input: unknown) {
     doc.episode_order = input.episodeOrder + 1;
     doc.overview_revision = (doc.overview_revision ?? doc.revision) + 1;
     doc.revision++;
+    syncDramaScriptCanvas(state, doc, operations);
     return { result: doc, changed: true };
   });
 }
@@ -1192,6 +1355,7 @@ export async function addDramaSegment(store: ProjectStore, input: unknown) {
     });
     doc.segments = segments;
     bumpSegmentVersion(doc, input.episode_no);
+    syncDramaSegmentVideoCanvas(state);
     doc.overview_revision ??= doc.revision;
     doc.revision++;
     state.extensions[key] = doc;

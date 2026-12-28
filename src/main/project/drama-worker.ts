@@ -17,10 +17,13 @@ import type { CanvasMedia } from "./canvas-media.ts";
 import { bumpSegmentVersion, dramaDocument } from "./drama.ts";
 import { commitBreakdownBatch, type DramaAsset } from "./drama-assets.ts";
 import { syncDramaBoards } from "./drama-boards.ts";
+import { dramaEntitiesMarkdown } from "./drama-cast.ts";
 import { checkStoryboardTakes } from "./drama-estimate.ts";
 import { progressBucket, recordDramaProgress } from "./drama-job.ts";
 import { writeDramaScripts } from "./drama-scripts.ts";
+import { syncDramaSegmentVideoCanvas } from "./drama-segment-canvas.ts";
 import { dramaBatchBudget } from "./drama-source.ts";
+import { dramaStoryboardProblem, sanitizeDramaStoryboardReferences } from "./drama-storyboard.ts";
 import { ProjectError } from "./errors.ts";
 import type { ProjectStore } from "./store.ts";
 
@@ -95,7 +98,8 @@ export async function runDramaAssetJob(
       source: document.planning?.summary ?? "",
       summary: document.planning?.summary ?? "",
       outline_md: document.outline_md,
-      characters_md: document.characters_md,
+      characters_md: dramaEntitiesMarkdown(document, "character"),
+      locations_md: dramaEntitiesMarkdown(document, "location"),
       ratio: document.ratio,
       episode_seconds: document.episode_seconds,
       genre: document.genre ?? "",
@@ -178,9 +182,16 @@ export async function runDramaAssetJob(
         scope,
       );
       await recordDramaProgress(store, id, 50, signal);
-      const result = (await stage("storyboard_format", { ...input, draft_md: draft }, scope)) as {
+      const formatted = (await stage(
+        "storyboard_format",
+        { ...input, draft_md: draft },
+        scope,
+      )) as {
         segments: { seconds: number; prompt: string }[];
       };
+      const segments = sanitizeDramaStoryboardReferences(formatted.segments, assets);
+      const problem = dramaStoryboardProblem(segments, assets, input.max_seconds, input.max_audios);
+      if (problem) throw Error(problem);
       await store.updateGeneration((state) => {
         const doc = dramaDocument(state);
         const task = doc?.jobs?.find((entry) => entry.id === id);
@@ -197,13 +208,13 @@ export async function runDramaAssetJob(
           (segment) => segment.episode_no !== target.episode_no,
         );
         if (
-          otherSegments.length + result.segments.length > 5000 ||
-          result.segments.some((segment) => Array.from(segment.prompt).length > 24000)
+          otherSegments.length + segments.length > 5000 ||
+          segments.some((segment) => Array.from(segment.prompt).length > 24000)
         )
           throw Error("分镜超出项目片段容量");
         doc.segments = [
           ...otherSegments,
-          ...result.segments.map((segment, seq) => ({
+          ...segments.map((segment, seq) => ({
             ...segment,
             id: randomBytes(16).toString("hex"),
             episode_no: target.episode_no,
@@ -212,6 +223,7 @@ export async function runDramaAssetJob(
           })),
         ];
         syncDramaBoards(state, target.episode_no, doc.segments);
+        syncDramaSegmentVideoCanvas(state);
         doc.overview_revision ??= doc.revision;
         doc.revision++;
         target.revision = (target.revision ?? 1) + 1;

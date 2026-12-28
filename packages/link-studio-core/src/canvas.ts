@@ -222,6 +222,63 @@ export const CreativeData = Type.Object(
           {
             episodes: Type.Union([
               Type.Null(),
+              Type.Array(Type.Integer({ minimum: 1, maximum: 100000 })),
+            ]),
+            scriptDocument: Type.Object(
+              {
+                key: Type.String({ minLength: 1, maxLength: 128 }),
+                doc: Type.Union([
+                  Type.Literal("episode"),
+                  Type.Literal("outline"),
+                  Type.Literal("characters"),
+                ]),
+                episode: Type.Integer({ minimum: 1, maximum: 100000 }),
+                locked: Type.Boolean(),
+                scene: Type.Optional(Type.String({ maxLength: 128 })),
+                sections: Type.Optional(
+                  Type.Array(
+                    Type.Object(
+                      {
+                        key: Type.String({ minLength: 1, maxLength: 128 }),
+                        label: Type.String({ maxLength: 255 }),
+                        start: Type.Integer({ minimum: 0 }),
+                        end: Type.Integer({ minimum: 0 }),
+                      },
+                      strict,
+                    ),
+                    { maxItems: 100 },
+                  ),
+                ),
+              },
+              strict,
+            ),
+          },
+          strict,
+        ),
+        Type.Object(
+          {
+            episodes: Type.Union([
+              Type.Null(),
+              Type.Array(Type.Integer({ minimum: 1, maximum: 100000 }), {
+                minItems: 1,
+                maxItems: 1,
+              }),
+            ]),
+            segmentVideo: Type.Object(
+              {
+                segmentId: Type.String({ pattern: "^[0-9a-f]{32}$" }),
+                sourceHash: Type.String({ pattern: "^[a-f0-9]{64}$" }),
+                chosenTaskId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+              },
+              strict,
+            ),
+          },
+          strict,
+        ),
+        Type.Object(
+          {
+            episodes: Type.Union([
+              Type.Null(),
               Type.Array(Type.Integer({ minimum: 1, maximum: 100000 }), {
                 minItems: 1,
                 maxItems: 1,

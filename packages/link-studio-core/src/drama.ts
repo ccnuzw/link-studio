@@ -5,6 +5,7 @@ import { PromptChanges, PromptPicks, PromptSnapshots } from "./drama-prompts.ts"
 import {
   StructuredDramaEpisodeScript,
   StructuredDramaScript,
+  StructuredDramaScriptEntity,
   StructuredDramaScriptEntityPatch,
 } from "./drama-script.ts";
 import styleCatalog from "./drama-styles.json" with { type: "json" };
@@ -312,6 +313,7 @@ export const SaveDramaScript = Type.Object(
     script_md: Type.Optional(Type.String({ maxLength: 120000 })),
     structured: Type.Optional(StructuredDramaEpisodeScript),
     entities: Type.Optional(Type.Array(StructuredDramaScriptEntityPatch, { maxItems: 10000 })),
+    entity_values: Type.Optional(Type.Array(StructuredDramaScriptEntity, { maxItems: 10000 })),
   },
   strict,
 );

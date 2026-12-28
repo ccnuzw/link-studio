@@ -62,6 +62,7 @@ import { nodeGenerationInput, quotePreparedGeneration } from "./canvas-agent-gen
 import { checkApprovedRoleJobs, type RoleJob } from "./canvas-agent-references";
 import { bumpSegmentVersion, dramaDocument } from "./drama.ts";
 import { stageDramaBoard } from "./drama-boards.ts";
+import { syncDramaSegmentVideoCanvas } from "./drama-segment-canvas.ts";
 import { contentHash } from "./encoding.ts";
 import { ProjectError } from "./errors.ts";
 import type { ProjectStore } from "./store.ts";
@@ -425,14 +426,27 @@ export class GenerationService {
   ) {
     if (!Value.Check(GenerationInput, input) || !input.prompt.trim())
       throw new ProjectError("JOB_INPUT_INVALID", "检查生成参数");
-    if (state.canvas.revision !== input.expectedCanvasRevision)
-      throw new ProjectError("CANVAS_REVISION_CONFLICT", "画布已经变化");
     const isSegment = input.purpose === "drama-segment";
     const doc = isSegment ? dramaDocument(state) : null;
-    const segment = doc?.segments?.find((entry) => `seg:${entry.id}` === input.nodeId);
-    const graph = isSegment ? undefined : projectCanvas(state.canvas);
-    const canvasNode = graph?.nodes.find(({ id }) => id === input.nodeId);
+    const graph = projectCanvas(state.canvas);
+    const canvasNode = graph.nodes.find(({ id }) => id === input.nodeId);
     const node = canvasNode?.type === "creative" ? canvasNode : undefined;
+    const segmentMeta =
+      node?.data.drama && "segmentVideo" in node.data.drama
+        ? node.data.drama.segmentVideo
+        : undefined;
+    const segment = doc?.segments?.find(
+      (entry) => `seg:${entry.id}` === input.nodeId || segmentMeta?.segmentId === entry.id,
+    );
+    if (
+      state.canvas.revision !== input.expectedCanvasRevision &&
+      !(
+        isSegment &&
+        segment &&
+        (input.nodeId === `seg:${segment.id}` || input.prompt === segment.prompt)
+      )
+    )
+      throw new ProjectError("CANVAS_REVISION_CONFLICT", "画布已经变化");
     if (isSegment) {
       if (
         !segment ||
@@ -694,7 +708,17 @@ export class GenerationService {
         profile: ReturnType<SettingsRegistry["binding"]>["profile"];
       }[] = [];
       const stagedVersions: CanvasOperation[] = [];
-      const result = entries.flatMap(({ id, input }) => {
+      const result = entries.flatMap(({ id, input: original }) => {
+        const sourceNode = projectCanvas(state.canvas).nodes.find(
+          (node) => node.type === "creative" && node.id === original.nodeId,
+        );
+        const segmentMeta =
+          sourceNode?.type === "creative" &&
+          sourceNode.data.drama &&
+          "segmentVideo" in sourceNode.data.drama
+            ? sourceNode.data.drama.segmentVideo
+            : undefined;
+        let input = segmentMeta ? { ...original, purpose: "drama-segment" as const } : original;
         const requestHash = contentHash(input);
         const previous = jobs(state).find((job) => job.id === id);
         if (previous) {
@@ -1285,7 +1309,13 @@ export class GenerationService {
       if (job.input.purpose === "drama-segment") {
         const doc = dramaDocument(state);
         const segment = doc?.segments?.find(
-          (entry) => `seg:${entry.id}` === job.nodeId && entry.take_ids?.includes(job.id),
+          (entry) =>
+            (`seg:${entry.id}` === job.nodeId ||
+              (node?.type === "creative" &&
+                node.data.drama &&
+                "segmentVideo" in node.data.drama &&
+                node.data.drama.segmentVideo.segmentId === entry.id)) &&
+            entry.take_ids?.includes(job.id),
         );
         bound = !!segment && first?.kind === "video";
         if (doc && segment && bound && !segment.chosen_task_id) {
@@ -1384,6 +1414,7 @@ export class GenerationService {
         cancelRequested: false,
         updatedAt: new Date().toISOString(),
       });
+      if (job.input.purpose === "drama-segment") syncDramaSegmentVideoCanvas(state);
       return { changed: true, result: undefined };
     }, signal);
   }

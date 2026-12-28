@@ -635,6 +635,8 @@ const CreativeCard = memo(
     const kind = linkKind(data);
     const { updateNodeData } = useReactFlow<FlowNode>();
     const openText = useContext(OpenTextEditor);
+    const scriptDocument =
+      data.drama && "scriptDocument" in data.drama ? data.drama.scriptDocument : undefined;
     const openBoard = useContext(OpenStoryboard);
     const cardSplit = useContext(SplitCard);
     const split = data.storyboard && cardSplit?.(id);
@@ -879,7 +881,12 @@ const CreativeCard = memo(
               data-node-id={id}
               onDoubleClick={(event) => {
                 event.stopPropagation();
-                if (!textRunning) openText(id);
+                if (textRunning) return;
+                if (scriptDocument?.doc === "episode") {
+                  window.dispatchEvent(
+                    new CustomEvent("link-studio:open-drama-script", { detail: scriptDocument }),
+                  );
+                } else openText(id);
               }}
             >
               {textRunning ? (
@@ -916,6 +923,41 @@ const CreativeCard = memo(
                 </div>
               )}
             </section>
+            {scriptDocument && (
+              <>
+                <button
+                  type="button"
+                  className="canvas-bound-script-open nodrag nopan"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    window.dispatchEvent(
+                      new CustomEvent("link-studio:open-drama-script", {
+                        detail: scriptDocument,
+                      }),
+                    );
+                  }}
+                >
+                  {scriptDocument.locked ? "查看剧本文稿" : "编辑剧本文稿"}
+                </button>
+                {scriptDocument.sections?.map((section) => (
+                  <button
+                    type="button"
+                    className="canvas-bound-script-section nodrag nopan"
+                    key={section.key}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      window.dispatchEvent(
+                        new CustomEvent("link-studio:open-drama-script", {
+                          detail: { ...scriptDocument, scene: section.key },
+                        }),
+                      );
+                    }}
+                  >
+                    {section.label}
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         )}
         {!visual && data.kind !== "script" && !data.storyboard && !data.director && (

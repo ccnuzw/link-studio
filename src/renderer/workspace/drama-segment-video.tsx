@@ -363,8 +363,13 @@ function SegmentWorkspace({
   const preview =
     context &&
     planFor(context, draft.value, source.value === segment.prompt ? context.sourceHash : "");
+  const canvasVideoNodeId = `drama-segment-video:${segment.id}`;
   const jobs: GenerationJob[] =
-    context?.jobs.filter((job) => job.purpose === "drama-segment" && job.nodeId === nodeId) ?? [];
+    context?.jobs.filter(
+      (job) =>
+        job.purpose === "drama-segment" &&
+        (job.nodeId === nodeId || job.nodeId === canvasVideoNodeId),
+    ) ?? [];
   const takes = (segment.take_ids ?? []).flatMap((id) => {
     const job = jobs.find((entry) => entry.id === id);
     if (!job) return [];

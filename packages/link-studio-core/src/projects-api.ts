@@ -18,6 +18,7 @@ import {
   SetDramaSegmentSeconds,
   UpdateDramaBoardSettings,
 } from "./drama.ts";
+import { StructuredDramaScriptEntity } from "./drama-script.ts";
 import { DramaExportSpec, DramaTimeline } from "./drama-timeline.ts";
 import { GenerationInput, type GenerationJob } from "./generation.ts";
 
@@ -236,6 +237,15 @@ export const ProjectRequests = {
       addSegment: Type.Optional(AddDramaSegment),
       addEpisode: Type.Optional(AddDramaEpisode),
       saveScript: Type.Optional(SaveDramaScript),
+      saveEntities: Type.Optional(
+        Type.Object(
+          {
+            revision: Type.Integer({ minimum: 1 }),
+            entities: Type.Array(StructuredDramaScriptEntity, { maxItems: 10000 }),
+          },
+          { additionalProperties: false },
+        ),
+      ),
       saveTimeline: Type.Optional(
         Type.Object(
           {

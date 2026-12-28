@@ -23,7 +23,14 @@ test("家族名单支持别名和合写人物；原稿中的阶段说明归到�
   expect(parseCharacters("这是一段没有具名人物的原文。 ")).toEqual([]);
 
   const placeholders = parseCharacters(
-    "## 角色\n- **甲（N/A）**\n- **乙（小N/A姐）**\n- **丙**\n  - 别名：暂无\n  - 外号：N/A",
+    "## 角色\n- **甲（N/A）**\n- **乙（小N/A姐）**\n- **丙**\n  - 别名：暂无\n  - 外号：N/A\n- **Mia Chen（N/A）**\n- **林Ava**",
   );
-  expect(placeholders.map((card) => cardDisplay(card).subtitle)).toEqual(["", "小N/A姐", ""]);
+  expect(placeholders.map((card) => card.name)).toEqual(["甲", "乙", "丙", "Mia Chen", "林Ava"]);
+  expect(placeholders.map((card) => cardDisplay(card).subtitle)).toEqual([
+    "",
+    "小N/A姐",
+    "",
+    "",
+    "",
+  ]);
 });

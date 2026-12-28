@@ -126,6 +126,7 @@ const sceneNumber =
 const englishHeading = /^(INT|EXT)\.\s*(.+?)\s*[-–]\s*(DAY|NIGHT)$/iu;
 const dottedHeading =
   /^\d+\s*[.．、]\s*((?:内外|内|外)景)\s*[·•]?\s*(.*?)(?:\s*(?:——|—|--|–)\s*(.*?))?(?:\s*【[^】]*】)?$/u;
+const numberedSpacedHeading = /^\d+\s*[-－–.]\s*\d+\s+(.+)$/u;
 const intExtToken = /^(?:内外|内|外)(?:景)?$/u;
 const transition = /^(?:切至|切回|淡入|淡出|叠化|黑场)/u;
 const dialogue = /^([^：:]{1,64}?)(?:[（(]([^）)]*)[）)])?\s*[：:]\s*(.+)$/u;
@@ -145,6 +146,24 @@ const reservedSpeaker = new Set([
   "剧名",
   "片名",
   "类型",
+  "风格",
+  "画风",
+  "背景",
+  "时代背景",
+  "主题",
+  "简介",
+  "梗概",
+  "大纲",
+  "概述",
+  "总述",
+  "人物设定",
+  "人物小传",
+  "主要人物",
+  "角色",
+  "场景",
+  "卖点",
+  "看点",
+  "亮点",
 ]);
 
 function cleanMarkdownLine(raw: string): string {
@@ -307,6 +326,42 @@ function parseSceneHeading(
       extra_character_ids: [],
       props: [],
     };
+  }
+  const spaced = numberedSpacedHeading.exec(source);
+  if (spaced) {
+    const tokens = (spaced[1] ?? "").trim().split(/\s+/u);
+    let int_ext: StructuredDramaScriptScene["int_ext"] = "";
+    let time_label = "";
+    const location: string[] = [];
+    for (const token of tokens) {
+      if (!int_ext && /^(?:内外|内|外)(?:景)?$/u.test(token)) {
+        int_ext = parseIntExt(token);
+        continue;
+      }
+      const times = token
+        .split(/[/／]/u)
+        .filter((part) =>
+          /^(?:日|夜|晨|晚|白天|夜晚|清晨|早晨|早上|上午|中午|午后|下午|傍晚|黄昏|深夜|凌晨|黎明)$/u.test(
+            part,
+          ),
+        );
+      if (!time_label && times.length === token.split(/[/／]/u).filter(Boolean).length) {
+        time_label = times.join("/");
+        continue;
+      }
+      location.push(token);
+    }
+    if (int_ext || time_label)
+      return {
+        int_ext,
+        time_label,
+        location_id: resolveEntity(script, "location", location.join("·")),
+        title: "",
+        summary: "",
+        emotions: [],
+        extra_character_ids: [],
+        props: [],
+      };
   }
   const explicit =
     markdownHeading.test(raw.trim()) || markdownBold.test(raw.trim()) || sceneNumber.test(source);
