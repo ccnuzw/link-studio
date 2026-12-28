@@ -595,6 +595,186 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
     );
   });
 
+  it("百炼首尾帧只发送帧，不混入 reference_audio", async () => {
+    const selected = {
+      ...binding(plugins["alibaba-video"] ?? ""),
+      media: {
+        "input:images.0": {
+          bytes: Buffer.from("image"),
+          filename: "image.png",
+          mime: "image/png",
+          url: "https://media.example/image.png",
+        },
+        "input:audios.0": {
+          bytes: Buffer.from("audio"),
+          filename: "audio.mp3",
+          mime: "audio/mpeg",
+          url: "https://media.example/audio.mp3",
+        },
+      },
+    };
+    const ctx = context({ op: "i2v", images: ["input:images.0"], audios: ["input:audios.0"] });
+    ctx.model.upstreamModel = "happywan";
+    let submittedBody = "";
+    const offline = new ProviderHost(runner, async (request) => {
+      submittedBody = Buffer.from(request.body ?? []).toString();
+      return { status: 200, headers: {}, body: { output: { task_id: "wan-frames" } }, text: "" };
+    });
+    await offline.invoke(selected, "submit", ctx);
+    expect(
+      JSON.parse(submittedBody).input.media.map((entry: { type: string }) => entry.type),
+    ).toEqual(["first_frame"]);
+  });
+
+  it("Hailuo H3 与 S2V-01 按素材传输设置构造参考", async () => {
+    const selected = {
+      ...binding(plugins.hailuo ?? ""),
+      media: {
+        "input:images.0": {
+          bytes: Buffer.from("image"),
+          filename: "image.png",
+          mime: "image/png",
+          url: "https://media.example/image.png",
+        },
+        "input:videos.0": {
+          bytes: Buffer.from("video"),
+          filename: "video.mp4",
+          mime: "video/mp4",
+          url: "https://media.example/video.mp4",
+        },
+        "input:audios.0": {
+          bytes: Buffer.from("audio"),
+          filename: "audio.mp3",
+          mime: "audio/mpeg",
+          url: "https://media.example/audio.mp3",
+        },
+      },
+    };
+    for (const as of ["url", "dataUrl", "base64"] as const) {
+      for (const model of ["MiniMax-H3", "S2V-01"] as const) {
+        const ctx = context(
+          {
+            op: "omni",
+            images: ["input:images.0"],
+            videos: model === "MiniMax-H3" ? ["input:videos.0"] : [],
+            audios: model === "MiniMax-H3" ? ["input:audios.0"] : [],
+          },
+          {},
+          { as },
+        );
+        ctx.model.upstreamModel = model;
+        let submittedBody = "";
+        const offline = new ProviderHost(runner, async (request) => {
+          submittedBody = Buffer.from(request.body ?? []).toString();
+          return { status: 200, headers: {}, body: { task_id: "hailuo-task" }, text: "" };
+        });
+        await offline.invoke(selected, "submit", ctx);
+        const body = JSON.parse(submittedBody);
+        const expected =
+          as === "url"
+            ? "https://media.example/image.png"
+            : as === "dataUrl" || model === "MiniMax-H3"
+              ? `data:image/png;base64,${Buffer.from("image").toString("base64")}`
+              : Buffer.from("image").toString("base64");
+        const image =
+          model === "MiniMax-H3"
+            ? body.content.find((item: { type: string }) => item.type === "image_url").image_url.url
+            : body.subject_reference[0].image[0];
+        expect(image).toBe(expected);
+        if (model === "MiniMax-H3")
+          expect(body.content.map((item: { type: string }) => item.type)).toEqual([
+            "text",
+            "image_url",
+            "video_url",
+            "audio_url",
+          ]);
+      }
+    }
+  });
+
+  it("Loopling 上传准备支持 16 个素材并复用幂等准备状态", async () => {
+    const selected = {
+      ...binding(plugins["loopling-video"] ?? ""),
+      media: Object.fromEntries(
+        Array.from({ length: 17 }, (_, i) => [
+          `input:images.${i}`,
+          {
+            bytes: Buffer.from(`image-${i}`),
+            filename: `image-${i}.png`,
+            mime: "image/png",
+            url: `https://media.example/${i}.png`,
+          },
+        ]),
+      ),
+    };
+    const sent: string[] = [];
+    const offline = new ProviderHost(runner, async (request) => {
+      sent.push(request.url);
+      if (request.url.endsWith("/v1/files"))
+        return { status: 200, headers: {}, body: { id: `file-${sent.length}` }, text: "" };
+      return { status: 200, headers: {}, body: { id: "loopling-task" }, text: "" };
+    });
+    const ctx = context({
+      op: "omni",
+      images: Array.from({ length: 16 }, (_, i) => `input:images.${i}`),
+    });
+    await expect(offline.invoke(selected, "submit", ctx)).resolves.toMatchObject({
+      providerTaskId: "loopling-task",
+    });
+    expect(sent).toHaveLength(17);
+    expect(sent.slice(0, 16).every((url) => url.endsWith("/v1/files"))).toBe(true);
+    const rejected = context({
+      op: "omni",
+      images: Array.from({ length: 17 }, (_, i) => `input:images.${i}`),
+    });
+    await expect(offline.invoke(selected, "submit", rejected)).rejects.toMatchObject({
+      code: "PLUGIN_REQUEST_INVALID",
+    });
+    expect(sent).toHaveLength(17);
+  });
+
+  it("Loopling 轮询/取消协议与渠道域名限制通过契约校验", async () => {
+    const source = plugins["loopling-video"] ?? "";
+    const selected = binding(source);
+    const paths: string[] = [];
+    const offline = new ProviderHost(runner, async (request) => {
+      const path = new URL(request.url).pathname;
+      paths.push(`${request.method} ${path}`);
+      return path.endsWith("/cancel")
+        ? { status: 200, headers: {}, body: { status: "cancelled" }, text: "" }
+        : {
+            status: 200,
+            headers: {},
+            body: {
+              status: "succeeded",
+              video: { url: "https://media.example/video.mp4" },
+              usd_payg_charged: 0.08,
+            },
+            text: "",
+          };
+    });
+    await expect(
+      offline.invoke(selected, "query", context({}, { providerTaskId: "loopling-1" })),
+    ).resolves.toMatchObject({
+      status: "succeeded",
+      outputs: [{ url: "https://media.example/video.mp4", media_type: "video" }],
+      providerCost: 0.08,
+    });
+    await expect(
+      offline.invoke(selected, "cancel", context({}, { providerTaskId: "loopling-1" })),
+    ).resolves.toEqual({ cancellation: "requested" });
+    expect(paths).toEqual([
+      "GET /v1/video/generations/loopling-1",
+      "POST /v1/video/generations/loopling-1/cancel",
+    ]);
+    const invalid = { ...selected, baseUrl: "https://example.com" };
+    const badContext = context({ prompt: "text" });
+    badContext.channel.baseUrl = invalid.baseUrl;
+    await expect(offline.invoke(invalid, "submit", badContext)).rejects.toMatchObject({
+      code: "PLUGIN_EXECUTION_FAILED",
+    });
+  });
+
   it("Atlas Cloud 图片和视频按 prediction 协议提交并轮询", async () => {
     const media = {
       "input:images.0": {

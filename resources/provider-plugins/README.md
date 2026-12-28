@@ -1,6 +1,6 @@
 # Provider 适配器插件
 
-23 份 JS 取自 video-canvas 固定提交，已按目标项目的 Provider Runtime 契约接入为内置适配器。`provenance.json` 记录来源提交和每份文件的 SHA-256；设置页也支持继续导入符合契约的手动版本。上游 MIT 许可见 `UPSTREAM-LICENSE`。
+26 份 JS 取自 video-canvas 固定提交，已按目标项目的 Provider Runtime 契约接入为内置适配器。`provenance.json` 记录来源提交和每份文件的 SHA-256；设置页也支持继续导入符合契约的手动版本。上游 MIT 许可见 `UPSTREAM-LICENSE`。
 
 `sora.js` 和 `doubao-video.js` 原文件声明改写自 QuantumNous/new-api-plugins 的 Apache-2.0 版本。保留原文件说明；Apache-2.0 文本见 `APACHE-2.0.txt`。正式分发前仍须核对具体上游版本的版权及 NOTICE 义务，当前本地验证不表示来源审计完成。
 
@@ -10,7 +10,7 @@
 
 - 更换发行内容时同步更新 `provenance.json` 的 JS 文件名与 SHA-256；生产使用编译进主进程的清单。清单为空或任一条登记失败时不会清退旧插件。正常撤包不会移除上传组、混合来源组或仍被引用的组。恢复档案不对新绑定开放；缺少原始绑定的旧工程不能保证续跑。
 
-- 23 个插件及 MIT 许可与来源提交的 Git 对象逐份核对。Sora 和豆包视频依原版将供应商确认取消解析为失败，保留错误原因。
+- 26 个插件及 MIT 许可与来源提交的 Git 对象逐份核对。Sora 和豆包视频依原版将供应商确认取消解析为失败，保留错误原因。
 - 内置版本采用随包声明的发行号，不自动递增。如果已有旧版桌面安装保存了同号不同源码（例如早期豆包视频的取消分支），启动时记录警告，保留该版本、已授权模型和在途任务，不覆盖旧代码。要让这些模型采用新实现，应发布更高的 `meta.version` 并在插件页升级模型。用户上传的同名插件也不会被内置版接管。
 - Vertex 使用服务账号 JSON。提交和查询时由主进程换取令牌，任务状态只保留续跑所需的信息。OAuth 和 GCS 地址随配置授权，跨源请求要求 HTTPS。
 - 自定义鉴权支持可选的第二凭证 Secret Key。它和主凭证均由宿主加密保存并按连接共享。设置页仅显示配置状态，连接端点或适配器切换后需要重新授权并填写凭证。
@@ -26,7 +26,7 @@
 | 类型 | 适配器 | 桌面接入要点 |
 | --- | --- | --- |
 | 图片 | Agnes、百炼、豆包、OpenAI Images、OpenAI 对话生图 | 按型号提供尺寸、比例、画质和张数。多参考图按上限校验。支持 multipart 编辑、JSON 内联图或下载 URL，具体由协议决定。 |
-| 视频 | Agnes、百炼、Seedance、海螺、New API | 按协议区分文生、图生或全能参考。参考图、视频、音频按类型和数量筛选。 |
+| 视频 | Agnes、百炼、Seedance、海螺、Loopling、New API | 按协议区分文生、图生或全能参考。参考图、视频、音频按类型和数量筛选；Loopling 最多逐个上传 16 个素材并保留提交幂等键。 |
 | 视频 | Sora、Google Veo、Vertex AI | 参考图直传。Sora 下载二进制，Veo 请求使用实际图片 MIME，Vertex 走服务账号及 GCS。 |
 | 视频 | 即梦、可灵、Vidu、xAI | 即梦按上游实现开放文生。可灵与 Vidu 支持首尾帧，xAI 在对应模型支持视频编辑或延长。 |
 | 音频 | 豆包、Incho、SunoAPI Music | 豆包提供音色、MP3/WAV/OGG 和音频参数。Incho 提供生成首数，SunoAPI 提供纯音乐开关。SunoAPI Lyrics 属文本插件。 |

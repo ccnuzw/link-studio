@@ -123,7 +123,7 @@ module.exports = {
 
 # 附录：进阶写法（遇到再看，大部分插件用不到）
 ## A1 准备请求：提交前要先发的请求（如先上传文件）
-- buildPrepareRequests(ctx) 返回请求描述数组（≤8 个），宿主依次执行；parsePrepareResponses(ctx, resps) 返回 prepared（任意 JSON），宿主可能在后续提交中放入 ctx.prepared。二者必须成对实现。
+- buildPrepareRequests(ctx) 返回请求描述数组（≤16 个），宿主依次执行；parsePrepareResponses(ctx, resps) 返回 prepared（任意 JSON），宿主可能在后续提交中放入 ctx.prepared。二者必须成对实现。
 - 若使用它们，buildSubmitRequest 必须先判断 ctx.prepared 是否存在且结构正确，再读取其中的值，并在缺失时返回清楚的中文错误或使用可行的直接文件引用；不得因为实现了准备钩子就无条件解引用 ctx.prepared。能直接使用 __fileRef 时，不要为了上传而增加准备阶段。
 ## A2 请求体与响应的其他形态
 - form: { k: "v" } 发 application/x-www-form-urlencoded；multipart: { fields: { k: "v" }, parts: [ { name: "file", fileRef: "input:images.0", filename: "a.png" } ] } 流式上传文件（上游要求 multipart 上传时才用，fileRef 取 ctx.input.images 里的原值）；form / json / multipart 三选一。

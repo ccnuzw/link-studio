@@ -3774,6 +3774,74 @@ describe("S3 设置持久化", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+  it("image_json 在插件前清除图片状态和过大附带字段并保留错误分类与图片 URL", async () => {
+    let status = 200;
+    let body = JSON.stringify({
+      data: [
+        {
+          url: "https://cdn.example/image.png",
+          b64_json: "inline",
+          encrypted_edit_state: "secret",
+          metadata: "x".repeat(70 * 1024),
+        },
+      ],
+      error: {
+        code: "content_policy_violation",
+        type: "moderation",
+        message: "blocked",
+        details: "x".repeat(70 * 1024),
+      },
+      metadata: "x".repeat(70 * 1024),
+    });
+    const server = createServer((_request, response) => response.writeHead(status).end(body));
+    server.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string") throw Error("未监听");
+      const endpoint = `http://127.0.0.1:${address.port}`;
+      const response = await providerTransport(endpoint, true, async (value) => {
+        const parsed = value as { data: { b64_json?: string; asset_index: number }[] };
+        const first = parsed.data[0];
+        if (!first) throw new Error("缺少图片数据");
+        first.asset_index = 0;
+        delete first.b64_json;
+        return parsed;
+      })({
+        method: "GET",
+        url: endpoint,
+        headers: {},
+        timeoutMs: 3000,
+        responseType: "image_json",
+      });
+      expect(response.body).toMatchObject({
+        data: [{ url: "https://cdn.example/image.png", asset_index: 0 }],
+        error: { code: "content_policy_violation", type: "moderation", message: "blocked" },
+      });
+      expect(response.text).not.toContain("encrypted_edit_state");
+      expect(response.text).not.toContain("secret");
+      expect(response.text).not.toContain("details");
+      expect(response.text).not.toContain("metadata");
+
+      body = `{"data":[{"encrypted_edit_state":"${"x".repeat(2 * 1024 * 1024)}"}],"error":{"code":"content_policy_violation","message":"blocked"`;
+      status = 400;
+      const truncated = await providerTransport(
+        endpoint,
+        true,
+      )({
+        method: "GET",
+        url: endpoint,
+        headers: {},
+        timeoutMs: 3000,
+        responseType: "image_json",
+      });
+      expect(truncated.body).toBeNull();
+      expect(truncated.text).toBe("");
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
   it("上下文只读识别：重复保留首条、无效或无权限用快照、迟到结果不跨渠道修订", async () => {
     await withRegistry(async ({ registry }) => {
       let status = 200,
