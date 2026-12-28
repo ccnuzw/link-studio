@@ -315,7 +315,14 @@ test("删集补位时保留幸存剧本文稿节点的边归属", async () => {
     });
 
     await deleteDramaEpisode(store, { episode_no: 1, episodeOrder: doc.episode_order ?? 0 });
-    expect(projectCanvas(store.snapshot.canvas).edges).toEqual([
+    const graph = projectCanvas(store.snapshot.canvas);
+    expect(
+      graph.nodes.some((node) => node.type === "creative" && node.id === "script_episode-1"),
+    ).toBe(true);
+    expect(
+      graph.nodes.some((node) => node.type === "creative" && node.id === "script_episode-2"),
+    ).toBe(false);
+    expect(graph.edges).toEqual([
       { id: "edge-episode-2", source: "script_episode-1", target: "script-anchor" },
     ]);
   } finally {

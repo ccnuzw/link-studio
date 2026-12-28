@@ -95,6 +95,72 @@ it("地点墙按名称和别名搜索，并将新增地点保存到项目实体"
   expect(saved).toHaveBeenCalledOnce();
 });
 
+it("实体墙跟随项目文档更新而刷新，不保留旧快照", async () => {
+  const first = {
+    id: "location-first",
+    type: "location" as const,
+    name: "旧港",
+    aliases: [],
+    note: "旧描述",
+    canvas_node_id: "",
+    confirmed: true,
+  };
+  const makeDoc = (entity: typeof first, revision: number): DramaDocument =>
+    ({
+      revision,
+      title: "来信",
+      outline_md: "",
+      characters_md: "",
+      episodes: [],
+      structured_script: { schema_version: 1, next_id: 2, entities: [entity], episodes: {} },
+    }) as DramaDocument;
+  stubProperty(window, "desktop", {
+    projects: {
+      drama: vi.fn(),
+      getCanvas: async () => ({ ok: true as const, value: { canvas: { nodes: [] } } }),
+      listAssets: async () => ({ ok: true as const, value: { assets: [] } }),
+    },
+  });
+  const mounted = mountRenderer(
+    createElement(DramaReadingRoom, {
+      access: { projectHandle: "project", saved: vi.fn() },
+      registerFlush: createRef<(() => Promise<void>) | null>(),
+      refresh: async () => undefined,
+      notify: () => undefined,
+      doc: makeDoc(first, 1),
+      page: "locations",
+      busy: false,
+      act: () => undefined,
+      settings: () => undefined,
+    }),
+  );
+  expect(
+    mounted.container.querySelector<HTMLInputElement>('input[aria-label="地点名称"]')?.value,
+  ).toBe("旧港");
+
+  const updated = { ...first, name: "灯塔", note: "新描述" };
+  mounted.rerender(
+    createElement(DramaReadingRoom, {
+      access: { projectHandle: "project", saved: vi.fn() },
+      registerFlush: createRef<(() => Promise<void>) | null>(),
+      refresh: async () => undefined,
+      notify: () => undefined,
+      doc: makeDoc(updated, 2),
+      page: "locations",
+      busy: false,
+      act: () => undefined,
+      settings: () => undefined,
+    }),
+  );
+  await mounted.flush();
+  expect(
+    mounted.container.querySelector<HTMLInputElement>('input[aria-label="地点名称"]')?.value,
+  ).toBe("灯塔");
+  expect(
+    mounted.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="地点描述"]')?.value,
+  ).toBe("新描述");
+});
+
 it("实体保存进行中发生后续修改时不会丢失最后一次修改", async () => {
   const location = {
     id: "location-one",

@@ -110,7 +110,27 @@ function EntityWall({
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const label = entityLabel(type);
-  const allEntities = doc.structured_script?.entities ?? [];
+  const allEntities = useMemo(() => doc.structured_script?.entities ?? [], [doc.structured_script]);
+  useEffect(() => {
+    setEntities(
+      allEntities.some((entity) => entity.type === type)
+        ? allEntities.filter((entity) => entity.type === type)
+        : type === "character"
+          ? parseCharacters(doc.characters_md).map((card, index) => ({
+              id: `ls_imported_character_${index + 1}`,
+              type,
+              name: card.name,
+              aliases: card.alias && !placeholderAlias(card.alias) ? [card.alias] : [],
+              note: [
+                ...card.fields.map((field) => `${field.label}：${field.value}`),
+                ...card.notes,
+              ].join("\n"),
+              canvas_node_id: "",
+              confirmed: false,
+            }))
+          : [],
+    );
+  }, [allEntities, doc.characters_md, type]);
   useEffect(() => {
     let active = true;
     async function loadArt() {
