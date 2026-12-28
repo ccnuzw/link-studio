@@ -37,9 +37,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-`pnpm dev` 会先检查 Provider、媒体和 Agent Runtime 产物；干净 checkout 缺少产物时自动构建，已有完整产物则直接启动开发桌面。
+`pnpm dev` 会先运行 `pnpm dev:prepare`，仅补齐缺失的 Provider runner、媒体运行时和 Agent Worker；干净 checkout 首次启动会准备完整桌面运行时，已有完整产物则直接启动开发桌面。媒体首次构建仍需要下述工具链与源码下载，后续复用 `.cache/media/`。
 
-检查命令为 `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build`、`pnpm test:integration` 和 `pnpm test:e2e`。构建集成测试读取 `out/`，需先构建。
+检查命令为 `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build`、`pnpm test:integration` 和 `pnpm test:e2e`。构建集成测试读取 `out/`，需先构建。迁移相关改动可用 `pnpm check:migration` 做不启动 Electron 的定向门禁；已有构建产物时可用 `pnpm migration:smoke` 快速检查 IPC/provenance 契约与运行时产物。
 
 `pnpm test:provider` 编译 runner 并运行 Provider mock 测试；`pnpm provider:build` 仅编译 runner。当前隔离执行仅开放 macOS，其他平台返回 `SANDBOX_UNAVAILABLE`。测试网络仅允许明确列出的 `127.0.0.1` origin，不代表正式公网/LAN 模型适配已经接通；运行已打包应用不要求用户安装 Go。
 
