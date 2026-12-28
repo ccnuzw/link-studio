@@ -1,6 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import type { ProviderView } from "@link-studio/core";
 import { Bot, Check, ChevronDown } from "lucide-react";
+import { useState } from "react";
 import { ChoiceButton } from "../choice-button";
 import { ModelAvatar } from "../settings/model-logo";
 import { vendors } from "../settings/model-logos/vendors";
@@ -24,8 +25,9 @@ export function AgentModelMenu({
 }) {
   const name = current.config?.name || current.model;
   const vendor = vendorOf(current);
+  const [open, setOpen] = useState(false);
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <CanvasControlTip label={locked ? "运行中不能换模型" : "Agent 模型"}>
         <Popover.Trigger
           type="button"
@@ -63,7 +65,10 @@ export function AgentModelMenu({
                     aria-checked={model.id === current.id}
                     disabled={locked}
                     value={model.id}
-                    onClick={() => select(model.id)}
+                    onClick={() => {
+                      select(model.id);
+                      setOpen(false);
+                    }}
                   >
                     {logo ? (
                       <ModelAvatar name={label} logo={logo} />

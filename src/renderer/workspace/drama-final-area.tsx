@@ -56,6 +56,7 @@ import {
   clipFromAsset,
   clipsInRange,
   defaultTimeline,
+  FINAL_MIN_CLIP_MS,
   findClip,
   insertAssetClip,
   mainTrack,
@@ -871,7 +872,8 @@ function Timeline({
         </button>
         {shortcutOpen && (
           <div className="df-shortcut-popover" role="note">
-            Space 播放/暂停 · ⌘/Ctrl+Z 撤销 · Delete 删除 · S 拆分
+            Space 播放/暂停 · ⌘/Ctrl+Z 撤销 · Delete 删除 · S 拆分 · N 吸附 · Q/W 裁到播放头 · Esc
+            取消选择
           </div>
         )}
       </div>
@@ -1206,7 +1208,10 @@ function Tour({ close }: { close: () => void }) {
             </span>
           </li>
         </ol>
-        <p>快捷键：Space 播放/暂停，⌘/Ctrl+Z 撤销，Delete 删除，S 在播放头拆分。</p>
+        <p>
+          快捷键：Space 播放/暂停，⌘/Ctrl+Z 撤销，Delete 删除，S 在播放头拆分，N 切换吸附，Q/W
+          裁到播放头，Esc 取消选择。
+        </p>
         <button type="button" className="dp-action dp-primary" onClick={close}>
           开始编辑
         </button>
@@ -1534,10 +1539,12 @@ export function DramaFinalArea({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
+      const target = event.target instanceof Element ? event.target : null;
       if (
-        target?.matches("input, textarea, select, button, [role='button'], [role='menuitem']") ||
-        target?.isContentEditable
+        event.defaultPrevented ||
+        target?.closest(
+          "input, textarea, select, button, [contenteditable='true'], [role='button'], [role='dialog'], [role='menu'], [role='menuitem']",
+        )
       )
         return;
       if (event.code === "Space") {
@@ -1556,6 +1563,40 @@ export function DramaFinalArea({
         if (!id) return;
         const next = splitClip(latestTimeline.current, id, playheadMs, crypto.randomUUID());
         commit(next);
+      } else if (
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "n"
+      ) {
+        setSnapEnabled((value) => !value);
+      } else if (
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        (event.key.toLowerCase() === "q" || event.key.toLowerCase() === "w") &&
+        selected.size === 1
+      ) {
+        const id = selected.values().next().value;
+        if (!id) return;
+        const found = findClip(latestTimeline.current, id);
+        if (!found || found.clip.type === "text") return;
+        const local = playheadMs - found.clip.startMs;
+        if (local < FINAL_MIN_CLIP_MS || clipDuration(found.clip) - local < FINAL_MIN_CLIP_MS)
+          return;
+        event.preventDefault();
+        const next =
+          event.key.toLowerCase() === "q"
+            ? trimClip(latestTimeline.current, id, "start", local)
+            : trimClip(
+                latestTimeline.current,
+                id,
+                "end",
+                found.clip.inMs + local - found.clip.outMs,
+              );
+        commit(next);
+      } else if (event.key === "Escape" && selected.size) {
+        setSelected(new Set());
       } else if (event.key === "ArrowLeft")
         setPlayheadMs((value) => Math.max(0, value - (event.shiftKey ? 1000 : 100)));
       else if (event.key === "ArrowRight")
