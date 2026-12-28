@@ -53,13 +53,16 @@ func (o StoryboardOutput) ValidateVoices(limit int, voiced map[string]bool) erro
 }
 
 var storyboardMention = regexp.MustCompile(`@\[([^\]\r\n]+)\]\(([^)\r\n]+)\)`)
-var storyboardDialogue = regexp.MustCompile(`『[^』]*』`)
-var storyboardSpeech = regexp.MustCompile(`(?m)(^|[。！？!?；;\n])\s*[^：:，,。！？!?；;\n]{1,32}(?:[（(][^）)\n]{0,40}[）)])?\s*[：:]\s*『[^』\n]*』\s*`)
 
+// storyboardDialogue 是一句台词『…』，台词里不该有资产引用。
+var storyboardDialogue = regexp.MustCompile(`『[^』]*』`)
+
+// SanitizeReferences 把输入资产集合之外的引用降级为名字，避免输出虚构的画布节点；
+// 台词『』里的引用一律还原成名字，台词本身必须保留：提交视频时引用会展开成参考编号，
+// 留在台词里就会被念出来，而删掉台词会让成片静默丢对白。
 func (o *StoryboardOutput) SanitizeReferences(ids map[string]bool) {
 	for i := range o.Segments {
-		prompt := storyboardSpeech.ReplaceAllString(o.Segments[i].Prompt, "$1")
-		prompt = storyboardDialogue.ReplaceAllStringFunc(prompt, func(quoted string) string {
+		prompt := storyboardDialogue.ReplaceAllStringFunc(o.Segments[i].Prompt, func(quoted string) string {
 			return storyboardMention.ReplaceAllString(quoted, "$1")
 		})
 		o.Segments[i].Prompt = storyboardMention.ReplaceAllStringFunc(prompt, func(token string) string {
