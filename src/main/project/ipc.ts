@@ -2670,6 +2670,47 @@ export class ProjectIpc {
         }
         return { cancelled: false, exported, skipped } as ProjectValues[Method];
       }
+      case "saveCanvasExchange": {
+        const input = request as ProjectRequest<"saveCanvasExchange">;
+        this.coordinator.getStore(id, input.projectHandle);
+        const safeName =
+          sanitizeFileName(basename(input.fileName)).trim() || "未命名画布.canvas.json";
+        const save = await dialog.showSaveDialog(window, {
+          title: "导出画布",
+          defaultPath: safeName,
+          filters: [{ name: "Link Studio 画布", extensions: ["json"] }],
+          properties: ["showOverwriteConfirmation"],
+        });
+        if (save.canceled || !save.filePath) return { saved: false } as ProjectValues[Method];
+        const target = save.filePath;
+        const previous = await lstat(target).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        });
+        const temporary = join(dirname(target), `.link-studio-canvas-${randomUUID()}`);
+        try {
+          await writeFile(temporary, input.json, { mode: 0o600, flag: "wx" });
+          const installed = await installExportTarget(
+            temporary,
+            target,
+            previous
+              ? {
+                  exists: true,
+                  dev: previous.dev,
+                  ino: previous.ino,
+                  size: previous.size,
+                  mtimeMs: previous.mtimeMs,
+                  ctimeMs: previous.ctimeMs,
+                }
+              : { exists: false },
+          );
+          await installed.finalize();
+          return { saved: true } as ProjectValues[Method];
+        } finally {
+          await rm(temporary, { force: true }).catch(() => undefined);
+        }
+      }
+
       case "saveAssetCopy": {
         const input = request as ProjectRequest<"saveAssetCopy">;
         const saveCopy = async (store: MediaLocation, asset?: AssetRecord) => {
@@ -2677,7 +2718,8 @@ export class ProjectIpc {
             throw new ProjectError("ASSET_NOT_FOUND", "素材不可用");
           const save = await dialog.showSaveDialog(window, {
             title: "下载原文件",
-            defaultPath: basename(asset.displayName),
+            defaultPath:
+              sanitizeFileName(basename(input.fileName ?? asset.displayName)).trim() || "asset",
             properties: ["showOverwriteConfirmation"],
           });
           if (save.canceled || !save.filePath) return { saved: false } as ProjectValues[Method];

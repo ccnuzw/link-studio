@@ -1675,23 +1675,13 @@ test("版本历史八版直接添加、九版确认、批量下载与重开", as
     await expect(tile).toHaveAttribute("aria-pressed", "false");
     const downloads = test.info().outputPath("版本下载");
     await mkdir(downloads);
-    await application.evaluate(({ BrowserWindow }, directory) => {
-      function requireTestValue<Value>(value: Value): NonNullable<Value> {
-        if (value === null || value === undefined) throw new Error("测试页面缺少预期值");
-        return value;
-      }
-
-      const session = requireTestValue(BrowserWindow.getAllWindows()[0]).webContents.session;
-      let remaining = 9;
-      const save = (_event: Electron.Event, item: Electron.DownloadItem) => {
-        item.setSavePath(
-          process
-            .getBuiltinModule("path")
-            .join(directory, process.getBuiltinModule("path").basename(item.getFilename())),
-        );
-        if (!--remaining) session.off("will-download", save);
-      };
-      session.on("will-download", save);
+    await application.evaluate(({ dialog }, directory) => {
+      dialog.showSaveDialog = (async (_window, options) => ({
+        canceled: false,
+        filePath: process
+          .getBuiltinModule("path")
+          .join(directory, process.getBuiltinModule("path").basename(String(options.defaultPath))),
+      })) as typeof dialog.showSaveDialog;
     }, downloads);
     await full.getByRole("button", { name: "下载全部" }).click();
     const names = outputs.map((_, index) => `样片9-${index + 1}.png`);
@@ -1788,18 +1778,11 @@ test("原版画布文件导入后保留主图、手动素材、提示词引用�
         linked: true,
       });
     const exported = test.info().outputPath("desktop.canvas.json");
-    await application.evaluate(({ BrowserWindow }, path) => {
-      function requireTestValue<Value>(value: Value): NonNullable<Value> {
-        if (value === null || value === undefined) throw new Error("测试页面缺少预期值");
-        return value;
-      }
-
-      requireTestValue(BrowserWindow.getAllWindows()[0]).webContents.session.once(
-        "will-download",
-        (_event, item) => {
-          if (item.getFilename().endsWith(".canvas.json")) item.setSavePath(path);
-        },
-      );
+    await application.evaluate(({ dialog }, path) => {
+      dialog.showSaveDialog = (async () => ({
+        canceled: false,
+        filePath: path,
+      })) as typeof dialog.showSaveDialog;
     }, exported);
     await projectAction(page, "导出画布");
     await expect
@@ -5665,16 +5648,11 @@ for (const fixture of [
         await expect(page.getByRole("menuitem", { name: "取消剩余" })).toBeDisabled();
         await page.keyboard.press("Escape");
         const versionFile = test.info().outputPath("version-one.png");
-        await app.evaluate(({ BrowserWindow }, path) => {
-          function requireTestValue<Value>(value: Value): NonNullable<Value> {
-            if (value === null || value === undefined) throw new Error("测试页面缺少预期值");
-            return value;
-          }
-
-          requireTestValue(BrowserWindow.getAllWindows()[0]).webContents.session.once(
-            "will-download",
-            (_event, item) => item.setSavePath(path),
-          );
+        await app.evaluate(({ dialog }, path) => {
+          dialog.showSaveDialog = (async () => ({
+            canceled: false,
+            filePath: path,
+          })) as typeof dialog.showSaveDialog;
         }, versionFile);
         const oldest = versionDialog.getByRole("button", { name: "第 1 版", exact: true });
         await oldest.hover();
@@ -6674,16 +6652,11 @@ test("原版分镜表导入、复制行并重新导出时保留正确的图片�
       })
       .toBe("遮罩关闭时保存第四镜");
     const exported = test.info().outputPath("desktop-storyboard.canvas.json");
-    await application.evaluate(({ BrowserWindow }, path) => {
-      function requireTestValue<Value>(value: Value): NonNullable<Value> {
-        if (value === null || value === undefined) throw new Error("测试页面缺少预期值");
-        return value;
-      }
-
-      requireTestValue(BrowserWindow.getAllWindows()[0]).webContents.session.once(
-        "will-download",
-        (_event, item) => item.setSavePath(path),
-      );
+    await application.evaluate(({ dialog }, path) => {
+      dialog.showSaveDialog = (async () => ({
+        canceled: false,
+        filePath: path,
+      })) as typeof dialog.showSaveDialog;
     }, exported);
     await projectAction(page, "导出画布");
     await expect

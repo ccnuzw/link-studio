@@ -625,7 +625,33 @@ export const ProjectRequests = {
     { ...assetSession, assetId: Identifier },
     { additionalProperties: false },
   ),
-  saveAssetCopy: mediaAssetRequest,
+  saveAssetCopy: Type.Union([
+    Type.Object(
+      {
+        ...assetSession,
+        assetId: Identifier,
+        fileName: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
+      },
+      { additionalProperties: false },
+    ),
+    Type.Object(
+      {
+        ...request,
+        library: Type.Union([Type.Literal("history"), Type.Literal("personal")]),
+        assetId: Identifier,
+        fileName: Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
+      },
+      { additionalProperties: false },
+    ),
+  ]),
+  saveCanvasExchange: Type.Object(
+    {
+      ...assetSession,
+      fileName: Type.String({ minLength: 1, maxLength: 255 }),
+      json: Type.String({ minLength: 1, maxLength: 96 * 1024 * 1024 }),
+    },
+    { additionalProperties: false },
+  ),
   exportAssets: Type.Object(
     {
       ...assetSession,
@@ -798,6 +824,7 @@ export const ProjectChannels = {
   readAudioForWaveform: "link-studio:assets:readAudioForWaveform",
   copyAssetImage: "link-studio:assets:copyImage",
   saveAssetCopy: "link-studio:assets:saveCopy",
+  saveCanvasExchange: "link-studio:canvas:saveExchange",
   exportAssets: "link-studio:assets:exportBatch",
   inspectAsset: "link-studio:assets:inspect",
   inspectMedia: "link-studio:assets:inspectMedia",
@@ -1119,6 +1146,7 @@ export interface ProjectValues {
   readAudioForWaveform: { bytes: Uint8Array };
   copyAssetImage: { copied: true };
   saveAssetCopy: { saved: boolean };
+  saveCanvasExchange: { saved: boolean };
   exportAssets:
     | { cancelled: true; exported: []; skipped: [] }
     | {

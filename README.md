@@ -37,6 +37,8 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
+`pnpm dev` 会先检查 Provider、媒体和 Agent Runtime 产物；干净 checkout 缺少产物时自动构建，已有完整产物则直接启动开发桌面。
+
 检查命令为 `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build`、`pnpm test:integration` 和 `pnpm test:e2e`。构建集成测试读取 `out/`，需先构建。
 
 `pnpm test:provider` 编译 runner 并运行 Provider mock 测试；`pnpm provider:build` 仅编译 runner。当前隔离执行仅开放 macOS，其他平台返回 `SANDBOX_UNAVAILABLE`。测试网络仅允许明确列出的 `127.0.0.1` origin，不代表正式公网/LAN 模型适配已经接通；运行已打包应用不要求用户安装 Go。

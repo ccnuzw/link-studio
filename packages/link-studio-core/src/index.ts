@@ -46,6 +46,7 @@ export {
   defaultCanvasView,
   EditableModelDocument,
   providerPluginSourceLimit,
+  SettingsChannels,
 } from "./settings-api.ts";
 export * from "./skills-api.ts";
 

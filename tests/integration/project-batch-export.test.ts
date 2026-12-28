@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, type BrowserWindow, dialog, ipcMain } from "electron";
@@ -102,6 +102,59 @@ test("批量导出：取消、碰撞命名、无效/不可用素材和项目授�
   });
   expect(image).toMatchObject({ ok: true });
   const assetId = image.value.asset.assetId;
+
+  vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({ canceled: true, filePath: "" });
+  expect(
+    await invoke("saveAssetCopy", { projectHandle, assetId, fileName: "自定义版本.png" }),
+  ).toMatchObject({ ok: true, value: { saved: false } });
+
+  const customCopy = join(destination, "自定义版本.png");
+  vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({ canceled: false, filePath: customCopy });
+  expect(
+    await invoke("saveAssetCopy", { projectHandle, assetId, fileName: "自定义版本.png" }),
+  ).toMatchObject({ ok: true, value: { saved: true } });
+  expect(await readFile(customCopy)).toEqual(png);
+
+  const blockedTarget = join(destination, "blocked.png");
+  await mkdir(blockedTarget);
+  vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({
+    canceled: false,
+    filePath: blockedTarget,
+  });
+  expect(await invoke("saveAssetCopy", { projectHandle, assetId })).toMatchObject({
+    ok: false,
+    error: { code: "EXPORT_TARGET_BUSY" },
+  });
+
+  const exchange = join(destination, "画布.canvas.json");
+  vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({ canceled: true, filePath: "" });
+  expect(
+    await invoke("saveCanvasExchange", {
+      projectHandle,
+      fileName: "画布.canvas.json",
+      json: '{"format":"link-studio/canvas"}',
+    }),
+  ).toMatchObject({ ok: true, value: { saved: false } });
+  vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({ canceled: false, filePath: exchange });
+  expect(
+    await invoke("saveCanvasExchange", {
+      projectHandle,
+      fileName: "画布.canvas.json",
+      json: '{"format":"link-studio/canvas"}',
+    }),
+  ).toMatchObject({ ok: true, value: { saved: true } });
+  expect(await readFile(exchange, "utf8")).toBe('{"format":"link-studio/canvas"}');
+  vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({
+    canceled: false,
+    filePath: join(destination, "missing", "画布.canvas.json"),
+  });
+  expect(
+    await invoke("saveCanvasExchange", {
+      projectHandle,
+      fileName: "画布.canvas.json",
+      json: '{"format":"link-studio/canvas"}',
+    }),
+  ).toMatchObject({ ok: false, error: { code: "PROJECT_SAVE_FAILED" } });
 
   vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: true, filePaths: [] });
   expect(await invoke("exportAssets", { projectHandle, assetIds: [assetId] })).toMatchObject({

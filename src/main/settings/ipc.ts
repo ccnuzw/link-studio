@@ -8,6 +8,7 @@ import {
   webContents,
 } from "electron";
 import {
+  SettingsChannels,
   type SettingsInput,
   type SettingsMethod,
   type SettingsValues,
@@ -142,7 +143,7 @@ export class SettingsIpc {
       }
     });
     for (const method of Object.keys(settingsRequests) as SettingsMethod[]) {
-      ipcMain.handle(`link-studio:settings:${method}`, async (event, input: unknown) => {
+      ipcMain.handle(SettingsChannels[method], async (event, input: unknown) => {
         const trusted = this.windows.get(event.sender.id);
         if (
           !trusted ||

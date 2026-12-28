@@ -192,6 +192,7 @@ export function ShotImagePreview({
   const reduce = useReducedMotion();
   const [direction, setDirection] = useState(1);
   const [closing, setClosing] = useState(false);
+  const [saveNotice, setSaveNotice] = useState("");
   const afterExit = useRef<(() => void) | undefined>(undefined);
   const exit = (action: () => void) => {
     if (afterExit.current) return;
@@ -371,22 +372,40 @@ export function ShotImagePreview({
                 ? "加载视频…"
                 : "加载原图…"}
           </span>
+          {saveNotice && <span role="status">{saveNotice}</span>}
           {item &&
             tip(
               "下载原文件",
-              download ? (
-                <button
-                  type="button"
-                  aria-label="下载原文件"
-                  onClick={() => download(item.assetId)}
-                >
-                  <Download />
-                </button>
-              ) : (
-                <a href={url} download={item.fileName ?? item.label} aria-label="下载原文件">
-                  <Download />
-                </a>
-              ),
+              <button
+                type="button"
+                aria-label="下载原文件"
+                onClick={() => {
+                  setSaveNotice("");
+                  if (download) {
+                    void download(item.assetId);
+                    return;
+                  }
+                  if (!projectHandle) return;
+                  void window.desktop.projects
+                    .saveAssetCopy({
+                      projectHandle,
+                      assetId: item.assetId,
+                      fileName: item.fileName ?? item.label,
+                    })
+                    .then((result) => {
+                      setSaveNotice(
+                        result.ok
+                          ? result.value.saved
+                            ? "已保存原文件"
+                            : "已取消保存"
+                          : "无法保存原文件",
+                      );
+                    })
+                    .catch(() => setSaveNotice("无法保存原文件"));
+                }}
+              >
+                <Download />
+              </button>,
             )}
           {tip(
             "关闭（Esc）",

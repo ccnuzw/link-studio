@@ -238,7 +238,7 @@ export function NodeVersionDialog({
   close: () => void;
   choose: (output: CreativeOutput) => void;
   add: (outputs: CreativeOutput[]) => number;
-  download: (output: CreativeOutput, name: string) => void;
+  download: (output: CreativeOutput, name: string) => Promise<void> | void;
   cancel: (ids: string[]) => void;
 }) {
   const [normal, setNormal] = useState(false),
@@ -277,10 +277,10 @@ export function NodeVersionDialog({
     }
   };
   const addAll = () => (outputs.length > 8 ? setConfirm(outputs) : addVersions(outputs));
-  const downloadAll = () =>
-    outputs.forEach((output, index) => {
-      download(output, `${data.label}-${index + 1}`);
-    });
+  const downloadAll = async () => {
+    for (const [index, output] of outputs.entries())
+      await download(output, `${data.label}-${index + 1}`);
+  };
   const previews = ordered.flatMap((output) => {
     const asset = assets.find((item) => item.assetId === output.assetId);
     return asset && (output.kind === "image" || output.kind === "video")
