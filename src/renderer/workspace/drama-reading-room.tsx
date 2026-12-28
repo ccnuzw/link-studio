@@ -161,9 +161,14 @@ function EntityWall({
       active = false;
     };
   }, [access.projectHandle, allEntities, doc.revision, type]);
-  const save = async (next: StructuredDramaScriptEntity[]) => {
-    if (saving.current) return;
-    const all = allEntities.filter((entity) => entity.type !== type).concat(next);
+  const pendingSave = useRef<StructuredDramaScriptEntity[] | null>(null);
+  const save = async (next: StructuredDramaScriptEntity[], base: DramaDocument = doc) => {
+    if (saving.current) {
+      pendingSave.current = next;
+      return;
+    }
+    const baseEntities = base.structured_script?.entities ?? allEntities;
+    const all = baseEntities.filter((entity) => entity.type !== type).concat(next);
     const collision = all
       .map((entity) =>
         dramaScriptEntityCollision(all, entity.type, entity.id, entity.name, entity.aliases),
@@ -176,12 +181,14 @@ function EntityWall({
     saving.current = true;
     setBusy(true);
     setError("");
+    let settled = base;
     try {
       const result = await window.desktop.projects.drama({
         projectHandle: access.projectHandle,
-        saveEntities: { revision: doc.revision, entities: all },
+        saveEntities: { revision: base.revision, entities: all },
       });
       if (!result.ok || !result.value) throw Error(result.ok ? "保存失败" : result.error.message);
+      settled = result.value;
       access.saved(result.value);
       setEntities(
         (result.value.structured_script?.entities ?? []).filter((entity) => entity.type === type),
@@ -189,6 +196,7 @@ function EntityWall({
     } catch (cause) {
       const latest = await window.desktop.projects.drama({ projectHandle: access.projectHandle });
       if (latest.ok && latest.value) {
+        settled = latest.value;
         access.saved(latest.value);
         setEntities(
           (latest.value.structured_script?.entities ?? []).filter((entity) => entity.type === type),
@@ -198,6 +206,9 @@ function EntityWall({
     } finally {
       saving.current = false;
       setBusy(false);
+      const pending = pendingSave.current;
+      pendingSave.current = null;
+      if (pending) void save(pending, settled);
     }
   };
   const add = () => {

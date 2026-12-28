@@ -95,6 +95,36 @@ it("地点墙按名称和别名搜索，并将新增地点保存到项目实体"
   expect(saved).toHaveBeenCalledOnce();
 });
 
+it("实体保存进行中发生后续修改时不会丢失最后一次修改", async () => {
+  const location = {
+    id: "location-one",
+    type: "location" as const,
+    name: "旧港",
+    aliases: [],
+    note: "",
+    canvas_node_id: "",
+    confirmed: true,
+  };
+  const doc = {
+    revision: 1,
+    title: "来信",
+    outline_md: "",
+    characters_md: "",
+    episodes: [],
+    structured_script: {
+      schema_version: 1,
+      next_id: 2,
+      entities: [location],
+      episodes: {},
+    },
+  } as DramaDocument;
+  let releaseFirst: (() => void) | undefined;
+  const first = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const calls: string[][] = [];
+  const drama = vi.fn(
+    async (request: { saveEntities?: { revision: number; entities: (typeof location)[] } }) => {
       const entities = request.saveEntities?.entities ?? [location];
       calls.push(entities.map((entity) => entity.name));
       if (calls.length === 1) await first;
@@ -107,6 +137,50 @@ it("地点墙按名称和别名搜索，并将新增地点保存到项目实体"
           structured_script: { ...doc.structured_script, entities },
         },
       };
+    },
+  );
+  stubProperty(window, "desktop", {
+    projects: {
+      drama,
+      getCanvas: async () => ({ ok: true as const, value: { canvas: { nodes: [] } } }),
+      listAssets: async () => ({ ok: true as const, value: { assets: [] } }),
+    },
+  });
+  const mounted = mountRenderer(
+    createElement(DramaReadingRoom, {
+      access: { projectHandle: "project", saved: vi.fn() },
+      registerFlush: createRef<(() => Promise<void>) | null>(),
+      refresh: async () => undefined,
+      notify: () => undefined,
+      doc,
+      page: "locations",
+      busy: false,
+      act: () => undefined,
+      settings: () => undefined,
+    }),
+  );
+
+  const name = mounted.container.querySelector<HTMLInputElement>('input[aria-label="地点名称"]');
+  expect(name).not.toBeNull();
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(name, "旧港区");
+    name?.dispatchEvent(new Event("input", { bubbles: true }));
+    name?.dispatchEvent(new Event("focusout", { bubbles: true }));
+  });
+  expect(calls).toEqual([["旧港区"]]);
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(name, "旧港新址");
+    name?.dispatchEvent(new Event("input", { bubbles: true }));
+    name?.dispatchEvent(new Event("focusout", { bubbles: true }));
+  });
+  releaseFirst?.();
+  await mounted.flush();
+  await mounted.flush();
+  expect(calls).toEqual([["旧港区"], ["旧港新址"]]);
+});
+
 it("人物与地点页面切换时不会复用另一类实体的本地状态", async () => {
   const character = {
     id: "character-one",
