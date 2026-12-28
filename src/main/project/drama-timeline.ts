@@ -1,6 +1,7 @@
 import { Value } from "@sinclair/typebox/value";
 import type { DramaDocument } from "../../../packages/link-studio-core/src/drama.ts";
 import {
+  DRAMA_MIN_CLIP_MS,
   type DramaClip,
   DramaTimeline,
   type DramaTimeline as DramaTimelineValue,
@@ -164,7 +165,7 @@ function validateTimeline(state: ProjectState, episodeNo: number, timeline: Dram
     for (const clip of track.clips) {
       if (seenClip.has(clip.id)) throw new ProjectError("VALIDATION_FAILED", "时间线片段 ID 重复");
       seenClip.add(clip.id);
-      if (clip.outMs <= clip.inMs || clip.outMs - clip.inMs < 500)
+      if (clip.outMs <= clip.inMs || clip.outMs - clip.inMs < DRAMA_MIN_CLIP_MS)
         throw new ProjectError("VALIDATION_FAILED", `${track.name || track.id}：每段至少 0.5 秒`);
       if (clip.fadeInMs + clip.fadeOutMs > clip.outMs - clip.inMs)
         throw new ProjectError(

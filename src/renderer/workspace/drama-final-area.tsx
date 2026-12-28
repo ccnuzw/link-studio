@@ -7,6 +7,7 @@ import type {
   GenerationJob,
   ProjectAsset,
 } from "@link-studio/core";
+import { DRAMA_MIN_CLIP_MS, DRAMA_TEXT_DEFAULT_MS, DRAMA_TRACK_LIMIT } from "@link-studio/core";
 import {
   AudioLines,
   Captions,
@@ -403,7 +404,7 @@ function Inspector({
             <input
               type="range"
               min={10}
-              max={200}
+              max={100}
               value={clip.overlay.scale}
               onChange={(event) =>
                 patch({ overlay: { ...overlayValue, scale: Number(event.target.value) } })
@@ -455,8 +456,8 @@ function Inspector({
             字号
             <input
               type="range"
-              min={50}
-              max={200}
+              min={60}
+              max={180}
               value={clip.text.size}
               onChange={(event) =>
                 patch({ text: { ...textValue, size: Number(event.target.value) } })
@@ -683,7 +684,7 @@ function Timeline({
   onRedo: () => void;
   onSplit: () => void;
   onRemove: () => void;
-  onAddText: () => void;
+  onAddText: (trackId?: string) => void;
   onZoomChange: (value: number) => void;
   snapEnabled: boolean;
   onToggleSnap: () => void;
@@ -753,17 +754,23 @@ function Timeline({
         targetId,
         drag.current.startMs + delta,
         snapEnabled,
+        playheadMs,
       );
       setDragPreview(drag.current.next);
       return;
     }
     if (trim.current) {
       const deltaMs = (event.clientX - trim.current.x) / pxPerMs;
+      const trimmed = findClip(trim.current.original, trim.current.id)?.clip;
+      const asset = trimmed ? assetForClip(trimmed, assets) : undefined;
+      const rawDuration = asset?.metadata.durationMs;
+      const durationMs = typeof rawDuration === "number" ? rawDuration : undefined;
       trim.current.next = trimClip(
         trim.current.original,
         trim.current.id,
         trim.current.edge,
         deltaMs,
+        durationMs,
       );
       setDragPreview(trim.current.next);
       return;
@@ -804,7 +811,7 @@ function Timeline({
         <button type="button" aria-label="删除" disabled={!selected.size} onClick={onRemove}>
           <Trash2 size={15} />
         </button>
-        <button type="button" aria-label="文字" onClick={onAddText}>
+        <button type="button" aria-label="文字" onClick={() => onAddText()}>
           <Plus size={15} />
           <span className="sr-only">文字</span>
         </button>
@@ -908,7 +915,7 @@ function Timeline({
                     key={kind}
                     disabled={
                       displayedTimeline.tracks.filter((track) => track.kind === kind).length >=
-                      (kind === "audio" ? 6 : 4)
+                      DRAMA_TRACK_LIMIT[kind]
                     }
                     onClick={() => {
                       onAddTrack(kind);
@@ -957,31 +964,7 @@ function Timeline({
                     type="button"
                     title="在播放头处加字幕"
                     aria-label="在播放头处加字幕"
-                    onClick={() => {
-                      const clip: DramaClip = {
-                        id: crypto.randomUUID(),
-                        type: "text",
-                        ref: null,
-                        startMs: playheadMs,
-                        inMs: 0,
-                        outMs: 3000,
-                        muted: false,
-                        volume: 100,
-                        fadeInMs: 0,
-                        fadeOutMs: 0,
-                        overlay: null,
-                        text: { text: "新字幕", style: "subtitle", pos: "bottom", size: 100 },
-                        host: null,
-                      };
-                      onChange({
-                        ...timeline,
-                        revision: timeline.revision + 1,
-                        tracks: timeline.tracks.map((item) =>
-                          item.id === track.id ? { ...item, clips: [...item.clips, clip] } : item,
-                        ),
-                      });
-                      onSelect(new Set([clip.id]));
-                    }}
+                    onClick={() => onAddText(track.id)}
                   >
                     <Plus size={13} />
                   </button>
@@ -1069,7 +1052,9 @@ function Timeline({
                       // Fall back to a regular asset clip when the drag payload is invalid.
                     }
                   }
-                  onChange(insertAssetClip(timeline, track.id, clip, timeAt(event.clientX)));
+                  onChange(
+                    insertAssetClip(timeline, track.id, clip, timeAt(event.clientX), playheadMs),
+                  );
                 }}
               >
                 <legend>{track.name}轨道</legend>
@@ -1656,7 +1641,7 @@ export function DramaFinalArea({
           : (timeline.tracks.find((track) => track.kind === "overlay") ?? mainTrack(timeline));
     if (!target) return;
     const clip = clipFromAsset(asset);
-    commitAdded(insertAssetClip(timeline, target.id, clip, playheadMs), clip.id);
+    commitAdded(insertAssetClip(timeline, target.id, clip, playheadMs, playheadMs), clip.id);
   }
 
   function addTake(segmentId: string, taskId: string, asset: ProjectAsset, followChosen: boolean) {
@@ -1666,7 +1651,7 @@ export function DramaFinalArea({
       ...makeTakeClip(segmentId, taskId, asset, followChosen),
       startMs: target.clips.reduce((end, item) => Math.max(end, clipEnd(item)), 0),
     };
-    commitAdded(insertAssetClip(timeline, target.id, clip, clip.startMs), clip.id);
+    commitAdded(insertAssetClip(timeline, target.id, clip, clip.startMs, playheadMs), clip.id);
   }
 
   async function compose() {
@@ -1754,8 +1739,31 @@ export function DramaFinalArea({
     }
   }
 
-  function addText() {
-    const track = timeline.tracks.find((item) => item.kind === "text");
+  function addText(trackId?: string) {
+    setMessage("");
+    const track = trackId
+      ? timeline.tracks.find((item) => item.id === trackId && item.kind === "text")
+      : timeline.tracks.find((item) => item.kind === "text");
+    if (trackId && !track) return;
+    if (track?.locked) {
+      setMessage("字幕轨已锁定，请先解锁再添加字幕。");
+      return;
+    }
+    const startMs = Math.max(0, Math.round(playheadMs));
+    let duration = DRAMA_TEXT_DEFAULT_MS;
+    if (track) {
+      const blocked = track.clips.some(
+        (item) => startMs < clipEnd(item) && item.startMs < startMs + DRAMA_MIN_CLIP_MS,
+      );
+      if (blocked) {
+        setMessage("播放头处已有字幕，请换一个位置。");
+        return;
+      }
+      const nextStart = track.clips
+        .filter((item) => item.startMs > startMs)
+        .reduce((nearest, item) => Math.min(nearest, item.startMs), Number.POSITIVE_INFINITY);
+      duration = Math.max(DRAMA_MIN_CLIP_MS, Math.min(DRAMA_TEXT_DEFAULT_MS, nextStart - startMs));
+    }
     const textTrack = track ?? {
       id: `text-${crypto.randomUUID()}`,
       kind: "text" as const,
@@ -1769,9 +1777,9 @@ export function DramaFinalArea({
       id: crypto.randomUUID(),
       type: "text",
       ref: null,
-      startMs: Math.max(0, playheadMs),
+      startMs,
       inMs: 0,
-      outMs: 2000,
+      outMs: duration,
       muted: false,
       volume: 100,
       fadeInMs: 0,
@@ -1908,8 +1916,7 @@ export function DramaFinalArea({
       }}
       onAddTrack={(kind) => {
         if (
-          timeline.tracks.filter((track) => track.kind === kind).length >=
-          (kind === "audio" ? 6 : 4)
+          timeline.tracks.filter((track) => track.kind === kind).length >= DRAMA_TRACK_LIMIT[kind]
         )
           return;
         const index =
@@ -2034,6 +2041,17 @@ export function DramaFinalArea({
               }}
             >
               撤销同步
+            </button>
+          </div>
+        </div>
+      )}
+
+      {message && exportPhase === "idle" && (
+        <div className="df-sync-notice" role="status">
+          <span>{message}</span>
+          <div>
+            <button type="button" onClick={() => setMessage("")}>
+              知道了
             </button>
           </div>
         </div>
