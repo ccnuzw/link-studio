@@ -84,6 +84,7 @@ import {
   editDramaField,
   reorderDramaSegments,
   resolveDramaAssistantContext,
+  saveDramaEntities,
   saveDramaScript,
   setDramaSegmentPrompt,
   setDramaSegmentSeconds,
@@ -1812,6 +1813,7 @@ export class ProjectIpc {
                 addSegment,
                 addEpisode,
                 saveScript,
+                saveEntities,
                 saveTimeline,
                 editField,
                 compose,
@@ -1839,6 +1841,7 @@ export class ProjectIpc {
                   addSegment,
                   addEpisode,
                   saveScript,
+                  saveEntities,
                   saveTimeline,
                   editField,
                   compose,
@@ -1864,6 +1867,8 @@ export class ProjectIpc {
                 throw new ProjectError("VALIDATION_FAILED", "一次只能执行一个短剧操作");
               if (editField)
                 return (await editDramaField(store, editField)) as ProjectValues[Method];
+              if (saveEntities)
+                return (await saveDramaEntities(store, saveEntities)) as ProjectValues[Method];
               if (saveTimeline) {
                 await saveDramaTimeline(store, saveTimeline);
                 return dramaDocument(store.snapshot) as ProjectValues[Method];

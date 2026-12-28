@@ -444,6 +444,62 @@ function collectNodeAssets(planner: Planner) {
   }
 }
 
+function groupedOperations(nodes: CreativeNode[]): CanvasOperation[] {
+  const buckets = new Map<string, { label: string; nodes: CreativeNode[] }>();
+  for (const node of nodes) {
+    const key = node.id.startsWith("drama-import-script:")
+      ? "script"
+      : node.id.startsWith("drama-import-timeline")
+        ? "timeline"
+        : node.id.startsWith("drama-import-video:") || node.id.startsWith("drama-import-final:")
+          ? "media"
+          : node.data.drama && "type" in node.data.drama
+            ? "assets"
+            : "other";
+    const label = {
+      script: "剧本文稿",
+      assets: "短剧资产",
+      media: "片场媒体",
+      timeline: "剪辑时间线",
+      other: "其他内容",
+    }[key];
+    const bucket = buckets.get(key) ?? { label, nodes: [] };
+    bucket.nodes.push(node);
+    buckets.set(key, bucket);
+  }
+  const operations: CanvasOperation[] = [];
+  for (const [key, bucket] of buckets) {
+    if (bucket.nodes.length < 2) {
+      operations.push(...bucket.nodes.map((node) => ({ type: "putNode" as const, node })));
+      continue;
+    }
+    const minX = Math.min(...bucket.nodes.map((node) => node.position.x));
+    const minY = Math.min(...bucket.nodes.map((node) => node.position.y));
+    const maxX = Math.max(...bucket.nodes.map((node) => node.position.x + 360));
+    const maxY = Math.max(...bucket.nodes.map((node) => node.position.y + 260));
+    const group: Extract<EditableCanvasNode, { type: "group" }> = {
+      id: `drama-import-group:${key}`,
+      type: "group",
+      position: { x: minX - 80, y: minY - 70 },
+      width: Math.max(420, maxX - minX + 160),
+      height: Math.max(330, maxY - minY + 140),
+      data: { label: bucket.label },
+    };
+    operations.push({ type: "putNode", node: group });
+    operations.push(
+      ...bucket.nodes.map((node) => ({
+        type: "putNode" as const,
+        node: {
+          ...node,
+          parentId: group.id,
+          position: { x: node.position.x - minX + 80, y: node.position.y - minY + 70 },
+        },
+      })),
+    );
+  }
+  return operations;
+}
+
 export function planDramaCanvasImport(
   state: ProjectState,
   scope: DramaCanvasImportScope,
@@ -484,7 +540,7 @@ export function planDramaCanvasImport(
   addTimelines(planner);
   collectNodeAssets(planner);
   const operations: CanvasOperation[] = [
-    ...Array.from(planner.nodes.values(), (node) => ({ type: "putNode" as const, node })),
+    ...groupedOperations([...planner.nodes.values()]),
     ...Array.from(planner.edges.values(), (edge) => ({ type: "putEdge" as const, edge })),
   ];
   const assetIds = [...planner.assetIds].sort();

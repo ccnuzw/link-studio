@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 export { stages };
 export type Stage = keyof typeof stages;
-export type ScriptDoc = "characters" | "outline";
+export type ScriptDoc = "characters" | "locations" | "outline";
 type Route = { stage: Stage; ep: number; paper?: ScriptDoc };
 
 function readRoute(doc: DramaDocument, project: string): Route {
@@ -34,9 +34,11 @@ function readRoute(doc: DramaDocument, project: string): Route {
       paper:
         paper === "characters"
           ? "characters"
-          : paper === "episode" && doc.episodes.length
-            ? undefined
-            : "outline",
+          : paper === "locations"
+            ? "locations"
+            : paper === "episode" && doc.episodes.length
+              ? undefined
+              : "outline",
     }),
   };
 }

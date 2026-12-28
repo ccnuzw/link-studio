@@ -7,7 +7,9 @@ import {
 } from "../../../packages/link-studio-core/src/drama-script.ts";
 import type { SettingsRegistry } from "../settings/registry.ts";
 import { dramaDocument } from "./drama.ts";
+import { dramaEntitiesMarkdown } from "./drama-cast.ts";
 import { progressBucket } from "./drama-job.ts";
+import { syncDramaScriptCanvas } from "./drama-script-canvas.ts";
 import { numberedSource, preflightDramaSource } from "./drama-source.ts";
 import { readDramaText } from "./drama-source-blob.ts";
 import { ProjectError } from "./errors.ts";
@@ -55,7 +57,8 @@ export async function writeDramaScripts(
       source,
       source_kind: doc.planning ? "novel" : "",
       summary,
-      characters_md: doc.characters_md,
+      characters_md: dramaEntitiesMarkdown(doc, "character"),
+      locations_md: dramaEntitiesMarkdown(doc, "location"),
       outline_md: doc.outline_md,
       genre: doc.genre ?? "",
       style:
@@ -135,6 +138,7 @@ export async function writeDramaScripts(
         }
         current.overview_revision ??= current.revision;
         current.revision++;
+        syncDramaScriptCanvas(state, current);
         return { changed: true, result: null };
       }, signal);
     }

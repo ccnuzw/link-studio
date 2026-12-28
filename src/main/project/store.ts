@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { link, mkdir, open, readdir, realpath, rename, rm, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
@@ -561,7 +561,81 @@ export class ProjectStore {
       if (input.expectedCanvasRevision !== this.state.canvas.revision)
         throw new ProjectError("CANVAS_REVISION_CONFLICT", "画布已更新，请检查本地更改");
       const { commitHash: parentHash, ...current } = this.state;
-      const canvas = applyCanvas(this.state, input.operations);
+      const operations = input.operations.map((operation) => {
+        if (operation.type !== "putNode" || operation.node.type !== "creative") return operation;
+        const meta = operation.node.data.drama;
+        if (!meta || !("segmentVideo" in meta)) return operation;
+        const sourceHash = createHash("sha256").update(operation.node.data.text).digest("hex");
+        if (meta.segmentVideo.sourceHash === sourceHash) return operation;
+        return {
+          ...operation,
+          node: {
+            ...operation.node,
+            data: {
+              ...operation.node.data,
+              drama: {
+                ...meta,
+                segmentVideo: { ...meta.segmentVideo, sourceHash },
+              },
+            },
+          },
+        };
+      });
+      const canvas = applyCanvas(this.state, operations);
+      const dramaValue = current.extensions["link-studio:drama"];
+      if (Value.Check(DramaDocument, dramaValue)) {
+        const drama = structuredClone(dramaValue);
+        let dramaChanged = false;
+        for (const operation of operations) {
+          if (operation.type !== "putNode" || operation.node.type !== "creative") continue;
+          const meta = operation.node.data.drama;
+          if (!meta || !("segmentVideo" in meta)) continue;
+          const segment = drama.segments?.find((entry) => entry.id === meta.segmentVideo.segmentId);
+          if (!segment) continue;
+          let changed = false;
+          if (segment.prompt !== operation.node.data.text) {
+            segment.prompt = operation.node.data.text;
+            segment.revision++;
+            const episode = drama.episodes.find((entry) => entry.episode_no === segment.episode_no);
+            if (episode) episode.segment_version = (episode.segment_version ?? 0) + 1;
+            changed = true;
+          }
+          const selectedAsset = operation.node.data.assetId;
+          if (selectedAsset) {
+            const selectedTask = (segment.take_ids ?? []).find((taskId) => {
+              const task = current.jobs[taskId];
+              if (!task || typeof task !== "object" || Array.isArray(task)) return false;
+              return (
+                task.status === "succeeded" &&
+                Array.isArray(task.outputs) &&
+                task.outputs.some(
+                  (output) =>
+                    output &&
+                    typeof output === "object" &&
+                    !Array.isArray(output) &&
+                    output.kind === "video" &&
+                    output.assetId === selectedAsset,
+                )
+              );
+            });
+            if (selectedTask && selectedTask !== segment.chosen_task_id) {
+              segment.chosen_task_id = selectedTask;
+              segment.revision++;
+              const episode = drama.episodes.find(
+                (entry) => entry.episode_no === segment.episode_no,
+              );
+              if (episode) episode.segment_version = (episode.segment_version ?? 0) + 1;
+              changed = true;
+            }
+          }
+          if (changed) dramaChanged = true;
+        }
+        if (dramaChanged) {
+          drama.overview_revision ??= drama.revision;
+          drama.revision++;
+          current.extensions = { ...current.extensions, "link-studio:drama": drama };
+        }
+      }
       const revision = current.revision + 1;
       const receipt = { requestHash, revision, result: canvas.revision };
       const body = {

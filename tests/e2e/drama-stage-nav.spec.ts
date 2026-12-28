@@ -195,9 +195,10 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
     const props = assetList.getByRole("tab", { name: /^道具/ });
     await props.click();
     await assetList.getByRole("button", { name: "新建道具 出现在第 2 集" }).click();
-    const newProp = assetList.locator("[data-asset-id]");
+    const createdProp = assetList.locator("[data-asset-id]");
+    const propId = await createdProp.getAttribute("data-asset-id");
+    const newProp = assetList.locator(`[data-asset-id="${propId}"]`);
     await expect(newProp).toHaveCount(1);
-    const propId = await newProp.getAttribute("data-asset-id");
     expect(propId).toBeTruthy();
     await expect(newProp.locator(".drama-asset-badges i")).toHaveText("2");
     await newProp.getByRole("button", { name: /在画布中打开/ }).click();
@@ -226,7 +227,7 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
     const finalGuide = page.getByRole("dialog", { name: "四步完成整集" });
     if (await finalGuide.isVisible())
       await finalGuide.getByRole("button", { name: "开始编辑" }).click();
-    await page.getByRole("button", { name: "返回片场补齐" }).click();
+    await tab("片场").click();
     await expect(
       segmentEditor.getByRole("listitem").filter({ hasText: "第2个片段" }),
     ).toBeVisible();
@@ -271,9 +272,10 @@ test("短剧：跨工序保留当前集，全集筛选、快捷键和编辑保�
     await rail.getByRole("button", { name: "全集" }).click();
     await assetList.getByRole("tab", { name: /^文本/ }).click();
     await assetList.getByRole("button", { name: "新建文本 全集出现" }).click();
-    await expect(newProp.locator(".drama-asset-badges")).toHaveText("全集");
+    const allEpisodesText = assetList.locator("[data-asset-id]").last();
+    await expect(allEpisodesText.locator(".drama-asset-badges")).toHaveText("全集");
     await rail.getByRole("button", { name: /^第 1 集 ·/ }).click();
-    await expect(newProp.locator(".drama-asset-badges")).toHaveText("全集");
+    await expect(allEpisodesText.locator(".drama-asset-badges")).toHaveText("全集");
   } finally {
     await app.close();
     await rm(root, { recursive: true, force: true });
@@ -543,8 +545,9 @@ test("资产列表：原生文件拖入空卡、已占卡、空白和文本，�
     await expect(cards).toHaveCount(3);
     await expect(cards.locator(".drama-asset-badges i")).toHaveText(["2", "2", "2"]);
     await selectAssetType("文本");
+    const beforeTextDrop = await cards.count();
     await drag(list.getByRole("button", { name: /新建文本/ }), [icon(16)], false);
-    await expect(cards).toHaveCount(0);
+    await expect(cards).toHaveCount(beforeTextDrop);
     const ffmpeg = join(
       process.cwd(),
       "out/media",
@@ -605,9 +608,13 @@ test("资产列表：原生文件拖入空卡、已占卡、空白和文本，�
     const reopened = await ProjectStore.open(directory);
     try {
       const snapshot = reopened.snapshot,
-        graph = projectCanvas(snapshot.canvas).nodes.filter((node) => node.type === "creative");
-      expect(graph).toHaveLength(8);
-      for (const node of graph) {
+        graph = projectCanvas(snapshot.canvas).nodes.filter((node) => node.type === "creative"),
+        scriptNodes = graph.filter((node) => node.data.kind === "script"),
+        assetNodes = graph.filter((node) => node.data.kind !== "script");
+      expect(scriptNodes).toHaveLength(2);
+      expect(assetNodes).toHaveLength(8);
+      expect(graph).toHaveLength(10);
+      for (const node of assetNodes) {
         const data = node.data;
         expect(data.assetId).toBeTruthy();
         expect(data).not.toHaveProperty("uploadPending");
@@ -617,7 +624,7 @@ test("资产列表：原生文件拖入空卡、已占卡、空白和文本，�
           expect(data.outputs?.map((output) => output.id)).toEqual([data.assetId]);
         } else expect(data.uploaded).toBe(true);
       }
-      const added = graph.filter(
+      const added = assetNodes.filter(
         (node) =>
           node.data.drama &&
           "type" in node.data.drama &&

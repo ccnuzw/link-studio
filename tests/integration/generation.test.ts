@@ -18,6 +18,7 @@ import { probeMedia } from "../../packages/media-runtime/src/probe";
 import { runMediaProcess } from "../../packages/media-runtime/src/process";
 import { AssetFiles } from "../../src/main/project/asset-files";
 import { AssetService } from "../../src/main/project/assets";
+import { projectCanvas } from "../../src/main/project/canvas";
 import { CanvasAgentService } from "../../src/main/project/canvas-agent";
 import { CanvasMedia } from "../../src/main/project/canvas-media";
 import {
@@ -2038,7 +2039,30 @@ describe.skipIf(process.platform !== "darwin")("S4 持久生成与画布助手",
       chooseDramaTake(store, { segmentId: segment.id, taskId: first.id, revision: 2 }),
     ).rejects.toMatchObject({ code: "AGENT_APPROVAL_STALE" });
     await expect(read()).resolves.toMatchObject([{ chosen_task_id: second.id, revision: 3 }]);
-    expect(store.getCanvas().canvasRevision).toBe(request.expectedCanvasRevision);
+    const mirroredVideo = projectCanvas(store.snapshot.canvas).nodes.find(
+      (node) => node.type === "creative" && node.id === `drama-segment-video:${segment.id}`,
+    );
+    expect(mirroredVideo).toMatchObject({
+      type: "creative",
+      data: {
+        kind: "video",
+        drama: { segmentVideo: { segmentId: segment.id, chosenTaskId: second.id } },
+      },
+    });
+    expect(store.getCanvas().canvasRevision).toBeGreaterThan(request.expectedCanvasRevision);
+    success = true;
+    const canvasTake = {
+      id: randomUUID(),
+      input: {
+        ...input(model, `drama-segment-video:${segment.id}`),
+        prompt: segment.prompt,
+      },
+    };
+    await service.submit(store, [canvasTake]);
+    await wait(canvasTake.id, "succeeded");
+    await expect(read()).resolves.toMatchObject([
+      { takes: expect.arrayContaining([expect.objectContaining({ task_id: canvasTake.id })]) },
+    ]);
     await addDramaSegment(store, {
       episode_no: 1,
       revision: requireTestValue(dramaDocument(store.snapshot)).revision,

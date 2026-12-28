@@ -8,8 +8,9 @@ import {
 import { ProviderError } from "../../../packages/provider-runtime/src/runner.ts";
 import type { SettingsRegistry } from "../settings/registry.ts";
 import { dramaDocument } from "./drama.ts";
-import { dramaKnownCast } from "./drama-cast.ts";
+import { dramaEntitiesMarkdown, dramaKnownCast } from "./drama-cast.ts";
 import { quoteDramaContinuation } from "./drama-estimate.ts";
+import { syncDramaScriptCanvas } from "./drama-script-canvas.ts";
 import {
   dramaPromptLimit,
   nextNovelBatch,
@@ -79,7 +80,8 @@ async function pendingTask(store: ProjectStore, registry: Runtime, signal: Abort
     const variables = {
       source_kind: "novel",
       summary: plan.summary,
-      characters_md: doc.characters_md,
+      characters_md: dramaEntitiesMarkdown(doc, "character"),
+      locations_md: dramaEntitiesMarkdown(doc, "location"),
       outline_md: doc.outline_md,
       genre: doc.genre ?? "",
       style:
@@ -251,6 +253,7 @@ export async function runDramaPlanning(
         delete plan.pending;
         doc.overview_revision = (doc.overview_revision ?? doc.revision) + 1;
         doc.revision++;
+        syncDramaScriptCanvas(state, doc);
         if (!Value.Check(DramaDocument, doc))
           throw new ProjectError("VALIDATION_FAILED", "模型输出超出项目容量");
         return { changed: true, result: true };

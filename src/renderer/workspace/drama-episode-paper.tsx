@@ -42,6 +42,21 @@ function entityChoices(
   return script?.entities.filter((entity) => entity.type === type) ?? [];
 }
 
+function entityIdForName(
+  entities: readonly StructuredDramaScriptEntity[],
+  type: StructuredDramaScriptEntity["type"],
+  raw: string,
+) {
+  const name = raw.trim().toLocaleLowerCase();
+  return entities.find(
+    (entity) =>
+      entity.type === type &&
+      [entity.name, ...entity.aliases].some(
+        (candidate) => candidate.trim().toLocaleLowerCase() === name,
+      ),
+  )?.id;
+}
+
 function cloneEpisode(value: StructuredDramaEpisodeScript) {
   return structuredClone(value);
 }
@@ -100,6 +115,7 @@ function StructuredScriptEditor({
   script,
   episode,
   episodeNo,
+  sceneId,
   locked,
   onChange,
   onEntityChange,
@@ -108,6 +124,7 @@ function StructuredScriptEditor({
   script: StructuredDramaScript;
   episode: StructuredDramaEpisodeScript;
   episodeNo: number;
+  sceneId?: string;
   locked: boolean;
   onChange: (next: StructuredDramaEpisodeScript) => void;
   onEntityChange: (next: StructuredDramaScriptEntity[]) => void;
@@ -119,6 +136,13 @@ function StructuredScriptEditor({
   const [activeScene, setActiveScene] = useState(episode.scenes[0]?.id ?? "");
   const [activeElement, setActiveElement] = useState<{ scene: number; element: number }>();
   const [dragScene, setDragScene] = useState<number>();
+  useEffect(() => {
+    if (!sceneId || !episode.scenes.some((scene) => scene.id === sceneId)) return;
+    setActiveScene(sceneId);
+    document.querySelectorAll<HTMLElement>("[data-scene-id]").forEach((element) => {
+      if (element.dataset.sceneId === sceneId) element.scrollIntoView?.({ block: "center" });
+    });
+  }, [episode.scenes, sceneId]);
 
   useEffect(() => {
     if (!episode.scenes.some((scene) => scene.id === activeScene)) {
@@ -132,6 +156,29 @@ function StructuredScriptEditor({
     if (!scene) return;
     Object.assign(scene, patch);
     onChange(next);
+  };
+  const entityIdForInput = (type: StructuredDramaScriptEntity["type"], raw: string) => {
+    const name = raw.trim();
+    if (!name) return "";
+    const existing = script.entities.find(
+      (entity) =>
+        entity.type === type &&
+        [entity.name, ...entity.aliases].some(
+          (candidate) => candidate.trim().toLocaleLowerCase() === name.toLocaleLowerCase(),
+        ),
+    );
+    if (existing) return existing.id;
+    const created: StructuredDramaScriptEntity = {
+      id: `ls_entity_${crypto.randomUUID()}`,
+      type,
+      name,
+      aliases: [],
+      note: "",
+      canvas_node_id: "",
+      confirmed: false,
+    };
+    onEntityChange([...script.entities, created]);
+    return created.id;
   };
 
   const addScene = (after = episode.scenes.length - 1) => {
@@ -358,21 +405,35 @@ function StructuredScriptEditor({
                     <option value="exterior">外</option>
                     <option value="interior_exterior">内外</option>
                   </select>
-                  <select
+                  <input
                     aria-label={`第 ${sceneIndex + 1} 场地点`}
                     disabled={locked}
-                    value={scene.location_id}
-                    onChange={(event) =>
-                      updateScene(sceneIndex, { location_id: event.target.value })
-                    }
-                  >
-                    <option value="">地点</option>
-                    {locations.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
+                    list={`drama-locations-${episodeNo}`}
+                    value={entityName(script, scene.location_id)}
+                    placeholder="地点"
+                    onChange={(event) => {
+                      const itemId = entityIdForName(
+                        script.entities,
+                        "location",
+                        event.target.value,
+                      );
+                      if (itemId) updateScene(sceneIndex, { location_id: itemId });
+                    }}
+                    onBlur={(event) => {
+                      const value = event.target.value.trim();
+                      const itemId = entityIdForName(script.entities, "location", value);
+                      updateScene(sceneIndex, {
+                        location_id: itemId ?? entityIdForInput("location", value),
+                      });
+                    }}
+                  />
+                  <datalist id={`drama-locations-${episodeNo}`}>
+                    {locations.flatMap((item) =>
+                      [item.name, ...item.aliases].map((name) => (
+                        <option key={`${item.id}:${name}`} value={name} />
+                      )),
+                    )}
+                  </datalist>
                   <input
                     aria-label={`第 ${sceneIndex + 1} 场短标题`}
                     className="drama-scene-title"
@@ -415,10 +476,12 @@ function StructuredScriptEditor({
                         {!locked && <span className="drama-script-caret" aria-hidden="true" />}
                         {item.type === "character" ? (
                           <div className="drama-script-character-row">
-                            <select
+                            <input
                               {...common}
                               disabled={locked}
-                              value={item.character_id}
+                              list={`drama-characters-${episodeNo}`}
+                              value={entityName(script, item.character_id)}
+                              placeholder="选择角色"
                               onKeyDown={(event) => {
                                 if (locked) return;
                                 if (event.key === "Tab") {
@@ -435,20 +498,37 @@ function StructuredScriptEditor({
                                 }
                               }}
                               onChange={(event) => {
+                                const characterId = entityIdForName(
+                                  script.entities,
+                                  "character",
+                                  event.target.value,
+                                );
+                                if (characterId) {
+                                  const next = cloneEpisode(episode);
+                                  const target = next.scenes[sceneIndex]?.elements[elementIndex];
+                                  if (!target) return;
+                                  target.character_id = characterId;
+                                  onChange(next);
+                                }
+                              }}
+                              onBlur={(event) => {
                                 const next = cloneEpisode(episode);
                                 const target = next.scenes[sceneIndex]?.elements[elementIndex];
                                 if (!target) return;
-                                target.character_id = event.target.value;
+                                const value = event.target.value.trim();
+                                target.character_id =
+                                  entityIdForName(script.entities, "character", value) ??
+                                  entityIdForInput("character", value);
                                 onChange(next);
                               }}
-                            >
-                              <option value="">选择角色</option>
-                              {characters.map((character) => (
-                                <option key={character.id} value={character.id}>
-                                  {character.name}
-                                </option>
-                              ))}
-                            </select>
+                            />
+                            <datalist id={`drama-characters-${episodeNo}`}>
+                              {characters.flatMap((character) =>
+                                [character.name, ...character.aliases].map((name) => (
+                                  <option key={`${character.id}:${name}`} value={name} />
+                                )),
+                              )}
+                            </datalist>
                             <span className="drama-script-character-colon" aria-hidden="true">
                               ：
                             </span>
@@ -685,6 +765,7 @@ function StructuredScriptEditor({
 export function EpisodePaper({
   projectHandle,
   episode,
+  sceneId,
   documentField,
   document,
   episodeOrder,
@@ -695,6 +776,7 @@ export function EpisodePaper({
 }: {
   projectHandle: string;
   episode?: DramaDocument["episodes"][number];
+  sceneId?: string;
   documentField?: {
     field: "outline_md" | "characters_md";
     value: string;
@@ -756,6 +838,7 @@ export function EpisodePaper({
                   ...(parsed.kind === "structured"
                     ? {
                         structured: parsed.episode,
+                        entity_values: parsed.entities,
                         entities: parsed.entities.flatMap((value) => {
                           const previous = entityBase.current.find((item) => item.id === value.id);
                           return previous && JSON.stringify(previous) !== JSON.stringify(value)
@@ -915,6 +998,7 @@ export function EpisodePaper({
             script={{ ...structuredScript, entities: entityDraft }}
             episode={structuredDraft}
             episodeNo={no}
+            sceneId={sceneId}
             locked={locked}
             onChange={updateStructured}
             onEntityChange={updateEntities}

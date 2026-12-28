@@ -420,7 +420,7 @@ test("删集与画布引用一次提交，全集、未分类、已有素材和�
     expect(doc.segments?.map((item) => [item.episode_no, item.id])).toEqual([[2, "3".repeat(32)]]);
     const meta = Object.fromEntries(
       projectCanvas(after.canvas).nodes.flatMap((node) =>
-        node.type === "creative" && node.data.drama
+        node.type === "creative" && node.data.drama && !("scriptDocument" in node.data.drama)
           ? [[node.data.label, node.data.drama.episodes]]
           : [],
       ),
@@ -1364,7 +1364,11 @@ test("按角色推导比例；模型收窄枚举拒绝建剧，拆解沿用已�
       ]);
       return { changed: true, result: null };
     });
-    expect(projectCanvas(store.snapshot.canvas).nodes[0]).toMatchObject({
+    expect(
+      projectCanvas(store.snapshot.canvas).nodes.find(
+        (node) => node.type === "creative" && node.data.drama && "type" in node.data.drama,
+      ),
+    ).toMatchObject({
       data: { generation: { params: prop } },
     });
   } finally {
@@ -1750,9 +1754,17 @@ test("覆盖已有视频的分镜：确认绑定片段版本和报价，失败�
     expect(requireTestValue(dramaDocument(after)).segments).toEqual(
       requireTestValue(requireTestValue(dramaDocument(before)).segments).slice(1),
     );
-    expect(projectCanvas(after.canvas).nodes).toEqual(
+    expect(
+      projectCanvas(after.canvas).nodes.filter(
+        (node) =>
+          node.type === "creative" && node.data.drama && !("scriptDocument" in node.data.drama),
+      ),
+    ).toEqual(
       projectCanvas(before.canvas).nodes.filter(
-        (node) => node.type === "creative" && node.data.drama?.episodes?.includes(2),
+        (node) =>
+          node.type === "creative" &&
+          (!node.data.drama || !("scriptDocument" in node.data.drama)) &&
+          node.data.drama?.episodes?.includes(2),
       ),
     );
     expect((await submit(hash)).id).toBe(job.id);
@@ -1850,7 +1862,7 @@ test("资产换模只处理分类且未出图的卡片，拆解新卡继承设�
       return { changed: true, result: null };
     });
     for (const node of projectCanvas(store.snapshot.canvas).nodes) {
-      if (node.type !== "creative") throw Error("缺少测试资产");
+      if (node.type !== "creative" || !node.data.drama || !("type" in node.data.drama)) continue;
       const switched = ["未生成", "失败"].includes(node.data.label ?? "");
       expect(node.data.generation?.providerId).toBe(
         switched || node.data.label === "后来拆解" ? picked : fallback,

@@ -736,14 +736,14 @@ test("短剧：四批规划 204 集，选取末尾四集生成并重开", async 
     finish();
     await expect(rings).toHaveCount(0);
     await pickEpisode(page, 204);
-    await expect(page.getByText("为第204集写好的剧本。", { exact: true })).toBeVisible({
+    await expect(page.getByLabel("第 204 集结构化剧本")).toContainText("为第204集写好的剧本。", {
       timeout: 20000,
     });
     expect(generated).toEqual([201, 202, 203, 204]);
     await page.getByRole("button", { name: "返回首页", exact: true }).click();
     await page.getByRole("button", { name: /^长剧改编/ }).click();
     await pickEpisode(page, 204);
-    await expect(page.getByText("为第204集写好的剧本。", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("第 204 集结构化剧本")).toContainText("为第204集写好的剧本。");
     await pickEpisode(page, 200);
     await expect(page.getByText("这一集还没有剧本")).toBeVisible();
     await pickEpisode(page, 201);

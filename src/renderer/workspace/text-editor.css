@@ -22,6 +22,18 @@
   --text-outline: oklch(0 0 0 / 0.08);
   --text-link: oklch(0.205 0 0);
 }
+.canvas-bound-script-open {
+  align-self: flex-start;
+  margin: 0 12px 12px;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in oklch, currentColor 18%, transparent);
+  border-radius: 999px;
+  color: var(--node-ink);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
 .canvas-text-preview p {
   margin: 6px 0;
 }

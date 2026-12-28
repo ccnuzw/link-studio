@@ -246,6 +246,29 @@ test("按分集和内容精确规划，共用资产保留、分集外资产及�
   expect(source).toEqual(before);
 });
 
+test("批量导入多集剧本时自动分组且组内位置保持有效", () => {
+  const source = state();
+  const drama = source.extensions["link-studio:drama"] as DramaDocument;
+  drama.episodes.push({
+    episode_no: 3,
+    title: "第三集",
+    synopsis: "",
+    script_md: "第三集正文",
+    script_status: "ready",
+    locked: false,
+    revision: 1,
+  });
+  const plan = planDramaCanvasImport(source, { episodes: [], content: ["script"] });
+  const nodes = plan.operations.flatMap((operation) =>
+    operation.type === "putNode" ? [operation.node] : [],
+  );
+  const group = nodes.find((node) => node.type === "group" && node.data.label === "剧本文稿");
+  expect(group).toBeDefined();
+  expect(
+    nodes.filter((node) => node.type === "creative" && node.parentId === group?.id),
+  ).toHaveLength(3);
+});
+
 test("媒体仅保留已选主视频，保留最终成片；不会带入未采用候选", () => {
   const plan = planDramaCanvasImport(state(), { episodes: [1], content: ["media"] });
   expect(plan.assetIds).toEqual(expect.arrayContaining([chosenAsset, finalAsset]));

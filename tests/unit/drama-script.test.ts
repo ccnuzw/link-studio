@@ -144,3 +144,73 @@ test("实体改名自动保留旧名为别名，清理重复并拒绝跨实体�
   );
   expect(dramaScriptEntityCollision(entities, "character", "a", "阿遥", ["阿遥"])).toBe(first);
 });
+
+test("剧本导入识别空格场次标题和地点时间字段", () => {
+  const script: StructuredDramaScript = {
+    schema_version: 1,
+    next_id: 1,
+    entities: [],
+    episodes: {},
+  };
+  const episode = importDramaScriptMarkdown(
+    [
+      "第 1 集",
+      "",
+      "1-1 大唐 立政殿 日/黄昏 内",
+      "李明：等等。",
+      "",
+      "2-1 小兕子寝宫 夜 外",
+      "△ 门开了。",
+    ].join("\n"),
+    script,
+  );
+  expect(episode.scenes).toHaveLength(2);
+  expect(episode.scenes[0]).toMatchObject({ int_ext: "interior", time_label: "日/黄昏" });
+  expect(
+    script.entities.filter((entity) => entity.type === "location").map((item) => item.name),
+  ).toEqual(["大唐·立政殿", "小兕子寝宫"]);
+  expect(episode.scenes[1]).toMatchObject({ int_ext: "exterior", time_label: "夜" });
+});
+
+test("剧本导入识别外景地点长横线时间标题", () => {
+  const script: StructuredDramaScript = {
+    schema_version: 1,
+    next_id: 1,
+    entities: [],
+    episodes: {},
+  };
+  const episode = importDramaScriptMarkdown(
+    ["第 8 集", "", "1. 外景 · 南城老街 —— 黄昏", "陈亦：有人来了。", "切至屋内。"].join("\n"),
+    script,
+  );
+  expect(episode.scenes).toHaveLength(1);
+  expect(episode.scenes[0]).toMatchObject({ int_ext: "exterior", time_label: "黄昏" });
+  expect(script.entities.find((entity) => entity.type === "location")?.name).toBe("南城老街");
+  expect(episode.scenes[0]?.elements.map((element) => element.text)).toContain("切至屋内。");
+});
+
+test("剧本文头字段和转场不会登记成角色或正文起点", () => {
+  const script: StructuredDramaScript = {
+    schema_version: 1,
+    next_id: 1,
+    entities: [],
+    episodes: {},
+  };
+  const episode = importDramaScriptMarkdown(
+    [
+      "剧名：夜航",
+      "大纲：旧港风波",
+      "主要人物：林舟",
+      "",
+      "1-1 夜/外 · 旧港",
+      "切至：仓库",
+      "林舟：来了。",
+    ].join("\n"),
+    script,
+  );
+  expect(episode.preface).toContain("剧名：夜航");
+  expect(episode.scenes[0]?.elements[0]).toMatchObject({ type: "transition", text: "切至：仓库" });
+  expect(
+    script.entities.filter((entity) => entity.type === "character").map((item) => item.name),
+  ).toEqual(["林舟"]);
+});

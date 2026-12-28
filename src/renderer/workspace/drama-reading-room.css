@@ -1147,6 +1147,205 @@
 .drama-script-entities {
   display: none;
 }
+.drama-entity-wall {
+  width: min(100%, 1180px);
+  margin: 0 auto;
+  padding: 26px clamp(16px, 3vw, 42px) 48px;
+}
+.drama-entity-wall-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.drama-entity-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--desk-border);
+  border-radius: 999px;
+  color: var(--desk-muted);
+  background: var(--desk-bg);
+}
+.drama-entity-search input {
+  width: 150px;
+  border: 0;
+  outline: 0;
+  color: var(--desk-text);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+.drama-entity-wall-head h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.drama-entity-wall-head p {
+  margin: 5px 0 0;
+  color: var(--desk-muted);
+  font-size: 12px;
+}
+.drama-entity-wall-head > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  border: 1px solid var(--desk-border);
+  border-radius: 10px;
+  padding: 0 12px;
+  background: var(--desk-inset);
+  color: var(--desk-text);
+  cursor: pointer;
+}
+.drama-entity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.drama-entity-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--desk-border);
+  border-radius: 16px;
+  padding: 14px;
+  background: var(--desk-bg);
+}
+.drama-entity-art {
+  width: 100%;
+  max-height: 260px;
+  border-radius: 10px;
+  background: var(--desk-inset);
+  object-fit: contain;
+}
+.drama-entity-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.drama-entity-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--desk-inset);
+  color: var(--desk-focus);
+}
+.drama-entity-card input,
+.drama-entity-card textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 7px 8px;
+  background: transparent;
+  color: var(--desk-text);
+  font: inherit;
+}
+.drama-entity-card input:focus,
+.drama-entity-card textarea:focus {
+  border-color: var(--desk-border);
+  outline: none;
+  background: var(--desk-inset);
+}
+.drama-entity-card-top input {
+  font-size: 16px;
+  font-weight: 650;
+}
+.drama-entity-card-top button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--desk-muted);
+  cursor: pointer;
+}
+.drama-entity-card-top button:hover {
+  background: color-mix(in srgb, var(--desk-focus), transparent 88%);
+  color: var(--desk-focus);
+}
+.drama-entity-card textarea {
+  resize: vertical;
+  line-height: 1.6;
+}
+.drama-entity-aliases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.drama-entity-alias {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 5px 0 9px;
+  border-radius: 999px;
+  color: var(--desk-muted);
+  background: var(--desk-inset);
+  font-size: 12px;
+}
+.drama-entity-alias button {
+  width: 19px;
+  height: 19px;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.drama-entity-aliases input {
+  width: 96px;
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 1px dashed var(--desk-border);
+  border-radius: 999px;
+  color: var(--desk-text);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+.drama-entity-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--desk-border);
+  color: var(--desk-muted);
+  font-size: 12px;
+}
+.drama-entity-card-footer button {
+  padding: 0;
+  border: 0;
+  color: var(--desk-focus);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.drama-entity-empty {
+  grid-column: 1 / -1;
+  padding: 36px 12px;
+  color: var(--desk-muted);
+  text-align: center;
+}
+.drama-entity-error {
+  margin: 0 0 12px;
+  color: var(--desk-focus);
+}
 .drama-studio .dp-script .drama-script-elementbar .drama-script-mode-action {
   margin-left: auto;
   width: auto;

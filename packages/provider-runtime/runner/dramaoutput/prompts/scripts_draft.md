@@ -2,7 +2,7 @@
 
 ## 输入变量
 
-输入来自开头 JSON 数据块：`episode` 为本次要写的一集，包含集号、标题和梗概；`episodes` 可提供全剧分集目录。`outline_md` 为审阅后的大纲，`characters_md` 为人物设定，`source` 或 `summary` 为原文依据，`previous_ending` 是上一集结尾约 800 字，用于衔接动作、对白、时空与悬念。另有 `genre`、`style`、`episode_seconds`、`known_cast`、`hook`、`cliffhanger` 与 `validation_error` 等创作约束。
+输入来自开头 JSON 数据块：`episode` 为本次要写的一集，包含集号、标题和梗概；`episodes` 可提供全剧分集目录。`outline_md` 为审阅后的大纲，`characters_md` 为人物设定，`locations_md` 为地点设定，`source` 或 `summary` 为原文依据，`previous_ending` 是上一集结尾约 800 字，用于衔接动作、对白、时空与悬念。另有 `genre`、`style`、`episode_seconds`、`known_cast`、`hook`、`cliffhanger` 与 `validation_error` 等创作约束。
 
 ## 本步职责
 

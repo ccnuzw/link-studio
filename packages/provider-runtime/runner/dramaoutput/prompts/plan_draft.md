@@ -2,7 +2,7 @@
 
 ## 输入变量
 
-source 是本批带单元号的完整原文。summary、characters_md、outline_md 提供全书背景；known_cast 是实时登记名单，冲突时以它为准。next_episode_no 是下一集编号，previous_cliffhanger 是上一集结尾悬念，episode_seconds 为单集时长。不设全剧目标集数。
+source 是本批带单元号的完整原文。summary、characters_md、locations_md、outline_md 提供全书背景；known_cast 是实时登记名单，冲突时以它为准。next_episode_no 是下一集编号，previous_cliffhanger 是上一集结尾悬念，episode_seconds 为单集时长。不设全剧目标集数。
 
 ## 本步职责
 

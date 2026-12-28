@@ -20,7 +20,7 @@ import {
   settleDramaImageParams,
 } from "@link-studio/core";
 import { ArrowUp, Clapperboard, FileText } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useAssistantAction } from "../assistant/use-assistant-session";
 import { t, useLocale } from "../i18n";
 import { keyedItems } from "../occurrence-keys";
@@ -184,6 +184,7 @@ export function DramaStudio({
     { stage } = nav,
     page = nav.paper ?? nav.ep,
     [notice, setNotice] = useState("");
+  const [boundScene, setBoundScene] = useState<string>();
   const canvas = useStageCanvas(projectHandle, doc, assetEditor.canvasRevision);
   const blankAssetPrompts = useMemo(
     () =>
@@ -619,13 +620,33 @@ export function DramaStudio({
     }
     return true;
   }
-  async function go(target: Stage, no?: number) {
+  async function go(target: Stage, no?: number, scene?: string) {
     if (!(await flushNavigation())) return;
     nav.go(target, no);
+    setBoundScene(scene);
     setNotice("");
     setVideoSegment("");
     setAssistantAsset(undefined);
   }
+  const handleOpenBoundScript = useEffectEvent(
+    (binding: { doc?: string; episode?: number; scene?: string }) => {
+      if (
+        binding.doc !== "episode" ||
+        !doc?.episodes.some((item) => item.episode_no === binding.episode)
+      )
+        return;
+      void go("script", binding.episode, binding.scene);
+    },
+  );
+  useEffect(() => {
+    const openBoundScript = (event: Event) => {
+      const binding = (event as CustomEvent<{ doc?: string; episode?: number; scene?: string }>)
+        .detail;
+      handleOpenBoundScript(binding ?? {});
+    };
+    window.addEventListener("link-studio:open-drama-script", openBoundScript);
+    return () => window.removeEventListener("link-studio:open-drama-script", openBoundScript);
+  }, []);
   async function pick(next: DramaPage) {
     if (!(await flushNavigation())) return;
     nav.pick(next);
@@ -1784,7 +1805,9 @@ export function DramaStudio({
                             {stage === "studio" && !panels && doc.jobs?.length ? (
                               <DramaTaskStatusStack jobs={doc.jobs} />
                             ) : null}
-                            {(page === "outline" || page === "characters") && (
+                            {(page === "outline" ||
+                              page === "characters" ||
+                              page === "locations") && (
                               <DramaReadingRoom
                                 key={page}
                                 access={{ projectHandle, saved: acceptDocument }}
@@ -1891,6 +1914,7 @@ export function DramaStudio({
                                       <EpisodePaper
                                         projectHandle={projectHandle}
                                         episode={ep}
+                                        sceneId={boundScene}
                                         document={doc}
                                         episodeOrder={doc.episode_order ?? 0}
                                         registerFlush={flushPaper}
