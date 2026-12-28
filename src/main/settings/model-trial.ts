@@ -238,6 +238,7 @@ export async function runModelTrial(
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
       const item = record(raw);
       delete item.asset_index;
+      if (typeof item.url === "string" && /^https?:\/\//i.test(item.url)) continue;
       if (typeof item.b64_json !== "string") continue;
       const encoded = item.b64_json;
       delete item.b64_json;

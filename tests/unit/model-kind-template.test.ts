@@ -95,6 +95,23 @@ it("OpenAI 图片与 OpenAI 兼容对话生图遵循原项目通用图片能力�
   expect(imageOptions.ratios).toEqual(imageRatios);
   expect(validModelCapabilities(image, "openai-image", "dall-e-3")).toBe(true);
 });
+it("Hailuo H3 遵守渠道素材传输格式，不强制公网 URL", () => {
+  expect(
+    mediaGenerationOptions("video", "hailuo", "minimax-h3", { as: "url" }).referenceNeedsURL(
+      "image",
+    ),
+  ).toBe(true);
+  expect(
+    mediaGenerationOptions("video", "hailuo", "minimax-h3", { as: "dataUrl" }).referenceNeedsURL(
+      "image",
+    ),
+  ).toBe(false);
+  expect(
+    mediaGenerationOptions("video", "hailuo", "minimax-h3", { as: "base64" }).referenceNeedsURL(
+      "image",
+    ),
+  ).toBe(false);
+});
 it.each([
   ["image", "openai-image", "gpt-image-1"],
   ["video", "sora", "sora-2"],

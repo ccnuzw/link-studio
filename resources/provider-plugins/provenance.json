@@ -6,7 +6,7 @@
     "resources/provider-plugins/agnes-image.js": "dcb16649dc29613548a734dde2fc964e18ca6ba97c1fb95d39f6d0417074d44b",
     "resources/provider-plugins/agnes-video.js": "17982c7e622f95411ca74f3f887c9052484486f9a8eb137f943ce6bb5e3e7b88",
     "resources/provider-plugins/alibaba-image.js": "e7ec846149c0481e878d054bc97ba9860b36b5918708f73d8f3821ade5d9ec90",
-    "resources/provider-plugins/alibaba-video.js": "42496fb918878ed10d4e4b426bcde3d44f9e110d8409d19b7faeda030e9ce460",
+    "resources/provider-plugins/alibaba-video.js": "6513d9c81fdd2984bec343e4b678229eb821c59e4547b582e89c94ed566eec9f",
     "resources/provider-plugins/anthropic.js": "bc78c532b0e681148ed957e83d0abfd15bad5497818bcafdc4ac98711348fe1a",
     "resources/provider-plugins/atlascloud-image.js": "43c95f72dc772fa9ea58f73bb032ae04802dc0e90cecf24d4d4c0af1bb8667c0",
     "resources/provider-plugins/atlascloud-video.js": "5a1bff8029765da97e47059f34f23c6b8b01d73b7045032529e3fb30010f9c84",
@@ -14,7 +14,7 @@
     "resources/provider-plugins/doubao-image.js": "7ecfdb5d464302103f4c98e633d01aadc1c02f91765ac59e233deb0fdbe9dfd0",
     "resources/provider-plugins/doubao-video.js": "95a1eb9127f75b5626aab66dffa2ab74740107ac4f8fde0b31b51875ab4dc3ee",
     "resources/provider-plugins/google.js": "32c86d7345baf33e72b32192adaf09b5177a0e9a5e5a9020e0e9b30e70861a22",
-    "resources/provider-plugins/hailuo.js": "6c5b19ba289265dbbe72837809808b8f0255d97f881efbad3f6109ac519757bb",
+    "resources/provider-plugins/hailuo.js": "4162f12e67bcbf79fd405877c574151aaba9c519d94a733f3d2150ae8103eba6",
     "resources/provider-plugins/incho.js": "9a35cdba38e7579995f117fb2a8aea078050005e0b112c4021a02d35943ea257",
     "resources/provider-plugins/jimeng.js": "a782367713cb52b153d4fec81a27d221534c27f330042fc864067d599a58dbb4",
     "resources/provider-plugins/kling.js": "a1f6f8c2bb6b23925441a88305a8a68981b9a326305096a5f4738cc9340d1e0c",
@@ -28,7 +28,8 @@
     "resources/provider-plugins/vertex-ai.js": "9f6e5af71013580a60845ba5c1b76543493f13c3e2d5cdf84c947d26fafbd6e4",
     "resources/provider-plugins/vidu.js": "ed6dc87897caf385db0c3c128adc31138422072aad10dde7599414b81083f1d6",
     "resources/provider-plugins/xai.js": "a5d7d1ad88fd6e49329f458331b4d61ad9870a03e5528085432114699817c9a3",
-    "resources/provider-plugins/UPSTREAM-LICENSE": "8bb70702420ee56a5842b67f89aab6df1275a5fb9f68537c682c9c70f9a3d3cf"
+    "resources/provider-plugins/UPSTREAM-LICENSE": "8bb70702420ee56a5842b67f89aab6df1275a5fb9f68537c682c9c70f9a3d3cf",
+    "resources/provider-plugins/loopling-video.js": "6eeef25b23bde7373bb3109a3ccada83ff4dae2b40735099539c175442f6162a"
   },
   "localPatches": {
     "resources/provider-plugins/atlascloud-image.js": {
@@ -44,8 +45,8 @@
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/alibaba-video.js": {
-      "sha256": "43f2151942bae013dd0b38fb48e09c8acf9cc9fcef53beaec122176776abfe19",
-      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+      "sha256": "c99ae2eed1f4ff145c6ef06c997ad57d8cf459d2f6a6b920f9459261be6c53b8",
+      "reason": "Use release version 1.2.1 for the local source change and document the first/last-frame audio fix; retain Link Studio Provider Runtime contract name."
     },
     "resources/provider-plugins/doubao-image.js": {
       "sha256": "88e0d4527df191ac886bce5575d3a06e87cc6d1b5a48461e9a7ce52249473e64",
@@ -60,8 +61,8 @@
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
     },
     "resources/provider-plugins/hailuo.js": {
-      "sha256": "1b5f5971a49277def1e5c9afd08fd1bc2cce759b9b4ddf49e4419629b818c7ce",
-      "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+      "sha256": "3cb639f56c2014fb6c6eb235ae4b5bc4a3572c06ffad7b5d8304fe0bb7d40f28",
+      "reason": "Use the Link Studio desktop Provider Runtime contract name in the bundled source comment; includes upstream 1.1.2 reference-format behavior."
     },
     "resources/provider-plugins/incho.js": {
       "sha256": "eb63b161e17d52fbab6d3aaf572293d26f072ea7f2ede85705a527f7b3a550ad",
@@ -98,6 +99,10 @@
     "resources/provider-plugins/xai.js": {
       "sha256": "73fa389d799bc498b47d2128475a8024cac2798a55838b2c4095f630d445f707",
       "reason": "Use the Link Studio Provider Plugin contract name in the bundled source comment."
+    },
+    "resources/provider-plugins/loopling-video.js": {
+      "sha256": "c41fa3e15130520d1e515086bffd6425c43c502821762093db60243545c085d5",
+      "reason": "Adapt request metadata client identity from video-canvas to Link Studio."
     }
   }
 }

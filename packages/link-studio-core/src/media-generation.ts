@@ -402,7 +402,6 @@ export function mediaGenerationOptions(
       adapter === "atlascloud-video" ||
       (adapter === "doubao-video" && media === "video") ||
       (adapter === "xai" && media === "audio") ||
-      (adapter === "hailuo" && name === "minimax-h3") ||
       (adapter !== undefined &&
         !["openai-image", "sora", "google", "vertex-ai"].includes(adapter) &&
         channel.as !== "dataUrl" &&

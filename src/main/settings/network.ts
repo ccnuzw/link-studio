@@ -266,11 +266,52 @@ export function responseHeaders(response: IncomingMessage): Record<string, strin
   );
 }
 
+const imageDataKeys = new Set(["b64_json", "encrypted_edit_state"]);
+const maxImageFieldBytes = 64 * 1024;
+
 function stripImageData(body: unknown) {
   if (body && typeof body === "object") {
-    if (Object.hasOwn(body, "b64_json")) delete (body as Record<string, unknown>).b64_json;
-    for (const value of Object.values(body)) stripImageData(value);
+    if (Array.isArray(body)) {
+      for (const value of body) stripImageData(value);
+      return;
+    }
+    for (const [key, value] of Object.entries(body)) {
+      if (imageDataKeys.has(key)) delete (body as Record<string, unknown>)[key];
+      else stripImageData(value);
+    }
   }
+}
+
+function dropOversizedFields(body: Record<string, unknown>) {
+  const drop = (value: Record<string, unknown>, keep: string[] = []) => {
+    for (const [key, entry] of Object.entries(value)) {
+      if (keep.includes(key)) continue;
+      if (Buffer.byteLength(JSON.stringify(entry) ?? "null") > maxImageFieldBytes)
+        delete value[key];
+    }
+  };
+  drop(body, ["data", "error"]);
+  if (body.error && typeof body.error === "object" && !Array.isArray(body.error))
+    drop(body.error as Record<string, unknown>, ["code", "type", "message"]);
+  if (Array.isArray(body.data)) {
+    for (const raw of body.data) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const item = raw as Record<string, unknown>;
+      if (typeof item.url === "string" && /^https?:\/\//i.test(item.url)) drop(item, ["url"]);
+      else drop(item);
+    }
+  }
+}
+
+function sanitizeImageResponse(body: unknown) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+  stripImageData(body);
+  dropOversizedFields(body as Record<string, unknown>);
+  return body;
+}
+
+function containsImageDataKey(text: string) {
+  return [...imageDataKeys].some((key) => text.includes(`"${key}"`));
 }
 
 export function providerTransport(
@@ -321,8 +362,13 @@ export function providerTransport(
           throw new ProviderError("PROVIDER_RESPONSE_INVALID");
         body = await normalize(body);
       }
-      stripImageData(body);
-      text = body ? JSON.stringify(body) : text.includes('"b64_json"') ? "" : text;
+      if (body && typeof body === "object" && !Array.isArray(body)) {
+        body = sanitizeImageResponse(body);
+        text = JSON.stringify(body);
+      } else if (containsImageDataKey(text)) {
+        body = null;
+        text = "";
+      }
     }
     return { status, headers, body, text };
   };

@@ -1,6 +1,6 @@
 /**
  * MiniMax 海螺视频插件（内置，契约 v1）。
-
+ * 改写自 QuantumNous/new-api-plugins（Apache-2.0）plugins/tasks/hailuo/1.2.1，按 video-canvas 协议插件契约 v1 重写。
  *
  * 对接 MiniMax 开放平台的视频生成接口，只出 video，异步：
  *   - 老系列（v1）：POST /v1/video_generation 提交，GET /v1/query/video_generation?task_id= 轮询；
@@ -36,12 +36,13 @@
  *   S2V-01 的 subject_reference 结构 [{type:"character", image:[url]}]（上游只是透传，这里是按 MiniMax 文档记忆拼的）；
  *   各档位分辨率 / 时长组合不在插件里校验，交给上游返回错误；没有写连通检查（没确认过便宜的只读接口）与模型导入（无列模型接口）。
  */
+// Link Studio desktop contract adaptation: retain the local plugin contract name.
 module.exports = {
   meta: {
     apiVersion: 1,
     key: "hailuo",
     name: "MiniMax 海螺",
-    version: "1.1.1",
+    version: "1.1.2",
     vendor: "minimax",
     description: "对接 MiniMax 海螺视频：文生视频、图生视频、主体参考，以及 MiniMax-H3 多模态参考生视频（异步）",
     auth: { type: "bearer" },
@@ -174,7 +175,7 @@ function buildV1Body(ctx) {
   if (model === "S2V-01") {
     // 主体参考：用图片里的人物
     if (images.length > 0) {
-      body.subject_reference = [{ type: "character", image: refList(images) }];
+      body.subject_reference = [{ type: "character", image: refList(images, referenceFormat) }];
     }
   } else {
     if (images.length > 0) {
@@ -210,6 +211,11 @@ function normalizeResolution(raw, model) {
 // ---------------------------------------------------------------------------
 
 function buildH3Body(ctx) {
+  var referenceFormat = (ctx.channel && ctx.channel.settings && ctx.channel.settings.as) || "url";
+  // H3 的 url 字段只认地址或 data URI，裸 Base64 不合法，选 base64 时也带上 MIME 前缀。
+  if (referenceFormat === "base64") {
+    referenceFormat = "dataUrl";
+  }
   var input = ctx.input || {};
   var images = isArray(input.images) ? input.images : [];
   var videos = isArray(input.videos) ? input.videos : [];
@@ -222,13 +228,13 @@ function buildH3Body(ctx) {
   var i;
   for (i = 0; i < images.length; i++) {
     var role = reference ? "reference_image" : i === 0 ? "first_frame" : "last_frame";
-    content.push(mediaItem("image_url", images[i], role));
+    content.push(mediaItem("image_url", images[i], role, referenceFormat));
   }
   for (i = 0; i < videos.length; i++) {
-    content.push(mediaItem("video_url", videos[i], "reference_video"));
+    content.push(mediaItem("video_url", videos[i], "reference_video", referenceFormat));
   }
   for (i = 0; i < audios.length; i++) {
-    content.push(mediaItem("audio_url", audios[i], "reference_audio"));
+    content.push(mediaItem("audio_url", audios[i], "reference_audio", referenceFormat));
   }
 
   var duration = Number(input.duration);
@@ -253,9 +259,9 @@ function h3Ratio(raw, hasVisual) {
   return hasVisual ? "adaptive" : "16:9";
 }
 
-function mediaItem(type, fileRef, role) {
+function mediaItem(type, fileRef, role, format) {
   var item = { type: type, role: role };
-  item[type] = { url: ref(fileRef) };
+  item[type] = { url: ref(fileRef, format) };
   return item;
 }
 
@@ -396,10 +402,10 @@ function ref(fileRef, format) {
   return { __fileRef: fileRef, as: format || "url" };
 }
 
-function refList(list) {
+function refList(list, format) {
   var out = [];
   for (var i = 0; i < list.length; i++) {
-    out.push(ref(list[i]));
+    out.push(ref(list[i], format));
   }
   return out;
 }

@@ -444,7 +444,7 @@ export class ProviderHost {
       plugin.hooks.includes("buildPrepareRequests")
     ) {
       const requests = await call("buildPrepareRequests", [context]);
-      if (!Array.isArray(requests) || requests.length > 8)
+      if (!Array.isArray(requests) || requests.length > 16)
         throw new ProviderError("PLUGIN_REQUEST_INVALID");
       const responses = [];
       for (const request of requests) responses.push(await send(request));

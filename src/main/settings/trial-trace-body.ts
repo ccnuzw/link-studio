@@ -1,6 +1,6 @@
 const safeValue = new Set(["status", "type", "code", "role", "finish_reason", "object"]);
 const sensitive =
-  /(?:authorization|password|credential|secret|token|cookie|signature|api.?key|base64|b64_json)/i;
+  /(?:authorization|password|credential|secret|token|cookie|signature|api.?key|base64|b64_json|encrypted_edit_state)/i;
 
 export function traceBody(value: unknown, redact: (text: string) => string) {
   let remaining = 120;
