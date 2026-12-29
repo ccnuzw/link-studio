@@ -84,10 +84,11 @@ export async function chooseAssistantModel(
       : popup
           .getByRole("radio")
           .filter({ has: trigger.page().getByText(option.name, { exact: true }) });
+  const selectedName = await radio.locator(".agent-model-option-name > span").textContent();
+  if (selectedName === null) throw new Error("目标模型缺少名称");
   await radio.click();
-  await expect(radio).toBeChecked();
-  await radio.press("Escape");
   await expect(popup).toBeHidden();
+  await expect(trigger.locator(".composer-model-name")).toHaveText(selectedName);
 }
 
 export async function expectAssistantPicker(trigger: Locator) {
