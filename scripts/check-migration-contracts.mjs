@@ -96,6 +96,16 @@ function stringMap(text, marker, label) {
   return result;
 }
 
+function channelMap(text, declaration, label, alias, aliasMap) {
+  const match = new RegExp(`const\\s+${declaration}\\s*(?::[^=]+)?=\\s*([^;]+);`).exec(text);
+  if (!match) fail(`${label} 缺失`);
+  const initializer = match[1].trim();
+  if (initializer === alias) return { ...aliasMap };
+  if (!initializer.startsWith("{") || !initializer.endsWith("}"))
+    fail(`${label} 只能直接引用 ${alias} 或使用显式属性 map`);
+  return stringMap(match[0], `const ${declaration}`, label);
+}
+
 function objectKeys(text, marker, label) {
   return topLevelEntries(objectBody(text, marker, label), label).map((entry) =>
     entryKey(entry, label),
@@ -119,7 +129,13 @@ async function checkChannels() {
     source("src/main/settings/ipc.ts"),
   ]);
   const coreProject = stringMap(projects, "export const ProjectChannels =", "ProjectChannels");
-  const preloadProject = stringMap(preload, "const projectChannels", "projectChannels");
+  const preloadProject = channelMap(
+    preload,
+    "projectChannels",
+    "projectChannels",
+    "ProjectChannels",
+    coreProject,
+  );
   sameEntries(coreProject, preloadProject, "Project channel");
 
   const settingsMethods = objectKeys(
@@ -127,9 +143,15 @@ async function checkChannels() {
     "export const settingsRequests =",
     "settingsRequests",
   ).sort();
-  const preloadSettings = stringMap(preload, "const settingsChannels", "settingsChannels");
   const expectedSettings = Object.fromEntries(
     settingsMethods.map((method) => [method, `link-studio:settings:${method}`]),
+  );
+  const preloadSettings = channelMap(
+    preload,
+    "settingsChannels",
+    "settingsChannels",
+    "SettingsChannels",
+    expectedSettings,
   );
   sameEntries(expectedSettings, preloadSettings, "Settings channel");
 
@@ -142,9 +164,9 @@ async function checkChannels() {
     !settingsIpc.includes(
       "for (const method of Object.keys(settingsRequests) as SettingsMethod[])",
     ) ||
-    !settingsIpc.includes("ipcMain.handle(`link-studio:settings:$" + "{method}`")
+    !settingsIpc.includes("ipcMain.handle(SettingsChannels[method]")
   )
-    fail("Settings Main 注册未从 settingsRequests 同步派生");
+    fail("Settings Main 注册未从 settingsRequests/SettingsChannels 同步派生");
 
   return { project: Object.keys(coreProject).length, settings: settingsMethods.length };
 }

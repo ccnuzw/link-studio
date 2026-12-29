@@ -5,7 +5,10 @@ import { defineConfig } from "electron-vite";
 export default defineConfig({
   main: { build: { externalizeDeps: { exclude: ["@link-studio/core", "@sinclair/typebox"] } } },
   preload: {
-    build: { rollupOptions: { output: { format: "cjs", entryFileNames: "index.cjs" } } },
+    build: {
+      externalizeDeps: { exclude: ["@link-studio/core", "@sinclair/typebox"] },
+      rollupOptions: { output: { format: "cjs", entryFileNames: "index.cjs" } },
+    },
   },
   renderer: {
     root: fileURLToPath(new URL("./src/renderer", import.meta.url)),
