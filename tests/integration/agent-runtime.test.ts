@@ -574,7 +574,7 @@ it("inspect 工具把附件素材和画布节点 ID 传到本机，并在新运�
           input: request.input,
           assetIds: request.assetIds,
         });
-        if (command === "canvas:attachments")
+        if (command === "canvas:inspect-attachments")
           return [{ image: { mime_type: "image/png", data: "QUJD" } }];
         if (command === "canvas:read") return { nodes: [{ id: "node-a" }] };
         if (
@@ -588,6 +588,7 @@ it("inspect 工具把附件素材和画布节点 ID 传到本机，并在新运�
           return { assetId: "asset-a", mime: "image/png", data: "QUJD" };
         return { vision: true, video: true };
       },
+      () => ["asset-a"],
     );
     const options = { toolCallId: "inspect-call" };
     const attached = await gateway.tool(
@@ -601,7 +602,7 @@ it("inspect 工具把附件素材和画布节点 ID 传到本机，并在新运�
       images: [{ mime_type: "image/png", data: "QUJD" }],
     });
     expect(calls[0]).toMatchObject({
-      command: "canvas:attachments",
+      command: "canvas:inspect-attachments",
       runId: "old-run",
       assetIds: ["asset-a"],
     });

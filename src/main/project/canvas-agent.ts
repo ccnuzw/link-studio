@@ -474,6 +474,15 @@ export class CanvasAgentService {
       const ids = Array.isArray(args.assetIds) ? args.assetIds.map(String) : [];
       return this.attachments(store, ids);
     }
+    if (command === "inspect-attachments") {
+      const ids = Array.isArray(args.assetIds) ? args.assetIds.map(String) : [];
+      const authorized = Array.isArray(args.authorizedAssetIds)
+        ? new Set(args.authorizedAssetIds.filter((id): id is string => typeof id === "string"))
+        : new Set<string>();
+      if (ids.length === 0 || ids.some((id) => !authorized.has(id)))
+        throw new ProjectError("AGENT_MEDIA_UNAVAILABLE", "附件不属于当前运行");
+      return this.attachments(store, ids);
+    }
     if (command === "skills") {
       return this.skills?.catalog(String(args.query ?? "")) ?? [];
     }
@@ -939,6 +948,11 @@ export class CanvasAgentService {
         const { nodeId, assetIds, timeMs = 0, count = 6 } = object(input);
         const selectedAssetId =
           Array.isArray(assetIds) && assetIds.length === 1 ? String(assetIds[0]) : undefined;
+        const authorizedAssetIds = Array.isArray(args.authorizedAssetIds)
+          ? args.authorizedAssetIds.filter((id): id is string => typeof id === "string")
+          : [];
+        if (selectedAssetId && !authorizedAssetIds.includes(selectedAssetId))
+          throw new ProjectError("AGENT_MEDIA_UNAVAILABLE", "附件不属于当前运行");
         if (
           (typeof nodeId !== "string" && !selectedAssetId) ||
           typeof timeMs !== "number" ||

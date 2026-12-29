@@ -206,6 +206,7 @@ export function addCanvasGateway(
   base: Platform,
   targets: SpikeTargets,
   bridge: SettingsBridge,
+  authorizedAttachmentIds: (runId: string) => string[] = () => [],
 ): Platform {
   const grants = new Map<string, { session: string; remaining: number; expires: number }>();
   const call = (context: RunContext, command: string, input?: unknown, extra?: object) => {
@@ -415,6 +416,9 @@ export function addCanvasGateway(
                 "inspect",
                 {
                   ...(inspectArgs.assetIds?.length ? { assetIds: [id] } : { nodeId: id }),
+                  ...(inspectArgs.assetIds?.length && {
+                    authorizedAssetIds: authorizedAttachmentIds(context.run_id),
+                  }),
                   ...(inspectArgs.count !== undefined && { count: inspectArgs.count }),
                 },
                 { modelKey: context.model_key, media: "video" },
@@ -456,8 +460,9 @@ export function addCanvasGateway(
         }
         const inspectArgs = args as { nodeId?: string; nodeIds?: string[]; assetIds?: string[] };
         if (inspectArgs.assetIds?.length) {
-          const attachments = (await call(context, "attachments", undefined, {
+          const attachments = (await call(context, "inspect-attachments", undefined, {
             assetIds: inspectArgs.assetIds,
+            authorizedAssetIds: authorizedAttachmentIds(context.run_id),
           })) as { image?: { mime_type: string; data?: string; url?: string } }[];
           if (
             !Array.isArray(attachments) ||

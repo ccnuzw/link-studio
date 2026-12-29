@@ -127,7 +127,9 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
     try {
       const { engineId } = targets.scope(scope);
       targets.bindSession("gateway-session", scope);
-      const gateway = addCanvasGateway(createLocalGateway({ targets }), targets, bridge);
+      const gateway = addCanvasGateway(createLocalGateway({ targets }), targets, bridge, () => [
+        assetA,
+      ]);
       const context = {
         user_id: "1",
         mode: "all",
@@ -151,6 +153,17 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
         { toolCallId: "gateway-asset" },
       );
       expect(attached).toMatchObject({ is_error: false, images: [{ data: pngA }] });
+
+      const foreignAsset = await gateway.tool(
+        context,
+        "canvas_inspect_image",
+        { assetIds: [assetB] },
+        { toolCallId: "gateway-foreign-asset" },
+      );
+      expect(foreignAsset).toMatchObject({
+        is_error: true,
+        content: "AGENT_MEDIA_UNAVAILABLE",
+      });
 
       const unavailable = await gateway.tool(
         context,
@@ -208,6 +221,16 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
       scope,
       sessionId,
       message: "检查两张图片",
+      attachments: [
+        {
+          asset_id: assetB,
+          kind: "image",
+          name: "本轮附件",
+          mime_type: "image/png",
+          url: `asset:${assetB}`,
+          image: { mime_type: "image/png", data: pngB },
+        },
+      ],
     });
     await worker.request("idle");
 
@@ -218,8 +241,8 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
     if (!last) throw new Error("没有模型请求");
     const toolResults = (last.body.messages as { role: string; content?: unknown }[])
       .filter(({ role }) => role === "tool")
-      .map(({ content }) => JSON.parse(String(content)) as { assetIds: string[] });
-    expect(toolResults).toEqual([
+      .map(({ content }) => String(content));
+    expect(toolResults.slice(0, 3).map((content) => JSON.parse(content))).toEqual([
       { assetIds: [assetA] },
       { assetIds: [assetA, assetB] },
       { assetIds: [assetB] },
