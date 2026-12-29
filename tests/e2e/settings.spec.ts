@@ -2624,9 +2624,10 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
     const tour = page.getByRole("dialog", { name: "四步完成整集" });
     await expect(tour).toBeVisible();
     await tour.getByRole("button", { name: "开始编辑" }).click();
-    const final = page.getByRole("complementary", { name: "导出成片" });
     await expect(page.getByRole("region", { name: "成片预览" })).toBeVisible();
-    await expect(final.getByText("导出成片", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "导出", exact: true }).click();
+    const final = page.getByRole("dialog", { name: "导出成片" });
+    await expect(final).toBeVisible();
     await expect(final.getByRole("button", { name: "导出 MP4" })).toBeVisible();
     await expect.poll(() => boardCounts).toEqual([0, 0, 0]);
     await stage(page, "片场");
@@ -2634,7 +2635,10 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
     await carousel.press("ArrowLeft");
     await stage(page, "成片");
     await expect(page.getByRole("region", { name: "成片预览" })).toBeVisible();
-    await expect(final.getByRole("button", { name: "导出 MP4" })).toBeVisible();
+    await page.getByRole("button", { name: "导出", exact: true }).click();
+    await expect(
+      page.getByRole("dialog", { name: "导出成片" }).getByRole("button", { name: "导出 MP4" }),
+    ).toBeVisible();
     await stage(page, "片场");
     await shot().click();
     await modelPicker.click();
