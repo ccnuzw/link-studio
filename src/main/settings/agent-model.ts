@@ -128,6 +128,17 @@ async function agentAttempt(
   const idle = new AbortController();
   const requestSignal = AbortSignal.any([signal, idle.signal]);
   const bodyBytes = Buffer.from(body);
+  const idleBudgetMs = (profile.config?.timeoutSeconds ?? 90) * 1000;
+  const stallBudgetMs = stallBudget(
+    (profile.config?.contentStallTimeoutSeconds ?? 180) * 1000,
+    estimatePromptTokens(body),
+  );
+  const firstEventBudgetMs = Math.max(idleBudgetMs, stallBudgetMs);
+  let watchdog: "idle" | "first_event" | "stall" | "grace" | undefined;
+  let finished = false;
+  let firstEventTimer: NodeJS.Timeout | undefined;
+  let stallTimer: NodeJS.Timeout | undefined;
+  let graceTimer: NodeJS.Timeout | undefined;
   const diagnostic =
     attempt &&
     observeAttempt &&
@@ -138,14 +149,29 @@ async function agentAttempt(
         upstream_model: redactor.redact(profile.model),
         format: gemini ? "gemini" : responses ? "responses" : "openai",
         request_bytes: bodyBytes.length,
+        idle_budget_ms: idleBudgetMs,
+        stall_budget_ms: stallBudgetMs,
+        first_event_budget_ms: firstEventBudgetMs,
       },
       observeAttempt,
     );
-  const idleTimer = setTimeout(
-    () => idle.abort(new ProviderError("AGENT_TEST_TIMEOUT")),
-    (profile.config?.timeoutSeconds ?? 90) * 1000,
-  );
+  const idleTimer = setTimeout(() => stopFor("idle"), idleBudgetMs);
   idleTimer.unref();
+  function stopFor(kind: "idle" | "first_event" | "stall" | "grace") {
+    watchdog = kind;
+    diagnostic?.setWatchdog(kind);
+    if (kind === "grace") {
+      idle.abort(new Error("AGENT_STREAM_FINISH_GRACE"));
+      return;
+    }
+    idle.abort(
+      kind === "first_event"
+        ? new ProviderError("AGENT_TEST_FIRST_EVENT_TIMEOUT")
+        : kind === "stall"
+          ? new ProviderError("AGENT_TEST_STALLED")
+          : new ProviderError("AGENT_TEST_TIMEOUT"),
+    );
+  }
   const remote = await openResponse(
     {
       method: "POST",
@@ -167,9 +193,14 @@ async function agentAttempt(
     throw idle.signal.aborted ? idle.signal.reason : error;
   });
   idleTimer.refresh();
+  const eventStream = remote.headers["content-type"]?.includes("text/event-stream") === true;
+  if (eventStream) {
+    firstEventTimer = setTimeout(() => stopFor("first_event"), firstEventBudgetMs);
+    firstEventTimer.unref();
+  }
   remote.once("close", () => {
     clearTimeout(idleTimer);
-    if (requestSignal.aborted) diagnostic?.finish(requestSignal, "close");
+    if (requestSignal.aborted && watchdog !== "grace") diagnostic?.finish(requestSignal, "close");
   });
   const status = remote.statusCode;
   diagnostic?.status(status);
@@ -192,7 +223,6 @@ async function agentAttempt(
   }
 
   async function* frames() {
-    let finished = false;
     const offeredTools = new Set<string>();
     if (Array.isArray(payload.tools))
       for (const tool of payload.tools)
@@ -202,6 +232,44 @@ async function agentAttempt(
       responses,
       (data) => {
         diagnostic?.frame(data);
+        if (data && typeof data === "object") {
+          if (firstEventTimer) clearTimeout(firstEventTimer);
+          const frame = data as Record<string, unknown>;
+          const choice = Array.isArray(frame.choices)
+            ? (frame.choices[0] as Record<string, unknown> | undefined)
+            : undefined;
+          const delta =
+            choice?.delta && typeof choice.delta === "object"
+              ? (choice.delta as Record<string, unknown>)
+              : {};
+          const chatProgress =
+            (typeof delta.content === "string" && delta.content.length > 0) ||
+            (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0);
+          const responseProgress =
+            (frame.type === "response.output_text.delta" ||
+              (typeof frame.type === "string" &&
+                frame.type.startsWith("response.function_call_arguments."))) &&
+            typeof frame.delta === "string" &&
+            frame.delta.length > 0;
+          if (!stallTimer) {
+            stallTimer = setTimeout(() => stopFor("stall"), stallBudgetMs);
+            stallTimer.unref();
+          } else if (chatProgress || responseProgress) {
+            stallTimer.refresh();
+          }
+          if (
+            ((typeof choice?.finish_reason === "string" && !!choice.finish_reason) ||
+              frame.type === "response.completed" ||
+              frame.type === "response.incomplete") &&
+            !graceTimer
+          ) {
+            finished = true;
+            clearTimeout(idleTimer);
+            if (stallTimer) clearTimeout(stallTimer);
+            graceTimer = setTimeout(() => stopFor("grace"), 5000);
+            graceTimer.unref();
+          }
+        }
         if (observeUsage && data && typeof data === "object") {
           const frame = data as { usage?: unknown; response?: { usage?: unknown } };
           const usage = readTokenUsage(frame.usage ?? frame.response?.usage);
@@ -310,10 +378,18 @@ async function agentAttempt(
       }
       diagnostic?.finish(requestSignal, "end");
     } catch (error) {
+      if (watchdog === "grace" && finished) {
+        yield doneFrame;
+        diagnostic?.finish(requestSignal, "done");
+        return;
+      }
       diagnostic?.finish(requestSignal, "error", error);
       throw idle.signal.aborted ? idle.signal.reason : error;
     } finally {
       clearTimeout(idleTimer);
+      if (firstEventTimer) clearTimeout(firstEventTimer);
+      if (stallTimer) clearTimeout(stallTimer);
+      if (graceTimer) clearTimeout(graceTimer);
       remote.destroy();
     }
   }
@@ -324,6 +400,22 @@ async function agentAttempt(
 }
 
 const doneFrame = Buffer.from("data: [DONE]\n\n");
+
+export function estimatePromptTokens(request: string) {
+  let tokens = 0;
+  for (const character of request) tokens += character.charCodeAt(0) < 128 ? 0.25 : 1;
+  return Math.ceil(tokens);
+}
+
+export function stallBudget(baseMs: number, promptTokens: number) {
+  const scaled =
+    promptTokens >= 100_000
+      ? Math.max(baseMs, 300_000)
+      : promptTokens >= 50_000
+        ? Math.max(baseMs, 240_000)
+        : baseMs;
+  return Math.min(scaled, 900_000);
+}
 
 export async function probeAgentStream(
   binding: AgentBinding,

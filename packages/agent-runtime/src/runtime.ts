@@ -180,10 +180,17 @@ export class LocalAgentRuntime {
     this.targets.assertSession(sessionId, scope);
     const run = this.store.getRun("1", runId);
     if (run.sessionId !== sessionId) throw new LocalAgentError("AGENT_SCOPE_DENIED");
-    const images = assetIds.length
-      ? await readSteerImages(this.store, this.targets, bridge, run, assetIds)
-      : [];
-    return this.engine.interject("1", runId, message, images);
+    let content = message;
+    let images: AttachmentCheck[] = [];
+    if (assetIds.length) {
+      try {
+        images = await readSteerImages(this.store, this.targets, bridge, run, assetIds);
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") throw error;
+        content = `${content.trim() || "请查看我发送的图片。"}\n（此条消息的附件已无法读取，请告诉用户。）`;
+      }
+    }
+    return this.engine.interject("1", runId, content, images);
   }
 
   async start(

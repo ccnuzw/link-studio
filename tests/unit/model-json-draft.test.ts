@@ -2,6 +2,7 @@ import { modelGenerationOptions } from "@link-studio/core";
 import { expect, it } from "vitest";
 import {
   decodeModelBody,
+  encodeModelBody,
   inspectOfflineBody,
   modelCapabilities,
 } from "../../src/renderer/settings/model-document";
@@ -165,4 +166,70 @@ it("无效字段可由表单修复；桌面旧包络与带 config 扩展的标�
   expect(
     merge({ ...body, config: { custom: true } }, body, { ...body, label: "新名" }).config,
   ).toEqual({ custom: true });
+});
+
+it("Agent 超时字段区分缺省与显式零值，并保留合法边界", () => {
+  const agent = {
+    ...body,
+    kind: "agent" as const,
+    capabilities: { prompt: { max_length: 1000 }, context: { window: 4096, output: 1024 } },
+  };
+  const decoded = decodeModelBody(agent, []);
+  expect(decoded.config.timeoutSeconds).toBeUndefined();
+  expect(decoded.config.contentStallTimeoutSeconds).toBeUndefined();
+  const encoded = encodeModelBody({
+    ...decoded,
+    enabled: decoded.enabled ?? false,
+    channel: decoded.channels[0]?.channel ?? "",
+    upstream: decoded.channels[0]?.upstream_model ?? "",
+  });
+  expect(encoded).not.toHaveProperty("idle_timeout");
+  expect(encoded).not.toHaveProperty("content_stall_timeout");
+
+  for (const [idle_timeout, content_stall_timeout] of [
+    ["10s", "30s"],
+    ["10m", "15m"],
+  ]) {
+    expect(
+      decodeModelBody({ ...agent, idle_timeout, content_stall_timeout }, []).config,
+    ).toMatchObject({
+      timeoutSeconds: idle_timeout === "10s" ? 10 : 600,
+      contentStallTimeoutSeconds: content_stall_timeout === "30s" ? 30 : 900,
+    });
+  }
+
+  for (const invalid of [
+    { idle_timeout: 0 },
+    { idle_timeout: "0s" },
+    { idle_timeout: "" },
+    { idle_timeout: "9.999s" },
+    { idle_timeout: "10m1ms" },
+    { content_stall_timeout: 0 },
+    { content_stall_timeout: "0s" },
+    { content_stall_timeout: "" },
+    { content_stall_timeout: "29.999s" },
+    { content_stall_timeout: "15m1ms" },
+  ])
+    expect(() => decodeModelBody({ ...agent, ...invalid }, [])).toThrow();
+
+  for (const field of ["idle_timeout", "content_stall_timeout"] as const)
+    expect(() => decodeModelBody({ ...body, [field]: 30 }, [])).toThrow();
+});
+
+it("旧 Agent 文档 round-trip 不凭空写入超时默认值", () => {
+  const raw = {
+    ...body,
+    kind: "agent" as const,
+    capabilities: { prompt: { max_length: 1000 }, context: { window: 4096, output: 1024 } },
+  };
+  const projected = decodeModelBody(raw, []);
+  const encoded = encodeModelBody({
+    ...projected,
+    enabled: projected.enabled ?? false,
+    channel: projected.channels[0]?.channel ?? "",
+    upstream: projected.channels[0]?.upstream_model ?? "",
+  });
+  const roundTrip = merge(raw, raw, encoded);
+  expect(roundTrip).not.toHaveProperty("idle_timeout");
+  expect(roundTrip).not.toHaveProperty("content_stall_timeout");
 });

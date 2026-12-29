@@ -104,6 +104,8 @@ const errors = {
   AGENT_TEST_NETWORK_FAILED: "无法连接供应商，请检查网络和服务端点。",
   AGENT_TEST_INVALID_STREAM: "未收到完整的流式文本，请检查模型的流式接口支持。",
   AGENT_TEST_TIMEOUT: "等待流式回复超时，请检查网络或供应商状态。",
+  AGENT_TEST_FIRST_EVENT_TIMEOUT: "连接已建立，但在预算时间内没有收到模型事件。",
+  AGENT_TEST_STALLED: "模型事件仍在到达，但正文或工具调用已停止增长。",
   AGENT_TEST_BUSY: "此模型的连接检测正在进行。",
   PROVIDER_OUTCOME_UNKNOWN: "请求结果未知，可到供应商控制台核对。",
   AGENT_APPROVAL_STALE: "审批已处理或失效，请查看最新会话状态。",
@@ -232,6 +234,10 @@ const englishErrors: Record<keyof typeof errors, string> = {
     "The text stream was incomplete. Check that the model supports streaming.",
   AGENT_TEST_TIMEOUT:
     "The streaming response timed out. Check your network or the provider status.",
+  AGENT_TEST_FIRST_EVENT_TIMEOUT:
+    "The connection opened, but no model event arrived within the allowed time.",
+  AGENT_TEST_STALLED:
+    "Model events are arriving, but text or tool-call output has stopped growing.",
   AGENT_TEST_BUSY: "A connection check for this model is already running.",
   PROVIDER_OUTCOME_UNKNOWN: "The request outcome is unknown. Check the provider dashboard.",
   AGENT_APPROVAL_STALE: "The approval was handled or expired. Check the latest conversation state.",

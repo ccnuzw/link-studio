@@ -260,6 +260,7 @@ export function DramaAssistant({
         providerId: model?.id ?? "active-run",
         sessionId,
         message: serializeModels(message, mentions ?? []).trim(),
+        replyLocale: locale,
         selection: [],
         runId: state?.activeRun,
         ...(dramaContext && { dramaContext }),

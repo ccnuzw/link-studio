@@ -799,6 +799,7 @@ function ModelEditorForm({
   );
   const [enabled, setEnabled] = useState(model?.enabled ?? false);
   const [durationDraft, setDurationDraft] = useState<string>();
+  const [stallDurationDraft, setStallDurationDraft] = useState<string>();
   const previewInputs = useTrialInputs();
   const [tab, setTab] = useState<Tab>("basic");
   const [json, setJson] = useState<string>();
@@ -1071,6 +1072,20 @@ function ModelEditorForm({
     (config.timeoutSeconds < 10 || config.timeoutSeconds > 600)
   )
     check("params", "timeoutSeconds", "必须在 10s – 10m 之间");
+  const stallDuration = stallDurationDraft ?? `${config.contentStallTimeoutSeconds ?? 180}s`;
+  const stallError = readDuration(stallDuration, false).error;
+  if (stallError) check("params", "contentStallTimeoutSeconds", stallError);
+  else if (
+    isAgent &&
+    config.contentStallTimeoutSeconds !== undefined &&
+    (config.contentStallTimeoutSeconds < 30 || config.contentStallTimeoutSeconds > 900)
+  )
+    check("params", "contentStallTimeoutSeconds", "必须在 30s – 15m 之间");
+  if (
+    config.contentStallTimeoutSeconds !== undefined &&
+    (!isAgent || config.contentStallTimeoutSeconds < 30 || config.contentStallTimeoutSeconds > 900)
+  )
+    check("params", "contentStallTimeoutSeconds", "必须在 30s – 15m 之间");
   if (
     !config.pricing?.input &&
     !config.pricing?.output &&
@@ -1088,6 +1103,7 @@ function ModelEditorForm({
         channel: "/channels/0/channel",
         protocol: legacy ? "/pluginHash" : "/channels/0/protocol",
         timeoutSeconds: legacy ? "/config/timeoutSeconds" : isAgent ? "/idle_timeout" : "/deadline",
+        contentStallTimeoutSeconds: "/content_stall_timeout",
         pricing: `${configRoot}/pricing`,
         durationRange: legacy ? "/config/params/duration/range" : "/capabilities/params/duration",
       };
@@ -1683,6 +1699,33 @@ function ModelEditorForm({
                     )}
                   </div>
                 </section>
+                {isAgent && (
+                  <section>
+                    <h3>正文停滞超时</h3>
+                    <label>
+                      默认 3 分钟，长上下文会自动增加停滞预算
+                      <input
+                        data-field="contentStallTimeoutSeconds"
+                        aria-label="正文停滞超时"
+                        placeholder="自定义，如 240s"
+                        aria-invalid={!!stallError}
+                        value={
+                          stallDurationDraft ??
+                          (config.contentStallTimeoutSeconds
+                            ? `${config.contentStallTimeoutSeconds}s`
+                            : "")
+                        }
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setStallDurationDraft(value);
+                          const parsed = readDuration(value, false);
+                          if (!parsed.error) patch({ contentStallTimeoutSeconds: parsed.seconds });
+                        }}
+                      />
+                      {stallError && <small>{stallError}</small>}
+                    </label>
+                  </section>
+                )}
                 <section>
                   <h3>能力与协议</h3>
                   <ModelProtocolPicker
@@ -1779,6 +1822,29 @@ function ModelEditorForm({
                     <small className="model-timeout-hint">10 秒 – 10 分钟，超时自动重试一次</small>
                   )}
                 </section>
+                {isAgent && (
+                  <section>
+                    <h3>正文停滞超时</h3>
+                    <label>
+                      默认 3 分钟，长上下文会自动增加停滞预算
+                      <input
+                        data-field="contentStallTimeoutSeconds"
+                        aria-label="正文停滞超时（秒）"
+                        type="number"
+                        min={30}
+                        max={900}
+                        value={config.contentStallTimeoutSeconds ?? 180}
+                        onChange={(event) =>
+                          patch({
+                            contentStallTimeoutSeconds:
+                              event.target.value === "" ? undefined : Number(event.target.value),
+                          })
+                        }
+                      />
+                      {hint("contentStallTimeoutSeconds")}
+                    </label>
+                  </section>
+                )}
                 {kindSelected && isLanguage && (
                   <ModelContext
                     config={config}

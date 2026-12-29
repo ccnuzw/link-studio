@@ -1,5 +1,5 @@
 import { MemoryStorage, type SetTimer } from "@earendil-works/pi-durable";
-import { AgentEngine, type PublishedEvent } from "../src/engine/engine.ts";
+import { AgentEngine, type EngineOptions, type PublishedEvent } from "../src/engine/engine.ts";
 import { createIdCodec } from "../src/ids.ts";
 import { createPlatform } from "../src/platform-client.ts";
 import { openStore, type AgentStore } from "../src/store/store.ts";
@@ -38,6 +38,7 @@ export async function withEngine(
     watchGraceMs?: number;
     watchPollMs?: number;
     web?: WebTools;
+    readSteerImages?: EngineOptions["readSteerImages"];
   } = {},
 ) {
   const g = await fakeGo(go);
@@ -65,6 +66,7 @@ export async function withEngine(
     baseUrl: g.url,
     serviceToken: TOKEN,
     web: opts.web,
+    readSteerImages: opts.readSteerImages,
     storage: new MemoryStorage(),
     codec,
     onEvent: (ev) => events.push(ev),

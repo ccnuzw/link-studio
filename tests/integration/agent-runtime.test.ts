@@ -312,9 +312,7 @@ it("等待审批的图片插话跨重启交给模型，按本轮模型和项目�
     message: "参考这张图",
     attachmentAssetIds: ["image-a"],
   };
-  await expect(client.request("interject", steer)).rejects.toMatchObject({
-    code: "AGENT_MEDIA_UNAVAILABLE",
-  });
+  await expect(client.request("interject", steer)).resolves.toBeUndefined();
   vision = true;
   await expect(
     client.request("interject", { ...steer, scope: { kind: "canvas", projectId: "project-b" } }),
@@ -323,6 +321,7 @@ it("等待审批的图片插话跨重启交给模型，按本轮模型和项目�
   await client.request("interject", steer);
   const history = await client.request<State>("state", query);
   expect(JSON.stringify(history.events)).not.toContain(bytes);
+  expect(JSON.stringify(history.events)).toContain("此条消息的附件已无法读取，请告诉用户");
   await client.close();
   client = await open();
   const [approval] = await client.request<Approval[]>("approvals", query);

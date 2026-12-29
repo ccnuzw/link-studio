@@ -1468,13 +1468,23 @@ export class AgentEngine {
         blocks.push({type:'text', text:`- ${steer.text}`});
         continue;
       }
-      const content = await this.#steerContent(a.run, steer);
-      if (typeof content === 'string') throw Err.unavailable();
+      let content: ReturnType<typeof inputContent>;
+      try {
+        content = await this.#steerContent(a.run, steer);
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") throw error;
+        content = `${steer.text}\n（此条消息的附件已无法读取，请告诉用户。）`;
+      }
+      if (typeof content === 'string') {
+        blocks.push({type:'text', text:`- ${content}`});
+        continue;
+      }
       blocks.push(...content);
     }
     const intro = `${text}\n\n用户在等待期间补充了：`;
-    const content = blocks.some(block => block.type === 'image') ? [{type:'text' as const, text:intro}, ...blocks]
-      : held.length ? `${intro}\n${held.map(([, steer]) => `- ${steer.text}`).join('\n')}` : text;
+    const content = held.length
+      ? [{ type: "text" as const, text: intro }, ...blocks]
+      : text;
     const sub = await a.conv.submit({ type: "input", content }, context);
     this.#emitRead(
       a,
@@ -1569,7 +1579,7 @@ export class AgentEngine {
     attachments: AttachmentCheck[] = [],
   ): Promise<void> {
     const run = this.#run(userId, runId);
-    const msg = text.trim();
+    const msg = text.trim() || (attachments.length ? "请查看我发送的图片。" : "");
     if (!msg) throw Err.invalidParams("消息不能为空");
     // 等审批：只落库、不交给 Pi，决定后续跑时再带给模型（等回答 waiting_input 不放开：前端会先拒绝那个提问）
     if (run.status === "waiting_approval")
@@ -1620,6 +1630,7 @@ export class AgentEngine {
    * 要么落在决定之前（续跑时从事件恢复），要么决定之后状态已是 running，走不到这里。
    */
   #holdInterject(userId: string, run: Run, msg: string, attachments: AttachmentCheck[]): void {
+    msg = msg.trim() || (attachments.length ? "请查看我发送的图片。" : "");
     if (this.#o.store.getRun(userId, run.id).status !== "waiting_approval") throw Err.state();
     const id = randomUUID();
     this.#emit(

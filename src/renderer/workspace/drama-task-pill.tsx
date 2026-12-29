@@ -353,9 +353,11 @@ export function DramaTaskPill({
       const reason =
         job.error_message === "AGENT_TEST_NETWORK_FAILED"
           ? t("dramaInternal.task.networkInterrupted", locale)
-          : job.error_message === "AGENT_TEST_HTTP_FAILED"
-            ? t("dramaInternal.task.serviceError", locale)
-            : t("dramaInternal.task.generationIncomplete", locale);
+          : job.error_message === "AGENT_TEST_STALLED"
+            ? t("dramaInternal.task.outputStalled", locale)
+            : job.error_message === "AGENT_TEST_HTTP_FAILED"
+              ? t("dramaInternal.task.serviceError", locale)
+              : t("dramaInternal.task.generationIncomplete", locale);
       const remaining = recovery.remaining.map((ep) => ep.episode_no);
       const remainingScope = episodeScope(remaining);
       task.detail = recovery.kept

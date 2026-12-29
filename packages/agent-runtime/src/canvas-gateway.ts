@@ -231,7 +231,7 @@ export function addCanvasGateway(
       return {
         model,
         tools,
-        system_prompt: `${workspacePrompts.canvas.join("\n")}\n只使用本轮提供的工具和参数。生成时每项只传 nodeId。用户跳过提问不代表授权。${web ? "本轮已允许检索公开资料。" : "本轮没有联网检索授权。"}${model.vision ? "" : "当前模型不能看图。"}${await skills.catalog(context)}`,
+        system_prompt: `${workspacePrompts.canvas.join("\n")}\n只使用本轮提供的工具和参数。生成时每项只传 nodeId。用户跳过提问不代表授权。${context.locale === "en-US" ? " Reply to the user in English." : " 请用中文回复用户。"}${web ? "本轮已允许检索公开资料。" : "本轮没有联网检索授权。"}${model.vision ? "" : "当前模型不能看图。"}${await skills.catalog(context)}`,
         first_message:
           request?.message &&
           canvasUserMessage(request.message, prepared?.catalog ?? {}, request.max_steps),

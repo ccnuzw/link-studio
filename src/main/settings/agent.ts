@@ -391,7 +391,8 @@ export class SettingsAgent {
         const message = this.registry.redact(action.message.trim());
         if (action.dramaContext && (mode !== "drama" || !dramaSnapshot || action.runId))
           throw new ProviderError("AGENT_SCOPE_DENIED");
-        if (!message.trim()) throw new ProviderError("AGENT_ARGUMENT_INVALID");
+        if (!message.trim() && !action.attachmentAssetIds?.length)
+          throw new ProviderError("AGENT_ARGUMENT_INVALID");
         if (mode !== "drama" && message.includes("@[")) {
           await this.bridge("canvas:check-message", { project: projectId, input: message });
         }
@@ -399,7 +400,14 @@ export class SettingsAgent {
           if (action.budgetCredits !== undefined) throw new ProviderError("AGENT_ARGUMENT_INVALID");
           if (action.referenceURL || action.documentIds?.length || action.allowWebResearch)
             throw new ProviderError("AGENT_REFERENCE_UNAVAILABLE");
-          await client.request("interject", { ...input, scope, message });
+          await client.request("interject", {
+            ...input,
+            scope,
+            message,
+            ...(action.attachmentAssetIds?.length && {
+              attachmentAssetIds: action.attachmentAssetIds,
+            }),
+          });
         } else {
           const provider = this.registry.provider(action.providerId);
           if (Array.from(message).length > (provider.config?.promptLimit ?? 24000))
@@ -446,10 +454,10 @@ export class SettingsAgent {
           await client.request("start", {
             ...input,
             scope,
-            message,
+            message: message || "请查看我发送的图片。",
             modelKey,
             attachments,
-            replyLocale: sessionLocale,
+            replyLocale: action.replyLocale ?? sessionLocale,
             ...(dramaSnapshot &&
               mode === "drama" && {
                 pageContext: {

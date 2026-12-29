@@ -25,6 +25,7 @@ import { RunPlanStrip } from "../assistant/run-plan-strip";
 import { RunStatusCard, showsContinue } from "../assistant/run-status-card";
 import { MissedSteer, SteerTray, useSteers } from "../assistant/steer-queue";
 import { useAssistantAction, useAssistantSession } from "../assistant/use-assistant-session";
+import { useLocale } from "../i18n";
 import { Activity } from "../settings/settings-assistant";
 import { settingsError } from "../settings/settings-page";
 import { AgentMarks } from "./agent-marks";
@@ -114,6 +115,7 @@ export function CanvasAssistant({
   jobs: GenerationJob[];
   openJobs: () => void;
 }) {
+  const locale = useLocale();
   const [sessionId, setSessionId] = useState("");
   const marks = useContext(AgentMarks);
   useEffect(() => {
@@ -408,6 +410,7 @@ export function CanvasAssistant({
         sessionId: target,
         providerId: model?.id ?? "active-run",
         message: prompt,
+        replyLocale: locale,
         selection: [],
         ...(!state?.activeRun && referenceURL.trim() && { referenceURL: referenceURL.trim() }),
         ...(!state?.activeRun && allowWebResearch && { allowWebResearch: true }),
