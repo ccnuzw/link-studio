@@ -27,8 +27,8 @@ const (
 	maxModelDeadline = 24 * time.Hour
 	// minIdleTimeout / maxIdleTimeout 是 Agent 模型「上游响应超时」的合法范围：
 	// 太短会把正常的推理等待当成故障，太长则用户要对着空白等很久才知道失败。
-	minIdleTimeout = 10 * time.Second
-	maxIdleTimeout = 10 * time.Minute
+	minIdleTimeout  = 10 * time.Second
+	maxIdleTimeout  = 10 * time.Minute
 	minContentStall = 30 * time.Second
 	maxContentStall = 15 * time.Minute
 	// maxUpstreamModelLen 是上游模型名的最大字符数。
@@ -77,7 +77,9 @@ func parseModel(body []byte) (*ModelConfig, []Issue) {
 	if !deadlineExplicit(tree) {
 		cfg.Deadline = Duration(DefaultModelDeadline)
 	}
-	validateModel(&cfg, &issues)
+	_, idleTimeoutExplicit := tree["idle_timeout"]
+	_, contentStallExplicit := tree["content_stall_timeout"]
+	validateModel(&cfg, idleTimeoutExplicit, contentStallExplicit, &issues)
 	if len(issues) > 0 {
 		return nil, issues
 	}
@@ -112,7 +114,7 @@ func (m *ModelConfig) normalize() {
 }
 
 // validateModel 校验模型配置的各个字段（deadline 的默认值已在调用前补好）。
-func validateModel(m *ModelConfig, issues *[]Issue) {
+func validateModel(m *ModelConfig, idleTimeoutExplicit, contentStallExplicit bool, issues *[]Issue) {
 	add := func(path, msg string) { *issues = append(*issues, Issue{Path: path, Message: msg}) }
 
 	if !modelKeyRe.MatchString(m.Key) {
@@ -134,8 +136,8 @@ func validateModel(m *ModelConfig, issues *[]Issue) {
 	if m.Deadline <= 0 || m.Deadline.D() > maxModelDeadline {
 		add("deadline", "必须大于 0 且不超过 24h（不填默认 30m）")
 	}
-	validateIdleTimeout(m, add)
-	validateContentStall(m, add)
+	validateIdleTimeout(m, idleTimeoutExplicit, add)
+	validateContentStall(m, contentStallExplicit, add)
 	validateChannels(m.Kind, m.Channels, add)
 	validateCapabilities(m.Kind, &m.Capabilities, issues)
 	if m.Kind == KindAgent && m.Capabilities.Video && (len(m.Channels) != 1 || m.Channels[0].Format() != APIFormatGemini) {
@@ -144,8 +146,8 @@ func validateModel(m *ModelConfig, issues *[]Issue) {
 	validatePricing(m.Kind, &m.Capabilities, &m.Pricing, m.Enabled, issues)
 }
 
-func validateContentStall(m *ModelConfig, add func(path, msg string)) {
-	if m.ContentStall == 0 {
+func validateContentStall(m *ModelConfig, explicit bool, add func(path, msg string)) {
+	if !explicit {
 		return
 	}
 	if m.Kind != KindAgent {
@@ -157,9 +159,9 @@ func validateContentStall(m *ModelConfig, add func(path, msg string)) {
 	}
 }
 
-// validateIdleTimeout 校验 Agent 模型的上游响应超时：只有 Agent 模型走 LLM 网关，别的种类写了也不会生效，直接拒绝免得误导；0 表示用平台默认值。
-func validateIdleTimeout(m *ModelConfig, add func(path, msg string)) {
-	if m.IdleTimeout == 0 {
+// validateIdleTimeout 校验 Agent 模型的上游响应超时：只有 Agent 模型走 LLM 网关，别的种类写了也不会生效，直接拒绝免得误导。
+func validateIdleTimeout(m *ModelConfig, explicit bool, add func(path, msg string)) {
+	if !explicit {
 		return
 	}
 	if m.Kind != KindAgent {

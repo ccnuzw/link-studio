@@ -4083,6 +4083,53 @@ describe("S3 设置持久化", () => {
       }
     });
   });
+  it("Agent 文档保存区分超时字段缺省与显式零值", async () => {
+    await withRegistry(async ({ registry, input }) => {
+      const channel = registry.channelSave({
+        fields: {
+          name: "超时字段",
+          endpoint: input.fields.endpoint,
+          allowLocal: true,
+          enabled: true,
+          sort: 100,
+          headers: [],
+        },
+        expectedRevision: 0,
+        approve: true,
+      });
+      const base = {
+        key: "agent-timeout-document",
+        kind: "agent" as const,
+        label: "Agent 超时",
+        sort: 100,
+        channels: [{ channel: channel.id, upstream_model: "fixture-agent" }],
+      };
+      const save = {
+        channelId: channel.id,
+        channelRevision: channel.revision,
+        expectedRevision: 0,
+        upstreamModel: "ignored-by-document",
+        settings: { api: "chat_completions" },
+        config: { kind: "agent" as const, name: "ignored", sort: 100, description: "" },
+        enabled: false,
+      };
+      const saved = registry.modelSave({ ...save, documentText: JSON.stringify(base) });
+      expect(registry.agentModel(saved.id).body).not.toHaveProperty("idle_timeout");
+      expect(registry.agentModel(saved.id).body).not.toHaveProperty("content_stall_timeout");
+
+      for (const document of [
+        { ...base, key: "agent-idle-zero", idle_timeout: 0 },
+        { ...base, key: "agent-stall-zero", content_stall_timeout: 0 },
+      ])
+        expect(() =>
+          registry.modelSave({
+            ...save,
+            documentText: JSON.stringify(document),
+          }),
+        ).toThrow("MODEL_DOCUMENT_INVALID");
+    });
+  });
+
   it("创建双凭证渠道并迁移模型，冲突回滚，迁移后仅使用目标渠道凭证", async () => {
     await withRegistry(async ({ registry, input, failEncryption }) => {
       const fields = {

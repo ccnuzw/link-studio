@@ -326,9 +326,14 @@ export function decodeModelBody(raw: unknown, plugins: readonly PluginView[]) {
   const time = raw.kind === "agent" ? raw.idle_timeout : raw.deadline;
   if (time !== undefined && time !== "") {
     const parsed = readDuration(typeof time === "number" ? `${time}s` : time, raw.kind === "agent");
-    if (parsed.error)
-      throw new DocumentIssue(raw.kind === "agent" ? "/idle_timeout" : "/deadline", parsed.error);
+    if (parsed.error || parsed.seconds === undefined)
+      throw new DocumentIssue(
+        raw.kind === "agent" ? "/idle_timeout" : "/deadline",
+        parsed.error ?? "时长不能为空",
+      );
     config.timeoutSeconds = parsed.seconds;
+  } else if (raw.kind === "agent" && raw.idle_timeout !== undefined) {
+    throw new DocumentIssue("/idle_timeout", "必须在 10s – 10m 之间");
   }
   if (raw.content_stall_timeout !== undefined && raw.content_stall_timeout !== "") {
     if (raw.kind !== "agent")
@@ -342,6 +347,8 @@ export function decodeModelBody(raw: unknown, plugins: readonly PluginView[]) {
     if (stall.error || stall.seconds === undefined || stall.seconds < 30 || stall.seconds > 900)
       throw new DocumentIssue("/content_stall_timeout", stall.error ?? "必须在 30s – 15m 之间");
     config.contentStallTimeoutSeconds = stall.seconds;
+  } else if (raw.content_stall_timeout !== undefined) {
+    throw new DocumentIssue("/content_stall_timeout", "必须在 30s – 15m 之间");
   }
   if (caps?.ops) config.modes = caps.ops;
   if (caps?.context?.window !== undefined) config.contextWindow = caps.context.window;
