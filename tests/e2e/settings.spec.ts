@@ -2628,7 +2628,7 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
     await page.getByRole("button", { name: "导出", exact: true }).click();
     const final = page.getByRole("dialog", { name: "导出成片" });
     await expect(final).toBeVisible();
-    await expect(final.getByRole("button", { name: "导出 MP4" })).toBeVisible();
+    await expect(final.getByRole("button", { name: /^(?:重新)?合成并导出$/ })).toBeVisible();
     await expect.poll(() => boardCounts).toEqual([0, 0, 0]);
     await stage(page, "片场");
     await shot().click();
@@ -2637,7 +2637,9 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
     await expect(page.getByRole("region", { name: "成片预览" })).toBeVisible();
     await page.getByRole("button", { name: "导出", exact: true }).click();
     await expect(
-      page.getByRole("dialog", { name: "导出成片" }).getByRole("button", { name: "导出 MP4" }),
+      page
+        .getByRole("dialog", { name: "导出成片" })
+        .getByRole("button", { name: /^(?:重新)?合成并导出$/ }),
     ).toBeVisible();
     await stage(page, "片场");
     await shot().click();
