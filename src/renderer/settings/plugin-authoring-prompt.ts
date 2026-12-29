@@ -55,7 +55,7 @@ ctx = {
   headers: { "X-Foo": "bar" },      // 禁止 Authorization、Cookie、Host 等；鉴权由宿主注入
   json: { ... },                    // 请求体；与 form / multipart（见附录）三选一，都不写表示无请求体
   responseType: "json",             // json(默认) / text / binary（见附录）
-  timeout: 30                       // 秒，默认 30，上限 120
+  timeout: 30                       // 秒，默认 30，上限 86400
 }
 - 文件引用：json 里任意位置可以写 { __fileRef: ctx.input.images[0], as: "url" }，宿主替换成自有存储的签名地址（as 还可取 base64 / dataUrl，上游明确要求时才用）。引用字符串取 ctx.input 里的原值，不要自己拼。请求体 ≤1MB。
 

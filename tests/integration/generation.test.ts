@@ -468,6 +468,164 @@ describe.skipIf(process.platform !== "darwin")("S4 持久生成与画布助手",
     ).toMatchObject({ text: "雨停了。" });
     expect(calls).toEqual(["POST /v1/responses"]);
   });
+  it("文本任务取消与提交结果未知都会恢复提交前正文和采用版本", async () => {
+    const profile = configure("openai", undefined, "fixture", { api: "chat_completions" });
+    const previous = {
+      id: "previous:0",
+      kind: "text" as const,
+      text: "旧稿",
+      model: "fixture",
+      createdAt: "2026-12-29T00:00:00.000Z",
+    };
+    const original = {
+      ...node("script", "script"),
+      data: {
+        kind: "script" as const,
+        label: "对白",
+        text: previous.text,
+        textStatus: "done" as const,
+        outputs: [previous],
+        activeOutputId: previous.id,
+      },
+    };
+    await edit(original);
+    const data = () =>
+      store.getCanvas().canvas.nodes.find((entry) => entry.id === original.id)?.data;
+
+    await service.stop(store);
+    const pump = vi.spyOn(service, "start").mockImplementation(() => {});
+    const cancelled = { id: randomUUID(), input: input(profile, original.id) };
+    await service.submit(store, [cancelled]);
+    expect(data()).toMatchObject({ text: "", textStatus: "idle", outputs: [previous] });
+    expect(data()).not.toHaveProperty("activeOutputId");
+    await service.cancel(store, cancelled.id);
+    expect(data()).toMatchObject(original.data);
+    pump.mockRestore();
+
+    provider = (request) => request.socket.destroy();
+    const unknown = { id: randomUUID(), input: input(profile, original.id) };
+    await service.submit(store, [unknown]);
+    expect(await wait(unknown.id, "outcome_unknown")).toMatchObject({
+      error: "JOB_OUTCOME_UNKNOWN",
+      canRecheck: false,
+    });
+    expect(data()).toMatchObject(original.data);
+
+    await service.stop(store);
+    const again = vi.spyOn(service, "start").mockImplementation(() => {});
+    const edited = { id: randomUUID(), input: input(profile, original.id) };
+    await service.submit(store, [edited]);
+    expect(data()).toMatchObject({ text: "", textStatus: "idle" });
+    const { activeOutputId: _activeOutputId, ...editedData } = original.data;
+    await store.applyCanvasOperations({
+      operationId: randomUUID(),
+      expectedCanvasRevision: store.getCanvas().canvasRevision,
+      operations: [
+        {
+          type: "putNode",
+          node: { ...original, data: { ...editedData, text: "人工改稿" } },
+        },
+      ],
+    });
+    await service.cancel(store, edited.id);
+    expect(data()).toMatchObject({ text: "人工改稿" });
+    expect(data()).not.toHaveProperty("activeOutputId");
+    again.mockRestore();
+  });
+
+  it("异步文本任务结果未知恢复原稿，复查时重新清空并绑定新稿", async () => {
+    const previous = {
+      id: "previous:0",
+      kind: "text" as const,
+      text: "旧稿",
+      model: "fixture",
+      createdAt: "2026-12-29T00:00:00.000Z",
+    };
+    const original = {
+      ...node("script", "script"),
+      data: {
+        kind: "script" as const,
+        label: "对白",
+        text: previous.text,
+        textStatus: "done" as const,
+        outputs: [previous],
+        activeOutputId: previous.id,
+      },
+    };
+    await edit(original);
+    const data = () =>
+      store.getCanvas().canvas.nodes.find((entry) => entry.id === original.id)?.data;
+    const plugin = await registry.draft(`module.exports = {
+      meta: { apiVersion: 1, key: "fixture-text-async", name: "Fixture Text", auth: { type: "bearer" }, endpoints: { text: { mode: "async", method: "POST", path: "/v1/text" } }, poll: { firstDelay: 0.01, interval: 0.01, maxInterval: 0.02, jitter: 0 } },
+      buildSubmitRequest: function (ctx) { return { method: "POST", path: "/v1/text", json: { prompt: ctx.input.prompt } }; },
+      parseSubmitResponse: function (ctx, resp) { return { providerTaskId: String(resp.body.id) }; },
+      buildQueryRequest: function (ctx) { return { method: "GET", path: "/v1/text/" + ctx.task.providerTaskId }; },
+      parseQueryResponse: function (ctx, resp) {
+        if (resp.body.status === "done") return { status: "succeeded", outputs: [resp.body.text] };
+        if (resp.body.status === "failed") return { status: "failed", error: "上游失败" };
+        return { status: "running" };
+      },
+    };`);
+    const channel = generationChannel();
+    const model = registry.modelSave({
+      expectedRevision: 0,
+      channelId: channel.id,
+      channelRevision: channel.revision,
+      pluginHash: plugin.hash,
+      upstreamModel: "fixture",
+      enabled: true,
+      settings: {},
+      config: { kind: "text", name: "异步文本", description: "", sort: 0 },
+    });
+    let failQuery = true;
+    provider = (request, response) => {
+      if (request.method === "POST") response.end(JSON.stringify({ id: "remote-text" }));
+      else if (failQuery) request.socket.destroy();
+      else response.end(JSON.stringify({ status: "done", text: "新一版对白" }));
+    };
+    const entry = { id: randomUUID(), input: input(model, original.id) };
+    await service.submit(store, [entry]);
+    expect(await wait(entry.id, "outcome_unknown")).toMatchObject({
+      error: "JOB_OUTCOME_UNKNOWN",
+      canRecheck: true,
+    });
+    expect(data()).toMatchObject(original.data);
+
+    await service.stop(store);
+    const pump = vi.spyOn(service, "start").mockImplementation(() => {});
+    failQuery = false;
+    await service.recheck(store, entry.id);
+    expect(data()).toMatchObject({ text: "", textStatus: "idle", outputs: [previous] });
+    expect(data()).not.toHaveProperty("activeOutputId");
+    pump.mockRestore();
+    service.start(store);
+    expect(await wait(entry.id, "succeeded")).toMatchObject({ bound: true });
+    expect(data()).toMatchObject({
+      text: "新一版对白",
+      textStatus: "done",
+      activeOutputId: `${entry.id}:0`,
+    });
+  });
+
+  it("无渠道且未显式配置 timeout 时不新增默认硬 deadline", async () => {
+    await edit(node("sample"));
+    const profile = configure();
+    let pending: ServerResponse | undefined;
+    provider = (_request, response) => {
+      pending = response;
+    };
+    const entry = { id: randomUUID(), input: input(profile) };
+    await service.submit(store, [entry]);
+    await expect
+      .poll(() => store.snapshot.jobs[entry.id])
+      .toMatchObject({
+        status: "submitting",
+        submittedAt: expect.any(String),
+      });
+    expect(store.snapshot.jobs[entry.id]).not.toHaveProperty("deadline");
+    pending?.destroy();
+  });
+
   it("文本任务失败清空旧稿，成功清除错误，迟到的失败不会覆盖新稿", async () => {
     const profile = configure("openai", undefined, "fixture", { api: "chat_completions" });
     const initial = {

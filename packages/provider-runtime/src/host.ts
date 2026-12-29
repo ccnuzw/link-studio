@@ -337,7 +337,7 @@ export async function buildHostRequest(
     url: url.href,
     headers,
     body,
-    timeoutMs: Math.min(timeout, 120) * 1000,
+    timeoutMs: Math.min(timeout, 86_400) * 1000,
     responseType,
   };
 }
