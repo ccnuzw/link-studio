@@ -162,6 +162,42 @@ test("个人库选择授权：另一项目删除源文件夹后已选素材仍�
         selectionToken: selection.selectionToken,
       }),
     ).toMatchObject({ asset: { metadata: { libraryItemId: libraryItem.assetId } } });
+
+    const retryItem = await ok(sourceInvoke, "registerLibrary", {
+      projectHandle: source.projectHandle,
+      assetId: imported.asset.assetId,
+    });
+    const retrySelection = await ok(targetInvoke, "authorizeLibrarySelection", {
+      projectHandle: target.projectHandle,
+      itemId: retryItem.assetId,
+    });
+    const library = (
+      ipc as unknown as {
+        library: { attach: (...args: unknown[]) => Promise<unknown> };
+      }
+    ).library;
+    const attach = library.attach;
+    library.attach = vi.fn().mockRejectedValue(new Error("simulated copy failure"));
+    try {
+      expect(
+        await targetInvoke("attachLibrary", {
+          projectHandle: target.projectHandle,
+          itemId: retryItem.assetId,
+          operationId: randomUUID(),
+          selectionToken: retrySelection.selectionToken,
+        }),
+      ).toMatchObject({ ok: false });
+    } finally {
+      library.attach = attach;
+    }
+    expect(
+      await targetInvoke("attachLibrary", {
+        projectHandle: target.projectHandle,
+        itemId: retryItem.assetId,
+        operationId: randomUUID(),
+        selectionToken: retrySelection.selectionToken,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "ASSET_NOT_FOUND" } });
   } finally {
     await ok(targetInvoke, "close", { projectHandle: target.projectHandle });
     await ok(sourceInvoke, "close", { projectHandle: source.projectHandle });

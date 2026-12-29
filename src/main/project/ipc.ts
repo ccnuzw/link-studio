@@ -3114,11 +3114,10 @@ export class ProjectIpc {
           if (grant) this.librarySelections.delete(selectionToken);
           throw new ProjectError("ASSET_NOT_FOUND", "个人库素材选择授权已失效");
         }
-        const value = await this.coordinator.withStore(id, projectHandle, (store) =>
-          this.library.attach(store, itemId, operationId, mediaSignal, grant?.sha256),
-        );
         if (selectionToken) this.librarySelections.delete(selectionToken);
-        return value as ProjectValues[Method];
+        return (await this.coordinator.withStore(id, projectHandle, (store) =>
+          this.library.attach(store, itemId, operationId, mediaSignal, grant?.sha256),
+        )) as ProjectValues[Method];
       }
       case "captureCanvasClipboard": {
         const { projectHandle, assetIds } = request as ProjectRequest<"captureCanvasClipboard">;
