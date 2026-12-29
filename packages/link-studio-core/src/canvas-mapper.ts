@@ -8,6 +8,7 @@ import {
   CanvasShot,
   CanvasViewport,
   CreativeCanvasNode,
+  CreativeData,
   groupHue,
   maxStoryboardShots,
 } from "./canvas.ts";
@@ -17,7 +18,8 @@ import { DirectorScene, validDirectorScene } from "./director.ts";
 import type { JsonValue, ProjectState } from "./project.ts";
 
 type WebRecord = Record<string, unknown>;
-type ResolveAsset = (sourceId: string, kind: "image" | "video" | "audio") => string | undefined;
+type AssetKind = "image" | "video" | "audio";
+export type ResolveAsset = (sourceId: string, kind: AssetKind | "any") => string | undefined;
 const mediaKinds = new Set(["image", "video", "audio"]);
 
 function asRecord(value: unknown): WebRecord {
@@ -26,6 +28,49 @@ function asRecord(value: unknown): WebRecord {
 
 function safeLabel(value: unknown, fallback: string) {
   return typeof value === "string" ? value.slice(0, 255) : fallback;
+}
+
+export function mapDramaTimeline(
+  value: unknown,
+  resolveAsset: ResolveAsset,
+): NonNullable<CreativeData["dramaTimeline"]> | undefined {
+  if (!Value.Check(CreativeData.properties.dramaTimeline, value)) return undefined;
+  const { timeline } = value;
+  const mapped: NonNullable<CreativeData["dramaTimeline"]> = {
+    episodeNo: value.episodeNo,
+    timeline: {
+      ...timeline,
+      ...(timeline.imports && {
+        imports: timeline.imports.flatMap((hash) => {
+          const assetId = resolveAsset(hash, "any");
+          return assetId ? [assetId] : [];
+        }),
+      }),
+      tracks: timeline.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.map((clip) => {
+          const kind = clip.type === "text" ? "any" : clip.type;
+          let ref = clip.ref;
+          if (typeof ref === "string" && ref.startsWith("asset:")) {
+            const assetId = resolveAsset(ref.slice(6), kind);
+            ref = assetId ? `asset:${assetId}` : null;
+          }
+          let host = clip.host;
+          if (host && typeof host.assetId === "string") {
+            const assetId = resolveAsset(host.assetId, kind);
+            if (assetId) host = { ...host, assetId };
+            else if (host.kind === "asset") host = null;
+            else {
+              const { assetId: _missing, ...rest } = host;
+              host = rest;
+            }
+          }
+          return { ...clip, ref, host };
+        }),
+      })),
+    },
+  };
+  return Value.Check(CreativeData.properties.dramaTimeline, mapped) ? mapped : undefined;
 }
 
 export function mapCanvas(input: unknown, resolveAsset: ResolveAsset): ProjectState["canvas"] {
@@ -108,11 +153,11 @@ export function mapCanvas(input: unknown, resolveAsset: ResolveAsset): ProjectSt
             ? "script"
             : kind;
       const params = asRecord(data.params);
-      const generationParams = mediaKinds.has(kind) ? importCanvasParameters(params) : {};
-      const modelKey =
-        (kind === "script" || mediaKinds.has(kind)) && Value.Check(CanvasModelKey, data.model)
-          ? data.model
-          : undefined;
+      const generationParams =
+        mediaKinds.has(mediaKind) || kind === "storyboard" || kind === "director"
+          ? importCanvasParameters(params)
+          : {};
+      const modelKey = Value.Check(CanvasModelKey, data.model) ? data.model : undefined;
       const prompt = params.prompt ?? data.prompt;
       const manualReferenceIds = new Set<string>();
       for (const type of ["image", "video", "audio"] as const) {
@@ -228,6 +273,16 @@ export function mapCanvas(input: unknown, resolveAsset: ResolveAsset): ProjectSt
       const thumbId = asRecord(asRecord(data.scene).thumb).assetId;
       const directorThumbnailId =
         director && typeof thumbId === "string" ? resolveAsset(thumbId, "image") : undefined;
+      const drama =
+        data.drama !== undefined && Value.Check(CreativeData.properties.drama, data.drama)
+          ? data.drama
+          : undefined;
+      const shotId =
+        (mediaKind === "image" || mediaKind === "video") &&
+        Value.Check(CreativeData.properties.shotId, data.shotId)
+          ? data.shotId
+          : undefined;
+      const dramaTimeline = mapDramaTimeline(data.dramaTimeline, resolveAsset);
       const node = {
         id,
         type: "creative",
@@ -286,6 +341,9 @@ export function mapCanvas(input: unknown, resolveAsset: ResolveAsset): ProjectSt
           ...(storyboard ? { storyboard: [...storyboard.values()] } : {}),
           ...(director ? { director } : {}),
           ...(directorThumbnailId && { directorThumbnailId }),
+          ...(drama ? { drama } : {}),
+          ...(shotId ? { shotId } : {}),
+          ...(dramaTimeline ? { dramaTimeline } : {}),
         },
       };
       if ((kind !== "director" || director) && Value.Check(CreativeCanvasNode, node)) {

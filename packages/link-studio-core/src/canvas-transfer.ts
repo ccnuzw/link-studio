@@ -2,6 +2,7 @@ import { Value } from "@sinclair/typebox/value";
 import {
   CanvasGroup,
   CreativeCanvasNode,
+  type CreativeData,
   type ProjectCanvasView,
   restoreMediaVersion,
 } from "./canvas.ts";
@@ -26,10 +27,64 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
+type RegisterAsset = (id?: string) => ProjectAsset | undefined;
+
+function exportDramaTimeline(
+  value: NonNullable<CreativeData["dramaTimeline"]>,
+  register: RegisterAsset,
+): Record<string, unknown> {
+  const digest = (id: string) => register(id)?.sha256;
+  const { timeline } = value;
+  return {
+    episodeNo: value.episodeNo,
+    timeline: {
+      ...timeline,
+      ...(timeline.imports && {
+        imports: timeline.imports.flatMap((id) => {
+          const hash = digest(id);
+          return hash ? [hash] : [];
+        }),
+      }),
+      tracks: timeline.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.map((clip) => {
+          let ref = clip.ref;
+          if (typeof ref === "string" && ref.startsWith("asset:")) {
+            const hash = digest(ref.slice(6));
+            ref = hash ? `asset:${hash}` : null;
+          }
+          let host = clip.host;
+          if (host && typeof host.assetId === "string") {
+            const hash = digest(host.assetId);
+            if (hash) host = { ...host, assetId: hash };
+            else if (host.kind === "asset") host = null;
+            else {
+              const { assetId: _missing, ...rest } = host;
+              host = rest;
+            }
+          }
+          return { ...clip, ref, host };
+        }),
+      })),
+    },
+  };
+}
+
+function isDramaProjectCanvas(canvas: ProjectCanvasView) {
+  return canvas.nodes.some(
+    (node) =>
+      node.type === "creative" &&
+      node.data.drama &&
+      ("scriptDocument" in node.data.drama || "segmentVideo" in node.data.drama),
+  );
+}
+
 function exportCanvasTransfer(
   format: typeof LINK_STUDIO_CANVAS_FORMAT,
   ...[canvas, title, assets]: CanvasExportInput
 ): CanvasExportResult {
+  if (isDramaProjectCanvas(canvas))
+    throw new Error("短剧画布不支持导出为画布交换文件；请先在短剧工作区转为独立画布后再导出");
   const byId = new Map(
     assets.filter((asset) => asset.availability === "ready").map((asset) => [asset.assetId, asset]),
   );
@@ -84,11 +139,14 @@ function exportCanvasTransfer(
         : source.storyboard
           ? "storyboard"
           : source.kind;
+    const capability = role
+      ? "image"
+      : source.director || source.storyboard
+        ? "script"
+        : source.kind;
     const data: Record<string, unknown> = { kind, label: source.label };
-    if (kind === "script" || kind === "image" || kind === "video" || kind === "audio") {
-      const modelKey = source.generation?.modelKey ?? source.generation?.providerId;
-      if (modelKey) data.model = modelKey;
-    }
+    const modelKey = source.generation?.modelKey ?? source.generation?.providerId;
+    if (modelKey) data.model = modelKey;
     if (source.uploaded) data.uploaded = true;
     if (source.uploadFailed) Object.assign(data, { status: "error", error: "上传失败，请重试" });
     if (source.mediaAspect !== undefined) data.mediaAspect = source.mediaAspect;
@@ -102,7 +160,7 @@ function exportCanvasTransfer(
         data.taskId = source.textFailureTask.id;
         data.errorTaskRef = source.textFailureTask.reference;
       }
-    } else if (kind === "image" || kind === "video" || kind === "audio") {
+    } else {
       const refs: Record<string, string[]> = {};
       const paramAssets: Record<string, unknown> = {};
       for (const id of source.manualReferenceIds ?? []) {
@@ -159,6 +217,11 @@ function exportCanvasTransfer(
           };
         }),
       };
+    if (source.drama) data.drama = source.drama;
+    if (source.shotId && (capability === "image" || capability === "video"))
+      data.shotId = source.shotId;
+    if (source.dramaTimeline)
+      data.dramaTimeline = exportDramaTimeline(source.dramaTimeline, register);
     const active =
       source.outputs?.find((item) => item.id === source.activeOutputId) ?? source.outputs?.at(-1);
     const output = register(active?.assetId);
@@ -246,17 +309,16 @@ export function prepareCanvasImport(value: unknown, assets: readonly ProjectAsse
     assets.filter((asset) => asset.availability === "ready").map((asset) => [asset.sha256, asset]),
   );
   const missing = new Set<string>();
-  const lookup = (hash: string, kind: ProjectAsset["mediaType"]) => {
+  const lookup = (hash: string, kind: ProjectAsset["mediaType"] | "any") => {
     if (!Object.hasOwn(manifest, hash)) throw new Error("节点引用的素材不在文件清单中");
     const info = record(manifest[hash]);
     const asset = available.get(hash);
-    if (
-      asset &&
-      asset.mediaType === kind &&
-      info.kind === kind &&
-      asset.sizeBytes === info.byteSize
-    )
-      return asset.assetId;
+    const kindMatches =
+      kind === "any"
+        ? (info.kind === "image" || info.kind === "video" || info.kind === "audio") &&
+          asset?.mediaType === info.kind
+        : asset?.mediaType === kind && info.kind === kind;
+    if (asset && kindMatches && asset.sizeBytes === info.byteSize) return asset.assetId;
     missing.add(hash);
     return undefined;
   };
