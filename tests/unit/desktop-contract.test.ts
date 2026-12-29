@@ -7,6 +7,7 @@ import {
   ProjectRequests,
   SettingsChannels,
 } from "@link-studio/core";
+import { Value } from "@sinclair/typebox/value";
 import { describe, expect, it } from "vitest";
 import { settingsRequests } from "../../packages/link-studio-core/src/settings-api";
 import { getAppInfo } from "../../src/main/app-info";
@@ -59,6 +60,35 @@ describe("IPC 通道契约", () => {
       expect(SettingsChannels[method as keyof typeof SettingsChannels]).toBe(
         `link-studio:settings:${method}`,
       );
+  });
+
+  it("个人库选择授权与引入令牌都绑定声明字段", () => {
+    const requestId = randomUUID();
+    const projectHandle = randomUUID();
+    const itemId = randomUUID();
+    const selectionToken = randomUUID();
+    expect(
+      Value.Check(ProjectRequests.authorizeLibrarySelection, { requestId, projectHandle, itemId }),
+    ).toBe(true);
+    expect(
+      Value.Check(ProjectRequests.attachLibrary, {
+        requestId,
+        projectHandle,
+        itemId,
+        operationId: randomUUID(),
+        selectionToken,
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(ProjectRequests.attachLibrary, {
+        requestId,
+        projectHandle,
+        itemId,
+        operationId: randomUUID(),
+        selectionToken,
+        extra: true,
+      }),
+    ).toBe(false);
   });
 });
 

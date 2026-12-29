@@ -595,8 +595,17 @@ export const ProjectRequests = {
     },
     { additionalProperties: false },
   ),
+  authorizeLibrarySelection: Type.Object(
+    { ...assetSession, itemId: Identifier },
+    { additionalProperties: false },
+  ),
   attachLibrary: Type.Object(
-    { ...assetSession, itemId: Identifier, operationId: Identifier },
+    {
+      ...assetSession,
+      itemId: Identifier,
+      operationId: Identifier,
+      selectionToken: Type.Optional(Identifier),
+    },
     { additionalProperties: false },
   ),
   captureCanvasClipboard: Type.Object(
@@ -809,6 +818,7 @@ export const ProjectChannels = {
   cancelGlobalImport: "link-studio:library:cancelGlobalImport",
   registerLibrary: "link-studio:library:register",
   attachOfficialVoice: "link-studio:assets:attachOfficialVoice",
+  authorizeLibrarySelection: "link-studio:library:authorizeSelection",
   attachLibrary: "link-studio:library:attach",
   createLibraryFolder: "link-studio:library:createFolder",
   listLibraryFolders: "link-studio:library:listFolders",
@@ -1138,6 +1148,7 @@ export interface ProjectValues {
   renameLibraryItem: { updated: true; name: string };
   registerLibrary: ProjectAsset;
   attachOfficialVoice: ProjectValues["attachImage"];
+  authorizeLibrarySelection: { selectionToken: string };
   attachLibrary: ProjectValues["attachImage"];
   removeAsset: { removed: true; revision: number };
   getAssetPreview: { url: string; mimeType: string };

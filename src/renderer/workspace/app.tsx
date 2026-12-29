@@ -4993,12 +4993,23 @@ export function App() {
     updateRevision(projectHandle, revision);
     return asset;
   };
-  const attachLibrary = async (itemId: string) => {
+  const authorizeLibrarySelection = async (itemId: string) => {
+    const { projectHandle } = projectSession;
+    const result = await window.desktop.projects.authorizeLibrarySelection({
+      projectHandle,
+      itemId,
+    });
+    if (!result.ok || currentProjectHandle.current !== projectHandle)
+      throw new Error("个人库素材选择授权失败");
+    return result.value.selectionToken;
+  };
+  const attachLibrary = async (itemId: string, selectionToken?: string) => {
     const { projectHandle } = projectSession;
     const result = await window.desktop.projects.attachLibrary({
       projectHandle,
       itemId,
       operationId: crypto.randomUUID(),
+      ...(selectionToken && { selectionToken }),
     });
     if (!result.ok || currentProjectHandle.current !== projectHandle)
       throw new Error("个人库素材引入失败");
@@ -5313,6 +5324,7 @@ export function App() {
     projectName: projectSession.name,
     importing,
     attachFiled,
+    authorizeLibrarySelection,
     attachLibrary,
     upload: uploadPickerFile,
     feedback: projectError && <p role="alert">{projectError}</p>,

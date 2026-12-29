@@ -117,6 +117,7 @@ export function AssetPickerDialog({
   attachOfficialVoice,
   voicesFirst,
   attachFiled,
+  authorizeLibrarySelection,
   attachLibrary,
   upload,
   close,
@@ -138,7 +139,8 @@ export function AssetPickerDialog({
   attachOfficialVoice?: (file: string) => Promise<ProjectAsset>;
   voicesFirst?: boolean;
   attachFiled?: (file: FiledChoice["filed"]) => Promise<ProjectAsset>;
-  attachLibrary?: (itemId: string) => Promise<ProjectAsset>;
+  authorizeLibrarySelection?: (itemId: string) => Promise<string>;
+  attachLibrary?: (itemId: string, selectionToken?: string) => Promise<ProjectAsset>;
   upload: PickerUpload;
   close: () => void;
   confirm: (assets: ProjectAsset[]) => void | Promise<void> | Promise<string | undefined>;
@@ -351,10 +353,24 @@ export function AssetPickerDialog({
       element?.close();
     };
   }, [uploads]);
-  const remoteChoices = useRef(new WeakSet<ProjectAsset>());
-  const toggle = (asset: ProjectAsset | FiledChoice | VoiceChoice) => {
-    if (!("filed" in asset) && !("official" in asset) && remoteItems.has(asset.assetId))
-      remoteChoices.current.add(asset);
+  const remoteChoices = useRef(new WeakMap<ProjectAsset, string>());
+  const toggle = async (asset: ProjectAsset | FiledChoice | VoiceChoice) => {
+    const alreadySelected = selection.current.some((item) => item.assetId === asset.assetId);
+    if (
+      !alreadySelected &&
+      !("filed" in asset) &&
+      !("official" in asset) &&
+      remoteItems.has(asset.assetId)
+    ) {
+      try {
+        const token = await authorizeLibrarySelection?.(asset.assetId);
+        if (!token || !live.current) return;
+        remoteChoices.current.set(asset, token);
+      } catch {
+        if (live.current) setPickError("该素材已不可用，请重新选择。");
+        return;
+      }
+    }
     setSelected((current) => pickAsset(current, asset, false, limit));
   };
   const full = limit !== 1 && selected.length >= limit;
@@ -796,7 +812,7 @@ export function AssetPickerDialog({
                       : "filed" in choice
                         ? await attachFiled?.(choice.filed)
                         : remoteChoices.current.has(choice)
-                          ? await attachLibrary?.(choice.assetId)
+                          ? await attachLibrary?.(choice.assetId, remoteChoices.current.get(choice))
                           : assets.find(
                               (item) =>
                                 item.assetId === choice.assetId && item.availability === "ready",
