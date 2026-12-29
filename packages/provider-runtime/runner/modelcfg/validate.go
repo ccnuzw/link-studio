@@ -29,6 +29,8 @@ const (
 	// 太短会把正常的推理等待当成故障，太长则用户要对着空白等很久才知道失败。
 	minIdleTimeout = 10 * time.Second
 	maxIdleTimeout = 10 * time.Minute
+	minContentStall = 30 * time.Second
+	maxContentStall = 15 * time.Minute
 	// maxUpstreamModelLen 是上游模型名的最大字符数。
 	maxUpstreamModelLen = 128
 	// maxPathPrefixLen 是接口路径前缀的最大字符数。
@@ -133,12 +135,26 @@ func validateModel(m *ModelConfig, issues *[]Issue) {
 		add("deadline", "必须大于 0 且不超过 24h（不填默认 30m）")
 	}
 	validateIdleTimeout(m, add)
+	validateContentStall(m, add)
 	validateChannels(m.Kind, m.Channels, add)
 	validateCapabilities(m.Kind, &m.Capabilities, issues)
 	if m.Kind == KindAgent && m.Capabilities.Video && (len(m.Channels) != 1 || m.Channels[0].Format() != APIFormatGemini) {
 		*issues = append(*issues, Issue{Path: "capabilities.video", Message: "只有 Gemini 接口格式的模型能看视频"})
 	}
 	validatePricing(m.Kind, &m.Capabilities, &m.Pricing, m.Enabled, issues)
+}
+
+func validateContentStall(m *ModelConfig, add func(path, msg string)) {
+	if m.ContentStall == 0 {
+		return
+	}
+	if m.Kind != KindAgent {
+		add("content_stall_timeout", "只有 Agent 模型可以配置正文停滞超时")
+		return
+	}
+	if d := m.ContentStall.D(); d < minContentStall || d > maxContentStall {
+		add("content_stall_timeout", "必须在 30s – 15m 之间（不填用平台默认 3m）")
+	}
 }
 
 // validateIdleTimeout 校验 Agent 模型的上游响应超时：只有 Agent 模型走 LLM 网关，别的种类写了也不会生效，直接拒绝免得误导；0 表示用平台默认值。

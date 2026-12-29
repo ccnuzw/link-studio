@@ -95,6 +95,7 @@ type ModelConfig struct {
 	Tags         []string     `json:"tags,omitempty"`         // 展示标签，最多 maxTags 个，每个最多 maxTagLen 个字符
 	Deadline     Duration     `json:"deadline"`               // 默认 30m
 	IdleTimeout  Duration     `json:"idle_timeout,omitempty"` // 仅 agent：上游多久没发数据就判定超时（含等首字节）；0 用平台默认值
+	ContentStall Duration     `json:"content_stall_timeout,omitempty"` // 仅 agent：收到事件后正文多久没增长就判定停滞；0 用平台默认值
 	Enabled      bool         `json:"enabled"`
 	Sort         int          `json:"sort"`
 	Channels     []ChannelRef `json:"channels"`     // 首期长度必须为 1

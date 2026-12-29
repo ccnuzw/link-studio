@@ -3767,7 +3767,11 @@ export class SettingsRegistry {
       (modelContextIssue(config) && !retain) ||
       (agent &&
         config.timeoutSeconds !== undefined &&
-        (config.timeoutSeconds < 10 || config.timeoutSeconds > 600))
+        (config.timeoutSeconds < 10 || config.timeoutSeconds > 600)) ||
+      (config.contentStallTimeoutSeconds !== undefined &&
+        (!agent ||
+          config.contentStallTimeoutSeconds < 30 ||
+          config.contentStallTimeoutSeconds > 900))
     )
       throw new ProviderError("PROVIDER_CONFIG_INVALID");
     if (

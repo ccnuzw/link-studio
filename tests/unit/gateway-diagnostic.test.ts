@@ -48,3 +48,11 @@ it("只统计文本码点和用量，不把工具参数、正文或上游错误�
   });
   expect(JSON.stringify(observe.mock.calls)).not.toContain("private-error");
 });
+
+it("记录触发的 watchdog 档位", () => {
+  const observe = vi.fn<(record: GatewayRecord) => void>();
+  const diagnostic = gatewayDiagnostic(attempt, observe);
+  diagnostic.setWatchdog("stall");
+  diagnostic.finish(new AbortController().signal, "error");
+  expect(observe.mock.calls[0]?.[0]).toMatchObject({ watchdog: "stall", result: "failed" });
+});

@@ -490,3 +490,37 @@ test("插话落在收尾的瞬间：运行等 Pi 真正空闲才标完成，插�
       );
     },
   ));
+
+test("等待审批期间图片插话无法重新读取时，审批恢复仍以文本降级继续", () =>
+  withEngine(
+    {
+      turns: [
+        { tools: [{ id: "call_g", name: "generate_media", args: { items: [{ nodeId: "n1" }] } }] },
+        { text: "已继续处理图片消息" },
+      ],
+      propose: GEN,
+    },
+    async (e) => {
+      const run = await e.start();
+      await e.engine.idle();
+      const [approval] = e.store.listApprovals(run.id);
+      assert.ok(approval);
+      await e.engine.interject("1", run.id, "请参考这张图", [
+        {
+          asset_id: "image-1",
+          name: "reference.png",
+          mime_type: "image/png",
+          url: "/files/image-1",
+          image: { mime_type: "image/png", data: "AAEC" },
+        },
+      ]);
+      await e.engine.decide("1", approval.id, { decision: "approve" });
+      await e.engine.idle();
+      assert.equal(e.run(run.id).status, "succeeded");
+      assert.match(
+        JSON.stringify(e.go.modelRequests.at(-1)?.body.messages),
+        /附件已无法读取，请告诉用户/,
+      );
+    },
+    { readSteerImages: async () => { throw new Error("asset removed"); } },
+  ));

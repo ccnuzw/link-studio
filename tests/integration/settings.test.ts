@@ -5539,6 +5539,25 @@ it("渠道 Agent 流活跃时续期、静默时释放唯一名额，兼容整段
       }
       response.writeHead(200, { "content-type": "text/event-stream" }).flushHeaders();
       if (mode === "silent") return;
+      if (mode === "first-event") {
+        const timer = setInterval(() => response.write(": keepalive\n\n"), 20);
+        response.on("close", () => clearInterval(timer));
+        return;
+      }
+      if (mode === "reasoning-only") {
+        const timer = setInterval(
+          () => response.write('data: {"choices":[{"delta":{"reasoning_content":"think"}}]}\n\n'),
+          20,
+        );
+        response.on("close", () => clearInterval(timer));
+        return;
+      }
+      if (mode === "finish-hang") {
+        response.write(
+          'data: {"choices":[{"index":0,"delta":{"content":"finished"},"finish_reason":"stop"}]}\n\n',
+        );
+        return;
+      }
       if (mode === "truncated") {
         response.end('data: {"choices":[{"delta":{"content":"unfinished"}}]}\n');
         return;
@@ -5566,7 +5585,7 @@ it("渠道 Agent 流活跃时续期、静默时释放唯一名额，兼容整段
       }
       let count = 0;
       const timer = setInterval(() => {
-        if (++count < 9) response.write(": keepalive\n\n");
+        if (++count < 3) response.write(": keepalive\n\n");
         else {
           clearInterval(timer);
           response.write(
@@ -5616,20 +5635,34 @@ it("渠道 Agent 流活跃时续期、静默时释放唯一名额，兼容整段
         ...saved,
         profile: {
           ...saved.profile,
-          config: { ...requireTestValue(model.config), timeoutSeconds: 0.25 },
+          config: {
+            ...requireTestValue(model.config),
+            timeoutSeconds: 0.25,
+            contentStallTimeoutSeconds: 0.1,
+          },
         },
       };
       const probe = (timeout = 3000) =>
         probeAgentStream(binding, registry.redactor(), timeout, { prompt: "hi" });
       await expect(probe()).resolves.toMatchObject({ text: "active-ok" });
-      for (const scenario of ["no-headers", "silent", "partial"]) {
+      for (const [scenario, code] of [
+        ["no-headers", "AGENT_TEST_TIMEOUT"],
+        ["silent", "AGENT_TEST_TIMEOUT"],
+        ["partial", "AGENT_TEST_STALLED"],
+      ] as const) {
         mode = scenario;
-        await expect(probe()).rejects.toMatchObject({ code: "AGENT_TEST_TIMEOUT" });
+        await expect(probe()).rejects.toMatchObject({ code: String(code) });
       }
       mode = "retry";
       await expect(probe()).resolves.toMatchObject({ text: "active-ok" });
       mode = "active";
-      await expect(probe(190)).rejects.toMatchObject({ code: "AGENT_TEST_TIMEOUT" });
+      await expect(probe(100)).rejects.toMatchObject({ code: "AGENT_TEST_TIMEOUT" });
+      mode = "first-event";
+      await expect(probe()).rejects.toMatchObject({ code: "AGENT_TEST_FIRST_EVENT_TIMEOUT" });
+      mode = "reasoning-only";
+      await expect(probe()).rejects.toMatchObject({ code: "AGENT_TEST_STALLED" });
+      mode = "finish-hang";
+      await expect(probe(7000)).resolves.toMatchObject({ text: "finished" });
       mode = "json";
       await expect(probe()).resolves.toMatchObject({ text: "chat-ok" });
       const gemini = { ...binding, profile: { ...binding.profile, channel: { api: "gemini" } } };
@@ -5645,7 +5678,7 @@ it("渠道 Agent 流活跃时续期、静默时释放唯一名额，兼容整段
         probeAgentStream(gemini, registry.redactor(), 3000, { prompt: "hi" }),
       ).rejects.toMatchObject({ code: "AGENT_TEST_INVALID_STREAM" });
       expect(requests).toEqual([
-        ...Array(10).fill("/v1/chat/completions"),
+        ...Array(13).fill("/v1/chat/completions"),
         ...Array(3).fill("/antigravity/v1beta/models/fixture:streamGenerateContent?alt=sse"),
       ]);
       mode = "auth";
@@ -5701,7 +5734,10 @@ it("渠道 Agent 流活跃时续期、静默时释放唯一名额，兼容整段
           [1, "timeout"],
           [1, "timeout"],
           [2, "ok"],
+          [1, "canceled"],
           [1, "timeout"],
+          [1, "timeout"],
+          [1, "ok"],
           [1, "ok"],
           [1, "ok"],
           [1, "ok"],
@@ -5710,7 +5746,7 @@ it("渠道 Agent 流活跃时续期、静默时释放唯一名额，兼容整段
           [1, "canceled"],
           [1, "canceled"],
         ]);
-        expect(new Set(rows.map((row) => row.call_id)).size).toBe(13);
+        expect(new Set(rows.map((row) => row.call_id)).size).toBe(16);
         for (const index of [2, 4, 7]) expect(rows[index].call_id).toBe(rows[index - 1].call_id);
         expect(rows[0]).toMatchObject({
           event: "llm.call",
@@ -5725,9 +5761,12 @@ it("渠道 Agent 流活跃时续期、静默时释放唯一名额，兼容整段
         expect(rows[1]).toMatchObject({ ttft_ms: null, upstream_status: null });
         expect(rows[3]).toMatchObject({ ttft_ms: null, upstream_status: 200 });
         expect(rows[5]).toMatchObject({ response_chars: 7, error_type: "timeout" });
+        expect(rows[9]).toMatchObject({ watchdog: "first_event", error_type: "timeout" });
+        expect(rows[10]).toMatchObject({ watchdog: "stall", error_type: "timeout" });
+        expect(rows[11]).toMatchObject({ watchdog: "grace", result: "ok", finish_reason: "stop" });
         expect(rows[7].latency_ms).toBeGreaterThanOrEqual(rows[7].ttft_ms);
         expect(rows[7].ttft_ms).toBeGreaterThan(0);
-        expect(rows[11]).toMatchObject({
+        expect(rows[14]).toMatchObject({
           format: "gemini",
           usage_missing: false,
           input_tokens: 3,
@@ -5735,8 +5774,8 @@ it("渠道 Agent 流活跃时续期、静默时释放唯一名额，兼容整段
           cached_tokens: 0,
           response_chars: 8,
         });
-        expect(rows[13]).toMatchObject({ error_type: "upstream", upstream_status: 401 });
-        expect(rows[15]).toMatchObject({
+        expect(rows[16]).toMatchObject({ error_type: "upstream", upstream_status: 401 });
+        expect(rows[17]).toMatchObject({
           request_bytes: Buffer.byteLength(
             JSON.stringify({ messages: [], model: "fixture", stream: true }),
           ),

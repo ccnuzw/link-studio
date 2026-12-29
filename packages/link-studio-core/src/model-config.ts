@@ -116,6 +116,7 @@ export const ModelConfig = Type.Object(
     sort: integer(2147483647, 0),
     promptLimit: Type.Optional(integer(maximumModelPromptLength)),
     timeoutSeconds: Type.Optional(Type.Number({ minimum: 0.001, maximum: 86400 })),
+    contentStallTimeoutSeconds: Type.Optional(Type.Number({ minimum: 30, maximum: 900 })),
     agentDeadlineSeconds: Type.Optional(Type.Number({ minimum: 0.001, maximum: 86400 })),
     contextWindow: Type.Optional(integer(modelContextLimits.window)),
     maxOutputTokens: Type.Optional(integer(modelContextLimits.output)),

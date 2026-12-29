@@ -1434,6 +1434,7 @@ const messages = {
     "dramaInternal.task.running": "进行中",
     "dramaInternal.task.scripts": "分集剧本",
     "dramaInternal.task.serviceError": "模型服务返回错误",
+    "dramaInternal.task.outputStalled": "模型连接仍在响应，但分镜正文已停止生成",
     "dramaInternal.task.singleTask": "{name}{state}",
     "dramaInternal.task.storyboard": "分镜",
     "dramaInternal.task.taskCount": "{count} 项任务",
@@ -3009,6 +3010,8 @@ const messages = {
     "dramaInternal.task.running": "In progress",
     "dramaInternal.task.scripts": "Episode scripts",
     "dramaInternal.task.serviceError": "Model service returned an error",
+    "dramaInternal.task.outputStalled":
+      "The model connection stayed active, but storyboard text stopped growing",
     "dramaInternal.task.singleTask": "{name} · {state}",
     "dramaInternal.task.storyboard": "Shot plan",
     "dramaInternal.task.taskCount": "{count} tasks",

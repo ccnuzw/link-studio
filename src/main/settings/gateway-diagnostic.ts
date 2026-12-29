@@ -14,6 +14,10 @@ type Attempt = {
   upstream_model: string;
   format: string;
   request_bytes: number;
+  idle_budget_ms?: number;
+  stall_budget_ms?: number;
+  first_event_budget_ms?: number;
+  watchdog?: "idle" | "first_event" | "stall" | "grace";
 };
 export type GatewayRecord = Attempt & {
   drama?: {
@@ -65,7 +69,11 @@ export function gatewayDiagnostic(attempt: Attempt, observe: (record: GatewayRec
   };
   let finished = false;
   let upstreamFailed = false;
+  let watchdog: GatewayRecord["watchdog"];
   return {
+    setWatchdog(value: GatewayRecord["watchdog"]) {
+      watchdog = value;
+    },
     status(value: number | undefined) {
       record.upstream_status = value ?? null;
     },
@@ -115,15 +123,23 @@ export function gatewayDiagnostic(attempt: Attempt, observe: (record: GatewayRec
     finish(signal: AbortSignal, outcome: "end" | "done" | "error" | "close", error?: unknown) {
       if (finished) return;
       finished = true;
-      if (
-        signal.aborted ||
-        (error instanceof ProviderError && error.code === "AGENT_TEST_TIMEOUT")
-      ) {
-        const timeout =
-          signal.reason?.name === "TimeoutError" ||
-          signal.reason?.code === "AGENT_TEST_TIMEOUT" ||
-          !signal.aborted;
+      record.watchdog = watchdog;
+      const timeoutCodes = [
+        "AGENT_TEST_TIMEOUT",
+        "AGENT_TEST_FIRST_EVENT_TIMEOUT",
+        "AGENT_TEST_STALLED",
+      ];
+      const reasonCode = signal.reason?.code;
+      const timedOut =
+        (signal.aborted && watchdog !== "grace" && timeoutCodes.includes(reasonCode)) ||
+        (error instanceof ProviderError && timeoutCodes.includes(error.code));
+      if (watchdog === "grace" && outcome === "done") {
+        record.result = "ok";
+      } else if (timedOut) {
+        const timeout = true;
         record.result = record.error_type = timeout ? "timeout" : "canceled";
+      } else if (signal.aborted) {
+        record.result = record.error_type = "canceled";
       } else if (
         upstreamFailed ||
         outcome === "error" ||

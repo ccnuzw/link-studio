@@ -65,8 +65,8 @@
       "reason": "Strict indexed-access narrowing / bounded array assertions for desktop TypeScript configuration; no test assertion changes."
     },
     "src/engine/engine.ts": {
-      "sha256": "b48d917733c662fd14d37c56441f6e53d1ba721582fc152028f16cb452c95f46",
-      "reason": "Carry forward desktop runtime adaptations, persist reply locale across runs and wakeups, and reject truncated title/activity side responses."
+      "sha256": "2b115e35ae1dfc57a3d863f6ba73089a9f6fe7a6474da357d91319d894aa37f6",
+      "reason": "Carry forward desktop runtime adaptations, persist reply locale across runs and wakeups, reject truncated title/activity side responses, and degrade unavailable held images to text during resume."
     },
     "src/ids.ts": {
       "sha256": "c4f925daf114a1016546a89ab5c88ff8cf6d555c2114a03fcb822f1bc88f562e",
@@ -99,6 +99,14 @@
     "test/engine.test.ts": {
       "sha256": "25ceafe2c80ad3d5ab1c27acb63206626b889a1035ae176c1660dc9492984991",
       "reason": "Cover reply-locale persistence and truncated title/activity side responses."
+    },
+    "test/engine-approval.test.ts": {
+      "sha256": "2b59d0975d66807d1a61cd62b385c7cf2fc674ec5976f22848c04ec7baa0a7fd",
+      "reason": "Cover approval continuation when a held image can no longer be read."
+    },
+    "test/engine-helpers.ts": {
+      "sha256": "9083177b04df9b23bb95c216d0e469423d36b9bc00d129fe82d5f4630c254e5e",
+      "reason": "Expose the held-image reader failure hook to the engine approval regression test."
     },
     "test/fake-go.ts": {
       "sha256": "3f4ed55c2836c9434065422aadb602ada157f328ddc1a9aa1f99f1ab3c7b06a3",

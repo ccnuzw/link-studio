@@ -119,6 +119,7 @@ const bodySchema = Type.Object(
     capabilities: optional(capabilities),
     deadline: optional(Type.Union([string, Type.Number()])),
     idle_timeout: optional(Type.Union([string, Type.Number()])),
+    content_stall_timeout: optional(Type.Union([string, Type.Number()])),
     pricing: optional(
       Type.Object(
         {
@@ -299,7 +300,8 @@ export function decodeModelBody(raw: unknown, plugins: readonly PluginView[]) {
     (binding.path_prefix !== undefined ||
       binding.api_format ||
       binding.studio_api ||
-      raw.idle_timeout !== undefined)
+      raw.idle_timeout !== undefined ||
+      raw.content_stall_timeout !== undefined)
   )
     throw new DocumentIssue("/channels/0", "网关设置仅用于 Agent 模型");
   const caps = raw.capabilities;
@@ -327,6 +329,19 @@ export function decodeModelBody(raw: unknown, plugins: readonly PluginView[]) {
     if (parsed.error)
       throw new DocumentIssue(raw.kind === "agent" ? "/idle_timeout" : "/deadline", parsed.error);
     config.timeoutSeconds = parsed.seconds;
+  }
+  if (raw.content_stall_timeout !== undefined && raw.content_stall_timeout !== "") {
+    if (raw.kind !== "agent")
+      throw new DocumentIssue("/content_stall_timeout", "只有 Agent 模型可以配置正文停滞超时");
+    const stall = readDuration(
+      typeof raw.content_stall_timeout === "number"
+        ? `${raw.content_stall_timeout}s`
+        : raw.content_stall_timeout,
+      false,
+    );
+    if (stall.error || stall.seconds === undefined || stall.seconds < 30 || stall.seconds > 900)
+      throw new DocumentIssue("/content_stall_timeout", stall.error ?? "必须在 30s – 15m 之间");
+    config.contentStallTimeoutSeconds = stall.seconds;
   }
   if (caps?.ops) config.modes = caps.ops;
   if (caps?.context?.window !== undefined) config.contextWindow = caps.context.window;
@@ -610,6 +625,9 @@ export function encodeModelBody({
       config.agentDeadlineSeconds && { deadline: `${config.agentDeadlineSeconds}s` }),
     ...(config.timeoutSeconds && {
       [config.kind === "agent" ? "idle_timeout" : "deadline"]: `${config.timeoutSeconds}s`,
+    }),
+    ...(config.contentStallTimeoutSeconds && {
+      content_stall_timeout: `${config.contentStallTimeoutSeconds}s`,
     }),
     channels: [
       {

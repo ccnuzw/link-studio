@@ -194,6 +194,7 @@ func modelSchema() obj {
 			},
 			"deadline":     duration("任务整体截止时间，大于 0 且不超过 24h，默认 30m"),
 			"idle_timeout": duration("上游响应超时（仅 agent）：上游多久没发数据就判定超时，含等首字节；10s – 10m，不填默认 90s"),
+			"content_stall_timeout": duration("正文停滞超时（仅 agent）：收到事件后正文或工具调用多久没增长就判定停滞；30s – 15m，不填默认 3m"),
 			"enabled":      boolean("是否上架"),
 			"sort":         obj{"type": "integer", "description": "排序，升序"},
 			"channels": obj{
