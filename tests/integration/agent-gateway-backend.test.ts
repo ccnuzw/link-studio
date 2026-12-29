@@ -31,15 +31,17 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
   const store = await ProjectStore.create(root, "Agent inspect backend");
   const assetA = randomUUID();
   const assetB = randomUUID();
+  const videoAsset = randomUUID();
+  const foreignVideoAsset = randomUUID();
   const missingAsset = randomUUID();
   const pngA = "QUJD";
   const pngB = "REVG";
-  const asset = (assetId: string, hash: string) => ({
+  const asset = (assetId: string, hash: string, mediaType: "image" | "video" = "image") => ({
     assetId,
     createdAt: new Date().toISOString(),
     displayName: assetId,
-    mediaType: "image" as const,
-    mimeType: "image/png",
+    mediaType,
+    mimeType: mediaType === "video" ? "video/mp4" : "image/png",
     sha256: hash.repeat(64),
     sizeBytes: 3,
     importMode: "copy" as const,
@@ -51,6 +53,8 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
   await store.updateGeneration((state) => {
     state.assets[assetA] = asset(assetA, "a");
     state.assets[assetB] = asset(assetB, "b");
+    state.assets[videoAsset] = asset(videoAsset, "c", "video");
+    state.assets[foreignVideoAsset] = asset(foreignVideoAsset, "d", "video");
     return { changed: true, result: undefined };
   });
   await store.applyCanvasOperations({
@@ -94,6 +98,12 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
         data: current.assetId === assetA ? pngA : pngB,
       },
     }),
+    sampleVideo: async (_store: ProjectStore, current: { assetId: string }) => {
+      return {
+        duration: 1,
+        frames: [{ at: 0.5, mime_type: "image/png", data: current.assetId }],
+      };
+    },
   };
   const registry = {
     redactor: () => ({ redact: (value: string) => value }),
@@ -129,6 +139,7 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
       targets.bindSession("gateway-session", scope);
       const gateway = addCanvasGateway(createLocalGateway({ targets }), targets, bridge, () => [
         assetA,
+        videoAsset,
       ]);
       const context = {
         user_id: "1",
@@ -161,6 +172,28 @@ it("inspect 数组参数经过 Worker、Gateway 和真实 CanvasAgentService", a
         { toolCallId: "gateway-foreign-asset" },
       );
       expect(foreignAsset).toMatchObject({
+        is_error: true,
+        content: "AGENT_MEDIA_UNAVAILABLE",
+      });
+
+      const inspectedVideo = await gateway.tool(
+        context,
+        "canvas_inspect_video",
+        { assetIds: [videoAsset] },
+        { toolCallId: "gateway-video" },
+      );
+      expect(inspectedVideo).toMatchObject({
+        is_error: false,
+        images: [{ mime_type: "image/png", data: videoAsset }],
+      });
+
+      const foreignVideo = await gateway.tool(
+        context,
+        "canvas_inspect_video",
+        { assetIds: [foreignVideoAsset] },
+        { toolCallId: "gateway-foreign-video" },
+      );
+      expect(foreignVideo).toMatchObject({
         is_error: true,
         content: "AGENT_MEDIA_UNAVAILABLE",
       });

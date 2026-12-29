@@ -416,12 +416,15 @@ export function addCanvasGateway(
                 "inspect",
                 {
                   ...(inspectArgs.assetIds?.length ? { assetIds: [id] } : { nodeId: id }),
+                  ...(inspectArgs.count !== undefined && { count: inspectArgs.count }),
+                },
+                {
+                  modelKey: context.model_key,
+                  media: "video",
                   ...(inspectArgs.assetIds?.length && {
                     authorizedAssetIds: authorizedAttachmentIds(context.run_id),
                   }),
-                  ...(inspectArgs.count !== undefined && { count: inspectArgs.count }),
                 },
-                { modelKey: context.model_key, media: "video" },
               )) as
                 | { analysis: string }
                 | { duration: number; frames: { at: number; mime_type: string; data: string }[] },
