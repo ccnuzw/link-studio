@@ -9,7 +9,7 @@ import {
 } from "@xyflow/react";
 import { Scissors } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 
 export const RunningEdgeTargets = createContext<ReadonlySet<string>>(new Set());
 export const SelectedEdgeCount = createContext(0);
@@ -81,14 +81,19 @@ export function CanvasEdge({
   selected,
   data,
 }: EdgeProps<CanvasFlowEdge>) {
-  const [path] = getBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
-    targetX,
-    targetY,
-    targetPosition,
-  });
+  const dragging = useContext(CanvasDragging);
+  const deferGeometry = useStore((state) => dragging && state.edges.length >= 200);
+  const cachedPath = useRef<string | undefined>(undefined);
+  if (!deferGeometry || cachedPath.current === undefined)
+    [cachedPath.current] = getBezierPath({
+      sourceX,
+      sourceY,
+      sourcePosition,
+      targetX,
+      targetY,
+      targetPosition,
+    });
+  const path = cachedPath.current;
   const highlighted =
     useStore(
       (state) =>
@@ -97,7 +102,6 @@ export function CanvasEdge({
   const selectedEdgeCount = useContext(SelectedEdgeCount);
   const onlySelected = selected && selectedEdgeCount === 1;
   const running = useContext(RunningEdgeTargets).has(target);
-  const dragging = useContext(CanvasDragging);
   const reduced = useReducedMotion();
   const { screenToFlowPosition } = useReactFlow();
   const [ratio, setRatio] = useState(0.5);
