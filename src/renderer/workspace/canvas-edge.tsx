@@ -82,7 +82,13 @@ export function CanvasEdge({
   data,
 }: EdgeProps<CanvasFlowEdge>) {
   const dragging = useContext(CanvasDragging);
-  const deferGeometry = useStore((state) => dragging && state.edges.length >= 200);
+  const deferGeometry = useStore(
+    (state) =>
+      dragging &&
+      state.edges.length >= 200 &&
+      !state.nodeLookup.get(source)?.dragging &&
+      !state.nodeLookup.get(target)?.dragging,
+  );
   const cachedPath = useRef<string | undefined>(undefined);
   if (!deferGeometry || cachedPath.current === undefined)
     [cachedPath.current] = getBezierPath({

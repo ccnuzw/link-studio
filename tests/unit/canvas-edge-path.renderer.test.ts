@@ -6,6 +6,7 @@ import { CanvasDragging, CanvasEdge } from "../../src/renderer/workspace/canvas-
 import { mountRenderer } from "./renderer-test";
 
 let edgeCount = 1;
+let draggingNodeIds = new Set<string>();
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>();
@@ -13,7 +14,13 @@ vi.mock("@xyflow/react", async (importOriginal) => {
     ...actual,
     useReactFlow: () => ({ screenToFlowPosition: (point: unknown) => point }),
     useStore: (selector: (state: unknown) => unknown) =>
-      selector({ nodeLookup: new Map(), transform: [0, 0, 1], edges: Array(edgeCount) }),
+      selector({
+        nodeLookup: new Map(
+          ["source", "target"].map((id) => [id, { id, dragging: draggingNodeIds.has(id) }]),
+        ),
+        transform: [0, 0, 1],
+        edges: Array(edgeCount),
+      }),
   };
 });
 
@@ -49,8 +56,9 @@ function renderEdge(sourceX: number, dragging: boolean) {
   );
 }
 
-it("defers edge geometry during large-canvas drag and refreshes it on drag stop", () => {
+it("caches unaffected edge geometry during a large-canvas drag", () => {
   edgeCount = 800;
+  draggingNodeIds = new Set(["other"]);
   const view = mountRenderer(renderEdge(10, false));
   const initial = view.container.querySelector("path")?.getAttribute("d");
   expect(initial).toBeTruthy();
@@ -65,8 +73,22 @@ it("defers edge geometry during large-canvas drag and refreshes it on drag stop"
   expect(view.container.querySelector("path")?.getAttribute("d")).not.toBe(initial);
 });
 
+it("keeps affected edge geometry live during a large-canvas drag", () => {
+  edgeCount = 800;
+  draggingNodeIds = new Set();
+  const view = mountRenderer(renderEdge(10, false));
+  const initial = view.container.querySelector("path")?.getAttribute("d");
+  expect(initial).toBeTruthy();
+
+  draggingNodeIds = new Set(["source"]);
+  view.rerender(renderEdge(40, true));
+
+  expect(view.container.querySelector("path")?.getAttribute("d")).not.toBe(initial);
+});
+
 it("keeps live edge geometry for ordinary drags", () => {
   edgeCount = 1;
+  draggingNodeIds = new Set(["source"]);
   const view = mountRenderer(renderEdge(10, false));
   const initial = view.container.querySelector("path")?.getAttribute("d");
 
