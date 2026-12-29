@@ -2629,6 +2629,7 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
     const final = page.getByRole("dialog", { name: "导出成片" });
     await expect(final).toBeVisible();
     await expect(final.getByRole("button", { name: /^(?:重新)?合成并导出$/ })).toBeVisible();
+    await final.getByRole("button", { name: "关闭导出" }).click();
     await expect.poll(() => boardCounts).toEqual([0, 0, 0]);
     await stage(page, "片场");
     await shot().click();
@@ -2641,6 +2642,10 @@ test("短剧：粘贴剧本、读取分集、批准改写，回到画布不串�
         .getByRole("dialog", { name: "导出成片" })
         .getByRole("button", { name: /^(?:重新)?合成并导出$/ }),
     ).toBeVisible();
+    await page
+      .getByRole("dialog", { name: "导出成片" })
+      .getByRole("button", { name: "关闭导出" })
+      .click();
     await stage(page, "片场");
     await shot().click();
     await modelPicker.click();
