@@ -11,6 +11,8 @@ import {
   restoreMediaVersion,
 } from "./canvas.ts";
 
+import { mapDramaTimeline } from "./canvas-mapper.ts";
+
 const strict = { additionalProperties: false };
 const ExchangeNode = Type.Union([CreativeCanvasNode, CanvasGroup]);
 const ExchangeDocument = Type.Object(
@@ -100,6 +102,7 @@ export function prepareCanvasExchange(
       activeOutputId,
       directorThumbnailId,
       character,
+      dramaTimeline,
       ...data
     } = node.data;
     const validAssetId = assetId && availableAssetIds.has(assetId) ? assetId : undefined;
@@ -116,6 +119,9 @@ export function prepareCanvasExchange(
       missing.add(id);
       return false;
     };
+    const preparedDramaTimeline =
+      dramaTimeline &&
+      mapDramaTimeline(dramaTimeline, (id) => (id && present(id) ? id : undefined));
     const preparedCharacter =
       character &&
       (() => {
@@ -143,6 +149,7 @@ export function prepareCanvasExchange(
         ...(outputs.length > 0 && { outputs }),
         ...(active && { activeOutputId: active.id }),
         ...(preparedCharacter && { character: preparedCharacter }),
+        ...(preparedDramaTimeline && { dramaTimeline: preparedDramaTimeline }),
       },
     };
   });

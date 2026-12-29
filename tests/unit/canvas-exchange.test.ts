@@ -14,6 +14,7 @@ import {
   defaultDirectorScene,
   retimeDirectorScene,
 } from "../../packages/link-studio-core/src/director";
+import type { DramaTimeline } from "../../packages/link-studio-core/src/drama-timeline";
 import { isAssetCanvasTransfer } from "../../packages/link-studio-core/src/index";
 import type { ProjectAsset } from "../../packages/link-studio-core/src/projects-api";
 import upstreamFile from "../fixtures/canvas-reference.canvas.json";
@@ -580,5 +581,1201 @@ describe("画布交换", () => {
         ],
       }),
     ).toThrow("无效连线");
+  });
+
+  const readyAsset = (
+    assetId: string,
+    sha256: string,
+    mediaType: ProjectAsset["mediaType"],
+    displayName: string,
+  ): ProjectAsset => ({
+    assetId,
+    sha256,
+    displayName,
+    mediaType,
+    mimeType: `${mediaType}/test`,
+    importMode: "copy",
+    sizeBytes: 12,
+    storage: { kind: "blob", hash: sha256 },
+    metadata: {},
+    availability: "ready",
+  });
+
+  it("角色、分镜、导演节点往返保留提示词、模型、生成参数与手工参考", () => {
+    const referenceId = "33333333-3333-4333-8333-333333333333";
+    const remappedId = "44444444-4444-4444-8444-444444444444";
+    const sha256 = "3".repeat(64);
+    const reference = readyAsset(referenceId, sha256, "image", "参考图.png");
+    const director = defaultDirectorScene();
+    const nodes: ProjectCanvasView["nodes"] = [
+      {
+        id: "character",
+        type: "creative",
+        position: { x: 0, y: 0 },
+        data: {
+          kind: "image",
+          label: "角色卡",
+          text: "雨夜短发女孩",
+          imageMode: "i2i",
+          generation: {
+            modelKey: "seedream-4",
+            params: { aspectRatio: "4:5", seed: 0, customParams: { ratio: "4:5" } },
+          },
+          manualReferenceIds: [referenceId],
+          character: { name: "林夏", look: "基础形象", description: "短发", extraAssetIds: [] },
+        },
+      },
+      {
+        id: "storyboard",
+        type: "creative",
+        position: { x: 600, y: 0 },
+        data: {
+          kind: "script",
+          label: "分镜表",
+          text: "拆成四个镜头",
+          generation: { modelKey: "text-model", params: { aspectRatio: "16:9", seed: 7 } },
+          manualReferenceIds: [referenceId],
+          storyboard: [],
+        },
+      },
+      {
+        id: "director",
+        type: "creative",
+        position: { x: 1200, y: 0 },
+        data: {
+          kind: "script",
+          label: "导演台",
+          text: "镜头推近",
+          generation: { modelKey: "text-model", params: { aspectRatio: "16:9" } },
+          manualReferenceIds: [referenceId],
+          director,
+        },
+      },
+    ];
+    const exported = JSON.parse(
+      exportLinkStudioCanvas({ ...canvas, nodes }, "节点配置", [reference]).json,
+    );
+    const [characterWire, storyboardWire, directorWire] = exported.canvas.nodes;
+    expect(characterWire.data).toMatchObject({
+      kind: "character",
+      model: "seedream-4",
+      params: {
+        prompt: "雨夜短发女孩",
+        images: [sha256],
+        aspect_ratio: "4:5",
+        seed: 0,
+        ratio: "4:5",
+        op: "i2i",
+      },
+      paramAssets: { [sha256]: { fileName: "参考图.png", mediaType: "image" } },
+    });
+    expect(storyboardWire.data).toMatchObject({
+      kind: "storyboard",
+      model: "text-model",
+      params: { prompt: "拆成四个镜头", images: [sha256], aspect_ratio: "16:9", seed: 7 },
+      storyboard: { shots: [] },
+    });
+    expect(directorWire.data).toMatchObject({
+      kind: "director",
+      model: "text-model",
+      params: { prompt: "镜头推近", images: [sha256], aspect_ratio: "16:9" },
+      scene: director,
+    });
+    const remapped = { ...reference, assetId: remappedId };
+    const imported = prepareCanvasImport(exported, [remapped]).document;
+    expect(imported.nodes[0]).toMatchObject({
+      data: {
+        kind: "image",
+        text: "雨夜短发女孩",
+        imageMode: "i2i",
+        generation: {
+          modelKey: "seedream-4",
+          params: { aspectRatio: "4:5", seed: 0, customParams: { ratio: "4:5" } },
+        },
+        manualReferenceIds: [remappedId],
+        character: { name: "林夏", look: "基础形象", description: "短发", extraAssetIds: [] },
+      },
+    });
+    expect(imported.nodes[1]).toMatchObject({
+      data: {
+        kind: "script",
+        text: "拆成四个镜头",
+        generation: { modelKey: "text-model", params: { aspectRatio: "16:9", seed: 7 } },
+        manualReferenceIds: [remappedId],
+        storyboard: [],
+      },
+    });
+    expect(imported.nodes[2]).toMatchObject({
+      data: {
+        kind: "script",
+        text: "镜头推近",
+        generation: { modelKey: "text-model", params: { aspectRatio: "16:9" } },
+        manualReferenceIds: [remappedId],
+        director,
+      },
+    });
+    expect(
+      JSON.parse(
+        exportLinkStudioCanvas({ ...canvas, nodes: imported.nodes }, "节点配置", [remapped]).json,
+      ).canvas.nodes,
+    ).toEqual(exported.canvas.nodes);
+  });
+
+  it("原版角色、分镜、导演节点文件导入保留提示词、模型、参数和手工参考", () => {
+    const sha256 = "5".repeat(64);
+    const asset = readyAsset("55555555-5555-4555-8555-555555555555", sha256, "image", "参考.png");
+    const director = defaultDirectorScene();
+    const file = {
+      format: "video-canvas/canvas",
+      version: 1,
+      assets: {
+        [sha256]: {
+          kind: "image",
+          mimeType: "image/png",
+          byteSize: asset.sizeBytes,
+          width: 1,
+          height: 1,
+          durationMs: 0,
+          fileName: "参考.png",
+        },
+      },
+      canvas: {
+        edges: [],
+        nodes: [
+          {
+            id: "character",
+            type: "canvas",
+            position: { x: 0, y: 0 },
+            data: {
+              kind: "character",
+              label: "角色",
+              model: "seedream-4",
+              params: { prompt: "角色提示词", images: [sha256], aspect_ratio: "4:5" },
+              character: {
+                name: "林夏",
+                look: "基础形象",
+                description: "",
+                extras: [],
+                voice: null,
+              },
+            },
+          },
+          {
+            id: "storyboard",
+            type: "canvas",
+            position: { x: 400, y: 0 },
+            data: {
+              kind: "storyboard",
+              label: "分镜",
+              model: "text-model",
+              params: { prompt: "分镜提示词", images: [sha256], seed: 3 },
+              storyboard: { shots: [] },
+            },
+          },
+          {
+            id: "director",
+            type: "canvas",
+            position: { x: 800, y: 0 },
+            data: {
+              kind: "director",
+              label: "导演台",
+              model: "text-model",
+              params: { prompt: "导演提示词", images: [sha256], aspect_ratio: "16:9" },
+              scene: director,
+            },
+          },
+        ],
+      },
+    };
+    const { nodes } = prepareCanvasImport(file, [asset]).document;
+    expect(nodes[0]).toMatchObject({
+      data: {
+        text: "角色提示词",
+        manualReferenceIds: [asset.assetId],
+        generation: { modelKey: "seedream-4", params: { aspectRatio: "4:5" } },
+      },
+    });
+    expect(nodes[1]).toMatchObject({
+      data: {
+        text: "分镜提示词",
+        manualReferenceIds: [asset.assetId],
+        generation: { modelKey: "text-model", params: { seed: 3 } },
+      },
+    });
+    expect(nodes[2]).toMatchObject({
+      data: {
+        text: "导演提示词",
+        manualReferenceIds: [asset.assetId],
+        generation: { modelKey: "text-model", params: { aspectRatio: "16:9" } },
+        director,
+      },
+    });
+  });
+
+  it("独立画布往返保留 drama、shotId 与 dramaTimeline，并按哈希重映射时间线素材", () => {
+    const imageId = "11111111-1111-4111-8111-111111111111";
+    const videoId = "22222222-2222-4222-8222-222222222222";
+    const audioId = "33333333-3333-4333-8333-333333333333";
+    const newImageId = "44444444-4444-4444-8444-444444444444";
+    const newVideoId = "55555555-5555-4555-8555-555555555555";
+    const newAudioId = "66666666-6666-4666-8666-666666666666";
+    const imageSha = "1".repeat(64);
+    const videoSha = "2".repeat(64);
+    const audioSha = "3".repeat(64);
+    const image = readyAsset(imageId, imageSha, "image", "角色图.png");
+    const video = readyAsset(videoId, videoSha, "video", "片段.mp4");
+    const audio = readyAsset(audioId, audioSha, "audio", "配乐.mp3");
+    const segmentId = "a".repeat(32);
+    const sourceHash = "b".repeat(64);
+    const clipBase = {
+      startMs: 0,
+      inMs: 0,
+      outMs: 2000,
+      muted: false,
+      volume: 100,
+      fadeInMs: 0,
+      fadeOutMs: 0,
+      overlay: null,
+      text: null,
+    };
+    const timeline: DramaTimeline = {
+      revision: 3,
+      imports: [audioId],
+      tracks: [
+        {
+          id: "main",
+          kind: "main",
+          name: "主轨",
+          muted: false,
+          hidden: false,
+          locked: false,
+          clips: [
+            {
+              ...clipBase,
+              id: "segment-clip",
+              type: "video",
+              ref: `asset:${videoId}`,
+              host: { kind: "segment", segmentId, taskId: "task-1", followChosen: true },
+            },
+            {
+              ...clipBase,
+              id: "asset-clip",
+              type: "video",
+              ref: `asset:${videoId}`,
+              startMs: 2000,
+              outMs: 1000,
+              host: { kind: "asset", assetId: videoId },
+            },
+          ],
+        },
+        {
+          id: "audio-track",
+          kind: "audio",
+          name: "音频",
+          muted: false,
+          hidden: false,
+          locked: false,
+          clips: [
+            {
+              ...clipBase,
+              id: "audio-clip",
+              type: "audio",
+              ref: `asset:${audioId}`,
+              host: { kind: "asset", assetId: audioId },
+            },
+          ],
+        },
+      ],
+    };
+    const nodes: ProjectCanvasView["nodes"] = [
+      {
+        id: "media",
+        type: "creative",
+        position: { x: 0, y: 0 },
+        data: {
+          kind: "image",
+          label: "角色图",
+          text: "",
+          assetId: imageId,
+          shotId: "shot-1",
+          drama: {
+            type: "character",
+            name: "林夏",
+            look: "基础形象",
+            description: "短发",
+            aliases: ["夏"],
+            episodes: [1],
+          },
+        },
+      },
+      {
+        id: "board",
+        type: "creative",
+        position: { x: 400, y: 0 },
+        data: {
+          kind: "script",
+          label: "分镜表",
+          text: "",
+          storyboard: [
+            {
+              id: "shot-1",
+              scene: "月台",
+              shot: "远景",
+              camera: "固定",
+              action: "",
+              dialogue: "",
+              duration: 3.5,
+              imageNodeId: "media",
+            },
+          ],
+          drama: {
+            episodes: [1],
+            board: { segmentId, sourceHash, layout: "2x2", shotCount: 3 },
+          },
+        },
+      },
+      {
+        id: "timeline",
+        type: "creative",
+        position: { x: 800, y: 0 },
+        data: {
+          kind: "script",
+          label: "第 1 集 · 时间线",
+          text: "第 1 集时间线",
+          textStatus: "done",
+          dramaTimeline: { episodeNo: 1, timeline },
+        },
+      },
+    ];
+    const exported = JSON.parse(
+      exportLinkStudioCanvas({ ...canvas, nodes }, "短剧独立画布", [image, video, audio]).json,
+    );
+    expect(Object.keys(exported.assets).sort()).toEqual([imageSha, videoSha, audioSha].sort());
+    const wire = new Map<string, Record<string, unknown>>(
+      exported.canvas.nodes.map((node: { id: string; data: Record<string, unknown> }) => [
+        node.id,
+        node.data,
+      ]),
+    );
+    expect(wire.get("media")).toMatchObject({
+      assetHash: imageSha,
+      shotId: "shot-1",
+      drama: { type: "character", name: "林夏", aliases: ["夏"], episodes: [1] },
+    });
+    expect(wire.get("board")).toMatchObject({
+      drama: { episodes: [1], board: { segmentId, sourceHash, layout: "2x2", shotCount: 3 } },
+    });
+    const wireTimelineNode = wire.get("timeline");
+    if (!wireTimelineNode?.dramaTimeline) throw new Error("缺少时间线节点");
+    const wireTimeline = (wireTimelineNode.dramaTimeline as { timeline: DramaTimeline }).timeline;
+    expect(wireTimeline.imports).toEqual([audioSha]);
+    expect(wireTimeline.tracks[0]?.clips[0]).toMatchObject({
+      ref: `asset:${videoSha}`,
+      host: { kind: "segment", segmentId, taskId: "task-1", followChosen: true },
+    });
+    expect(wireTimeline.tracks[0]?.clips[1]).toMatchObject({
+      ref: `asset:${videoSha}`,
+      host: { kind: "asset", assetId: videoSha },
+    });
+    expect(wireTimeline.tracks[1]?.clips[0]).toMatchObject({
+      ref: `asset:${audioSha}`,
+      host: { kind: "asset", assetId: audioSha },
+    });
+    const remapped = [
+      { ...image, assetId: newImageId },
+      { ...video, assetId: newVideoId },
+      { ...audio, assetId: newAudioId },
+    ];
+    const imported = prepareCanvasImport(exported, remapped).document;
+    const importedById = new Map(imported.nodes.map((node) => [node.id, node]));
+    expect(importedById.get("media")).toMatchObject({
+      data: {
+        assetId: newImageId,
+        shotId: "shot-1",
+        drama: { type: "character", name: "林夏", aliases: ["夏"], episodes: [1] },
+      },
+    });
+    expect(importedById.get("board")).toMatchObject({
+      data: {
+        drama: { episodes: [1], board: { segmentId, sourceHash, layout: "2x2", shotCount: 3 } },
+        storyboard: [{ id: "shot-1", imageNodeId: "media" }],
+      },
+    });
+    const importedTimeline = importedById.get("timeline");
+    if (importedTimeline?.type !== "creative" || !importedTimeline.data.dramaTimeline)
+      throw new Error("缺少时间线节点");
+    expect(importedTimeline.data.dramaTimeline).toEqual({
+      episodeNo: 1,
+      timeline: {
+        ...timeline,
+        imports: [newAudioId],
+        tracks: [
+          {
+            ...timeline.tracks[0],
+            clips: [
+              { ...timeline.tracks[0]?.clips[0], ref: `asset:${newVideoId}` },
+              {
+                ...timeline.tracks[0]?.clips[1],
+                ref: `asset:${newVideoId}`,
+                host: { kind: "asset", assetId: newVideoId },
+              },
+            ],
+          },
+          {
+            ...timeline.tracks[1],
+            clips: [
+              {
+                ...timeline.tracks[1]?.clips[0],
+                ref: `asset:${newAudioId}`,
+                host: { kind: "asset", assetId: newAudioId },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(
+      JSON.parse(
+        exportLinkStudioCanvas({ ...canvas, nodes: imported.nodes }, "短剧独立画布", remapped).json,
+      ).canvas.nodes,
+    ).toEqual(exported.canvas.nodes);
+  });
+
+  it("dramaTimeline 的缺失素材在导出时移除并计入跳过数，导入缺失时报告并清空引用", () => {
+    const videoId = "22222222-2222-4222-8222-222222222222";
+    const audioId = "33333333-3333-4333-8333-333333333333";
+    const videoSha = "2".repeat(64);
+    const audioSha = "3".repeat(64);
+    const video = readyAsset(videoId, videoSha, "video", "片段.mp4");
+    const audio = readyAsset(audioId, audioSha, "audio", "配乐.mp3");
+    const clipBase = {
+      id: "clip",
+      type: "audio" as const,
+      ref: `asset:${audioId}`,
+      startMs: 0,
+      inMs: 0,
+      outMs: 1000,
+      muted: false,
+      volume: 100,
+      fadeInMs: 0,
+      fadeOutMs: 0,
+      overlay: null,
+      text: null,
+    };
+    const nodes: ProjectCanvasView["nodes"] = [
+      {
+        id: "timeline",
+        type: "creative",
+        position: { x: 0, y: 0 },
+        data: {
+          kind: "script",
+          label: "时间线",
+          text: "时间线",
+          dramaTimeline: {
+            episodeNo: 1,
+            timeline: {
+              revision: 1,
+              imports: [audioId],
+              tracks: [
+                {
+                  id: "audio-track",
+                  kind: "audio",
+                  name: "音频",
+                  muted: false,
+                  hidden: false,
+                  locked: false,
+                  clips: [
+                    { ...clipBase, host: { kind: "asset", assetId: audioId } },
+                    {
+                      ...clipBase,
+                      id: "segment-clip",
+                      type: "video",
+                      ref: `asset:${videoId}`,
+                      host: {
+                        kind: "segment",
+                        segmentId: "a".repeat(32),
+                        assetId: videoId,
+                        followChosen: false,
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    ];
+    const exported = exportLinkStudioCanvas({ ...canvas, nodes }, "缺失素材", [video]);
+    expect(exported.skippedAssets).toBe(1);
+    const wire = JSON.parse(exported.json);
+    const wireTimeline = wire.canvas.nodes[0].data.dramaTimeline.timeline;
+    expect(wireTimeline.imports).toEqual([]);
+    expect(wireTimeline.tracks[0].clips[0]).toMatchObject({ ref: null, host: null });
+    expect(wireTimeline.tracks[0].clips[1]).toMatchObject({
+      ref: `asset:${videoSha}`,
+      host: {
+        kind: "segment",
+        segmentId: "a".repeat(32),
+        assetId: videoSha,
+        followChosen: false,
+      },
+    });
+    const imported = prepareCanvasImport(wire, [video]);
+    expect(imported.report.missingAssetIds).toEqual([]);
+    const node = imported.document.nodes[0];
+    if (node?.type !== "creative" || !node.data.dramaTimeline) throw new Error("缺少时间线节点");
+    expect(node.data.dramaTimeline.timeline.imports).toEqual([]);
+    expect(node.data.dramaTimeline.timeline.tracks[0]?.clips[0]).toMatchObject({
+      ref: null,
+      host: null,
+    });
+    const absent = prepareCanvasImport(
+      JSON.parse(exportLinkStudioCanvas({ ...canvas, nodes }, "缺失素材", [video, audio]).json),
+      [],
+    );
+    expect(absent.report.missingAssetIds.sort()).toEqual([audioSha, videoSha].sort());
+    const absentNode = absent.document.nodes[0];
+    if (absentNode?.type !== "creative" || !absentNode.data.dramaTimeline)
+      throw new Error("缺少时间线节点");
+    expect(absentNode.data.dramaTimeline.timeline.imports).toEqual([]);
+    expect(absentNode.data.dramaTimeline.timeline.tracks[0]?.clips[0]).toMatchObject({
+      ref: null,
+      host: null,
+    });
+    expect(absentNode.data.dramaTimeline.timeline.tracks[0]?.clips[1]).toMatchObject({
+      ref: null,
+      host: { kind: "segment", segmentId: "a".repeat(32), followChosen: false },
+    });
+    expect(absentNode.data.dramaTimeline.timeline.tracks[0]?.clips[1]?.host).not.toHaveProperty(
+      "assetId",
+    );
+  });
+
+  it("短剧项目画布的剧本文稿与片段绑定拒绝导出并给出明确错误", () => {
+    const scriptNode: ProjectCanvasView["nodes"][number] = {
+      id: "script_episode-1",
+      type: "creative",
+      position: { x: 0, y: 0 },
+      data: {
+        kind: "script",
+        label: "第 1 集",
+        text: "正文",
+        textStatus: "done",
+        drama: {
+          episodes: [1],
+          scriptDocument: { key: "episode-1", doc: "episode", episode: 1, locked: false },
+        },
+      },
+    };
+    expect(() => exportLinkStudioCanvas({ ...canvas, nodes: [scriptNode] }, "短剧", [])).toThrow(
+      "短剧画布不支持导出为画布交换文件",
+    );
+    const segmentNode: ProjectCanvasView["nodes"][number] = {
+      id: "drama-segment-video:abc",
+      type: "creative",
+      position: { x: 0, y: 0 },
+      data: {
+        kind: "video",
+        label: "片段",
+        text: "",
+        drama: {
+          episodes: [1],
+          segmentVideo: { segmentId: "a".repeat(32), sourceHash: "b".repeat(64) },
+        },
+      },
+    };
+    expect(() => exportLinkStudioCanvas({ ...canvas, nodes: [segmentNode] }, "短剧", [])).toThrow(
+      "短剧画布不支持导出为画布交换文件",
+    );
+  });
+
+  const nativeNodes = (ids: {
+    imageId: string;
+    extraId: string;
+    voiceId: string;
+    thumbId: string;
+    videoId: string;
+    audioId: string;
+  }): ProjectCanvasView["nodes"] => {
+    const segmentId = "a".repeat(32);
+    const clipBase = {
+      startMs: 0,
+      inMs: 0,
+      outMs: 2000,
+      muted: false,
+      volume: 100,
+      fadeInMs: 0,
+      fadeOutMs: 0,
+      overlay: null,
+      text: null,
+      host: null,
+    };
+    const timeline: DramaTimeline = {
+      revision: 4,
+      removedSegmentIds: ["segment-old"],
+      imports: [ids.audioId, ids.videoId],
+      tracks: [
+        {
+          id: "main",
+          kind: "main",
+          name: "主轨",
+          muted: false,
+          hidden: false,
+          locked: false,
+          clips: [
+            {
+              ...clipBase,
+              id: "segment-clip",
+              type: "video",
+              ref: `asset:${ids.videoId}`,
+              host: {
+                kind: "segment",
+                segmentId,
+                taskId: "task-1",
+                assetId: ids.videoId,
+                followChosen: true,
+              },
+            },
+            {
+              ...clipBase,
+              id: "asset-clip",
+              type: "video",
+              ref: `asset:${ids.videoId}`,
+              host: { kind: "asset", assetId: ids.videoId },
+            },
+          ],
+        },
+        {
+          id: "overlay-track",
+          kind: "overlay",
+          name: "叠加",
+          muted: false,
+          hidden: false,
+          locked: false,
+          clips: [
+            {
+              ...clipBase,
+              id: "overlay-clip",
+              type: "image",
+              ref: `asset:${ids.imageId}`,
+              overlay: { x: 50, y: 50, scale: 100, opacity: 100 },
+            },
+          ],
+        },
+        {
+          id: "audio-track",
+          kind: "audio",
+          role: "music",
+          name: "配乐",
+          muted: false,
+          hidden: false,
+          locked: false,
+          clips: [
+            {
+              ...clipBase,
+              id: "audio-clip",
+              type: "audio",
+              ref: `asset:${ids.audioId}`,
+              host: { kind: "asset", assetId: ids.audioId },
+            },
+          ],
+        },
+        {
+          id: "text-track",
+          kind: "text",
+          name: "字幕",
+          muted: false,
+          hidden: false,
+          locked: false,
+          clips: [
+            {
+              ...clipBase,
+              id: "text-clip",
+              type: "text",
+              ref: `asset:${ids.imageId}`,
+              text: { text: "字幕", style: "subtitle", pos: "bottom", size: 100 },
+            },
+          ],
+        },
+      ],
+    };
+    return [
+      {
+        id: "image",
+        type: "creative",
+        position: { x: 0, y: 0 },
+        data: { kind: "image", label: "角色图", text: "", assetId: ids.imageId },
+      },
+      {
+        id: "video",
+        type: "creative",
+        position: { x: 200, y: 0 },
+        data: { kind: "video", label: "片段", text: "", assetId: ids.videoId },
+      },
+      {
+        id: "character",
+        type: "creative",
+        position: { x: 400, y: 0 },
+        data: {
+          kind: "image",
+          label: "角色卡",
+          text: "雨夜短发女孩",
+          imageMode: "i2i",
+          generation: { modelKey: "seedream-4", params: { aspectRatio: "4:5", seed: 0 } },
+          manualReferenceIds: [ids.imageId],
+          character: {
+            name: "林夏",
+            look: "基础形象",
+            description: "短发",
+            voicePrompt: "低声",
+            voiceModel: "voice-model",
+            extraAssetIds: [ids.extraId],
+            voice: { assetId: ids.voiceId, origin: "library", name: "音色.wav" },
+          },
+        },
+      },
+      {
+        id: "board",
+        type: "creative",
+        position: { x: 600, y: 0 },
+        data: {
+          kind: "script",
+          label: "分镜表",
+          text: "拆成两个镜头",
+          generation: { modelKey: "text-model", params: { aspectRatio: "16:9", seed: 7 } },
+          manualReferenceIds: [ids.imageId],
+          storyboard: [
+            {
+              id: "shot-1",
+              scene: "月台",
+              shot: "远景",
+              camera: "固定",
+              action: "人物回头",
+              dialogue: "台词",
+              duration: 3.5,
+              imageAssetId: ids.imageId,
+              imageNodeId: "image",
+              videoNodeId: "video",
+            },
+          ],
+        },
+      },
+      {
+        id: "director",
+        type: "creative",
+        position: { x: 800, y: 0 },
+        data: {
+          kind: "script",
+          label: "导演台",
+          text: "镜头推近",
+          generation: { modelKey: "text-model", params: { aspectRatio: "16:9" } },
+          manualReferenceIds: [ids.imageId],
+          director: defaultDirectorScene(),
+          directorThumbnailId: ids.thumbId,
+        },
+      },
+      {
+        id: "timeline",
+        type: "creative",
+        position: { x: 1000, y: 0 },
+        data: {
+          kind: "script",
+          label: "第 1 集 · 时间线",
+          text: "第 1 集时间线",
+          textStatus: "done",
+          dramaTimeline: { episodeNo: 1, timeline },
+        },
+      },
+    ];
+  };
+
+  const nativeIds = {
+    imageId: "11111111-1111-4111-8111-111111111111",
+    extraId: "22222222-2222-4222-8222-222222222222",
+    voiceId: "33333333-3333-4333-8333-333333333333",
+    thumbId: "44444444-4444-4444-8444-444444444444",
+    videoId: "55555555-5555-4555-8555-555555555555",
+    audioId: "66666666-6666-4666-8666-666666666666",
+  };
+
+  it("原生 .canvas 往返保留角色、分镜、导演与 dramaTimeline 的素材引用", () => {
+    const view: ProjectCanvasView = {
+      ...canvas,
+      nodes: nativeNodes(nativeIds),
+      edges: [
+        { id: "board-image", source: "board", target: "image" },
+        { id: "timeline-video", source: "timeline", target: "video" },
+      ],
+      viewport: { x: 3, y: 4, zoom: 1.5 },
+    };
+    const wire = JSON.parse(serializeCanvasExchange(view, "原生往返"));
+    const parsed = parseCanvasExchange(wire);
+    const prepared = prepareCanvasExchange(parsed, new Set(Object.values(nativeIds)));
+    expect(prepared.report).toEqual({ missingAssetIds: [], droppedEdgeCount: 0 });
+    expect(prepared.document.nodes).toEqual(parsed.nodes);
+    expect(prepared.document.edges).toEqual(parsed.edges);
+    expect(prepared.document.viewport).toEqual({ x: 3, y: 4, zoom: 1.5 });
+    const reserialized = JSON.parse(
+      serializeCanvasExchange(
+        {
+          nodes: prepared.document.nodes,
+          edges: prepared.document.edges,
+          viewport: prepared.document.viewport,
+        },
+        "原生往返",
+      ),
+    );
+    expect(reserialized.nodes).toEqual(wire.nodes);
+    expect(reserialized.edges).toEqual(wire.edges);
+  });
+
+  it("原生 .canvas 导入按 availableAssetIds 报告并清理时间线等缺失素材引用", () => {
+    const view: ProjectCanvasView = { ...canvas, nodes: nativeNodes(nativeIds), edges: [] };
+    const parsed = parseCanvasExchange(JSON.parse(serializeCanvasExchange(view, "缺失素材")));
+    const nodesById = (document: typeof parsed) =>
+      new Map(document.nodes.map((node) => [node.id, node]));
+
+    const partial = prepareCanvasExchange(parsed, new Set([nativeIds.imageId, nativeIds.videoId]));
+    expect([...partial.report.missingAssetIds].sort()).toEqual(
+      [nativeIds.audioId, nativeIds.extraId, nativeIds.thumbId, nativeIds.voiceId].sort(),
+    );
+    expect(partial.report.droppedEdgeCount).toBe(0);
+    const partialNodes = nodesById(partial.document);
+    expect(requireTestValue(partialNodes.get("character")).data).toMatchObject({
+      manualReferenceIds: [nativeIds.imageId],
+      character: {
+        name: "林夏",
+        look: "基础形象",
+        description: "短发",
+        voicePrompt: "低声",
+        voiceModel: "voice-model",
+        extraAssetIds: [],
+      },
+    });
+    expect(requireTestValue(partialNodes.get("character")).data).not.toHaveProperty(
+      "character.voice",
+    );
+    expect(requireTestValue(partialNodes.get("board")).data).toMatchObject({
+      storyboard: [
+        {
+          id: "shot-1",
+          imageAssetId: nativeIds.imageId,
+          imageNodeId: "image",
+          videoNodeId: "video",
+        },
+      ],
+    });
+    expect(requireTestValue(partialNodes.get("director")).data).not.toHaveProperty(
+      "directorThumbnailId",
+    );
+    expect(requireTestValue(partialNodes.get("director")).data).toHaveProperty("director");
+    const partialTimeline = requireTestValue(partialNodes.get("timeline"));
+    if (partialTimeline.type !== "creative" || !partialTimeline.data.dramaTimeline)
+      throw new Error("缺少时间线节点");
+    expect(partialTimeline.data.dramaTimeline.timeline.imports).toEqual([nativeIds.videoId]);
+    const partialTracks = partialTimeline.data.dramaTimeline.timeline.tracks;
+    expect(partialTracks[0]?.clips[0]).toMatchObject({
+      ref: `asset:${nativeIds.videoId}`,
+      host: { kind: "segment", segmentId: "a".repeat(32), assetId: nativeIds.videoId },
+    });
+    expect(partialTracks[0]?.clips[1]).toMatchObject({
+      ref: `asset:${nativeIds.videoId}`,
+      host: { kind: "asset", assetId: nativeIds.videoId },
+    });
+    expect(partialTracks[1]?.clips[0]).toMatchObject({
+      ref: `asset:${nativeIds.imageId}`,
+      host: null,
+    });
+    expect(partialTracks[2]?.clips[0]).toMatchObject({ ref: null, host: null });
+    expect(partialTracks[3]?.clips[0]).toMatchObject({
+      ref: `asset:${nativeIds.imageId}`,
+      host: null,
+    });
+
+    const absent = prepareCanvasExchange(parsed, new Set());
+    expect([...absent.report.missingAssetIds].sort()).toEqual(Object.values(nativeIds).sort());
+    const absentNodes = nodesById(absent.document);
+    expect(requireTestValue(absentNodes.get("image")).data).not.toHaveProperty("assetId");
+    expect(requireTestValue(absentNodes.get("video")).data).not.toHaveProperty("assetId");
+    expect(requireTestValue(absentNodes.get("character")).data).toMatchObject({
+      manualReferenceIds: [],
+      character: { extraAssetIds: [] },
+    });
+    expect(requireTestValue(absentNodes.get("character")).data).not.toHaveProperty(
+      "character.voice",
+    );
+    expect(requireTestValue(absentNodes.get("board")).data).toMatchObject({
+      manualReferenceIds: [],
+      storyboard: [{ id: "shot-1", imageNodeId: "image", videoNodeId: "video" }],
+    });
+    expect(requireTestValue(absentNodes.get("board")).data).not.toHaveProperty(
+      "storyboard.0.imageAssetId",
+    );
+    expect(requireTestValue(absentNodes.get("director")).data).not.toHaveProperty(
+      "directorThumbnailId",
+    );
+    expect(requireTestValue(absentNodes.get("director")).data).toHaveProperty("director");
+    const absentTimeline = requireTestValue(absentNodes.get("timeline"));
+    if (absentTimeline.type !== "creative" || !absentTimeline.data.dramaTimeline)
+      throw new Error("缺少时间线节点");
+    expect(absentTimeline.data.dramaTimeline.timeline).toMatchObject({
+      revision: 4,
+      removedSegmentIds: ["segment-old"],
+      imports: [],
+    });
+    const absentTracks = absentTimeline.data.dramaTimeline.timeline.tracks;
+    expect(absentTracks[0]?.clips[0]).toMatchObject({
+      id: "segment-clip",
+      ref: null,
+      host: { kind: "segment", segmentId: "a".repeat(32), taskId: "task-1", followChosen: true },
+    });
+    expect(absentTracks[0]?.clips[0]?.host).not.toHaveProperty("assetId");
+    expect(absentTracks[0]?.clips[1]).toMatchObject({ id: "asset-clip", ref: null, host: null });
+    expect(absentTracks[1]?.clips[0]).toMatchObject({
+      id: "overlay-clip",
+      ref: null,
+      host: null,
+      overlay: { x: 50, y: 50, scale: 100, opacity: 100 },
+    });
+    expect(absentTracks[2]?.clips[0]).toMatchObject({ id: "audio-clip", ref: null, host: null });
+    expect(absentTracks[3]?.clips[0]).toMatchObject({
+      id: "text-clip",
+      ref: null,
+      text: { text: "字幕", style: "subtitle", pos: "bottom", size: 100 },
+    });
+  });
+
+  it("原版时间线素材媒体类型不匹配时按缺失报告并清空引用", () => {
+    const imageId = "11111111-1111-4111-8111-111111111111";
+    const imageSha = "1".repeat(64);
+    const swappedSha = "2".repeat(64);
+    const unknownSha = "3".repeat(64);
+    const image = readyAsset(imageId, imageSha, "image", "图.png");
+    const swapped = readyAsset(
+      "22222222-2222-4222-8222-222222222222",
+      swappedSha,
+      "video",
+      "视频.mp4",
+    );
+    const clipBase = {
+      startMs: 0,
+      inMs: 0,
+      outMs: 2000,
+      muted: false,
+      volume: 100,
+      fadeInMs: 0,
+      fadeOutMs: 0,
+      overlay: null,
+      text: null,
+      host: null,
+    };
+    const manifestEntry = (kind: string, byteSize: number, fileName: string) => ({
+      kind,
+      mimeType: `${kind}/test`,
+      byteSize,
+      width: 1,
+      height: 1,
+      durationMs: 0,
+      fileName,
+    });
+    const file = {
+      format: "link-studio/canvas",
+      version: 1,
+      assets: {
+        [imageSha]: manifestEntry("image", image.sizeBytes, "图.png"),
+        [swappedSha]: manifestEntry("image", swapped.sizeBytes, "错类型"),
+      },
+      canvas: {
+        title: "媒体类型",
+        edges: [],
+        nodes: [
+          {
+            id: "timeline",
+            type: "canvas",
+            position: { x: 0, y: 0 },
+            data: {
+              kind: "script",
+              label: "时间线",
+              text: "时间线",
+              dramaTimeline: {
+                episodeNo: 1,
+                timeline: {
+                  revision: 1,
+                  imports: [imageSha, swappedSha],
+                  tracks: [
+                    {
+                      id: "main",
+                      kind: "main",
+                      name: "主轨",
+                      muted: false,
+                      hidden: false,
+                      locked: false,
+                      clips: [
+                        {
+                          ...clipBase,
+                          id: "video-ref-image",
+                          type: "video",
+                          ref: `asset:${imageSha}`,
+                          host: { kind: "asset", assetId: imageSha },
+                        },
+                        {
+                          ...clipBase,
+                          id: "audio-ref-image",
+                          type: "audio",
+                          ref: `asset:${imageSha}`,
+                          host: {
+                            kind: "segment",
+                            segmentId: "a".repeat(32),
+                            assetId: imageSha,
+                            followChosen: false,
+                          },
+                        },
+                        {
+                          ...clipBase,
+                          id: "video-ref-swapped",
+                          type: "video",
+                          ref: `asset:${swappedSha}`,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+    };
+    const result = prepareCanvasImport(file, [image, swapped]);
+    expect([...result.report.missingAssetIds].sort()).toEqual([imageSha, swappedSha].sort());
+    const node = requireTestValue(result.document.nodes[0]);
+    if (node.type !== "creative" || !node.data.dramaTimeline) throw new Error("缺少时间线节点");
+    expect(node.data.dramaTimeline.timeline.imports).toEqual([imageId]);
+    const clips = requireTestValue(node.data.dramaTimeline.timeline.tracks[0]).clips;
+    expect(clips[0]).toMatchObject({ id: "video-ref-image", ref: null, host: null });
+    expect(clips[1]).toMatchObject({
+      id: "audio-ref-image",
+      ref: null,
+      host: { kind: "segment", segmentId: "a".repeat(32), followChosen: false },
+    });
+    expect(clips[1]?.host).not.toHaveProperty("assetId");
+    expect(clips[2]).toMatchObject({ id: "video-ref-swapped", ref: null, host: null });
+
+    const unknownRef = {
+      ...file,
+      canvas: {
+        ...file.canvas,
+        nodes: [
+          {
+            ...requireTestValue(file.canvas.nodes[0]),
+            data: {
+              ...requireTestValue(file.canvas.nodes[0]).data,
+              dramaTimeline: {
+                episodeNo: 1,
+                timeline: {
+                  revision: 1,
+                  imports: [],
+                  tracks: [
+                    {
+                      id: "main",
+                      kind: "main",
+                      name: "主轨",
+                      muted: false,
+                      hidden: false,
+                      locked: false,
+                      clips: [
+                        {
+                          ...clipBase,
+                          id: "unknown-ref",
+                          type: "video",
+                          ref: `asset:${unknownSha}`,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+    };
+    expect(() => prepareCanvasImport(unknownRef, [image, swapped])).toThrow(
+      "节点引用的素材不在文件清单中",
+    );
+  });
+
+  it("malformed dramaTimeline 在两条导入路径中丢弃且不影响其余字段", () => {
+    const imageId = "11111111-1111-4111-8111-111111111111";
+    const imageSha = "1".repeat(64);
+    const image = readyAsset(imageId, imageSha, "image", "图.png");
+    const malformedTimeline = { episodeNo: 1, timeline: { revision: -1, tracks: [] } };
+    const wire = {
+      format: "link-studio/canvas",
+      version: 1,
+      assets: {
+        [imageSha]: {
+          kind: "image",
+          mimeType: "image/png",
+          byteSize: image.sizeBytes,
+          width: 1,
+          height: 1,
+          durationMs: 0,
+          fileName: "图.png",
+        },
+      },
+      canvas: {
+        title: "格式",
+        edges: [],
+        nodes: [
+          {
+            id: "timeline",
+            type: "canvas",
+            position: { x: 0, y: 0 },
+            data: {
+              kind: "script",
+              label: "时间线",
+              text: "正文",
+              status: "done",
+              dramaTimeline: malformedTimeline,
+            },
+          },
+        ],
+      },
+    };
+    const imported = prepareCanvasImport(wire, [image]);
+    expect(imported.report.missingAssetIds).toEqual([]);
+    const importedNode = requireTestValue(imported.document.nodes[0]);
+    expect(importedNode.data).toMatchObject({ kind: "script", text: "正文", textStatus: "done" });
+    expect(importedNode.data).not.toHaveProperty("dramaTimeline");
+
+    const nativeDocument = {
+      format: "link-studio.canvas",
+      version: 1,
+      title: "格式",
+      exportedAt: "2026-01-01T00:00:00.000Z",
+      nodes: [
+        {
+          id: "timeline",
+          type: "creative",
+          position: { x: 0, y: 0 },
+          data: {
+            kind: "script",
+            label: "时间线",
+            text: "正文",
+            dramaTimeline: malformedTimeline,
+          },
+        },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    };
+    expect(() => parseCanvasExchange(nativeDocument)).toThrow("画布交换文件格式无效或版本不支持");
+    const prepared = prepareCanvasExchange(JSON.parse(JSON.stringify(nativeDocument)), new Set());
+    expect(prepared.report).toEqual({ missingAssetIds: [], droppedEdgeCount: 0 });
+    const preparedNode = requireTestValue(prepared.document.nodes[0]);
+    expect(preparedNode.data).toMatchObject({ kind: "script", text: "正文" });
+    expect(preparedNode.data).not.toHaveProperty("dramaTimeline");
   });
 });
