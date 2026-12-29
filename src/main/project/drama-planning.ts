@@ -247,8 +247,12 @@ export async function runDramaPlanning(
         } else {
           const analysis = output as Analysis;
           plan.summary = analysis.summary;
-          if (doc.characters_md === input.characters_md) doc.characters_md = analysis.characters_md;
+          if (doc.characters_md === input.characters_md) {
+            if (doc.characters_md !== analysis.characters_md) doc.script_bios_imported = false;
+            doc.characters_md = analysis.characters_md;
+          }
           if (doc.outline_md === input.outline_md) doc.outline_md = analysis.outline_md;
+          ensureStructuredDramaScript(doc);
         }
         delete plan.pending;
         doc.overview_revision = (doc.overview_revision ?? doc.revision) + 1;

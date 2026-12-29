@@ -2339,3 +2339,144 @@ test("不同集的审批可交叉执行，同一集的过期提案保留当前�
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("分镜阶段输入不携带 episode_seconds，保留剧本、人物设定与时长上限", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-storyboard-vars-"));
+  const store = await ProjectStore.create(root, "分镜输入");
+  const captured: Array<Record<string, unknown>> = [];
+  const registry = {
+    dramaJobQuote: async () => ({ model: { id: "text", revision: 1 }, estimate: 14 }),
+    agentBinding: () => ({ profile: { config: {} } }),
+    redact: (message: string) => message,
+    dramaAssetStage: async (
+      _model: unknown,
+      step: string,
+      input: unknown,
+      _scope: unknown,
+      _signal: AbortSignal,
+    ) => {
+      if (step === "storyboard") {
+        captured.push(input as Record<string, unknown>);
+        return "第一集草稿";
+      }
+      return { segments: [{ seconds: 6, prompt: "门开了" }] };
+    },
+  } as unknown as SettingsRegistry;
+  try {
+    await createDrama(store, {
+      title: "分镜输入",
+      script: "第 1 集\n\n1-1 夜/外 · 旧港\n林舟：来了。",
+      episodeSeconds: 45,
+    });
+    await store.updateGeneration((state) => {
+      const doc = requireTestValue(dramaDocument(state));
+      requireTestValue(doc.episodes[0]).locked = true;
+      doc.characters_md = "## 林舟\n旧港的年轻船工。";
+      doc.script_bios_imported = false;
+      return { changed: true, result: null };
+    });
+    const job = await submitApprovedDramaJob(store, registry, "run", "storyboard-vars", {
+      args: { step: "storyboard", episodes: [1], max_seconds: 8, max_audios: 1 },
+      estimate: 14,
+    });
+    await runDramaAssetJob(store, registry, job.id, new AbortController().signal);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).not.toHaveProperty("episode_seconds");
+    expect(captured[0]).toMatchObject({
+      episode_no: 1,
+      max_seconds: 8,
+      script_md: expect.stringContaining("林舟"),
+      characters_md: expect.stringContaining("旧港的年轻船工。"),
+      locations_md: expect.any(String),
+    });
+    expect(typeof captured[0]?.max_audios).toBe("number");
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("片段转写把画布节点类型和引用提示一并交给模型", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-adapt-types-"));
+  const store = await ProjectStore.create(root, "转写类型");
+  try {
+    const doc = await createDrama(store, { title: "来信", script: "敲门。" });
+    const source = "@[信使](n1)敲门。@[旁白](n2)说话。";
+    const added = await addDramaSegment(store, {
+      episode_no: 1,
+      revision: doc.revision,
+      prompt: source,
+      seconds: 6,
+    });
+    const segment = requireTestValue(requireTestValue(added.segments)[0]);
+    await store.updateGeneration((state) => {
+      state.canvas = applyCanvas(state, [
+        {
+          type: "putNode",
+          node: {
+            id: "n1",
+            type: "creative",
+            position: { x: 0, y: 0 },
+            data: {
+              kind: "image",
+              label: "信使",
+              text: "",
+              drama: {
+                type: "character",
+                episodes: [],
+                name: "信使",
+                description: "",
+                look: "",
+                aliases: [],
+              },
+            },
+          },
+        },
+        {
+          type: "putNode",
+          node: {
+            id: "n2",
+            type: "creative",
+            position: { x: 0, y: 0 },
+            data: { kind: "audio", label: "旁白", text: "" },
+          },
+        },
+      ]);
+      return { changed: true, result: null };
+    });
+    let assets: unknown[] = [];
+    const registry = {
+      withDramaTextModel: (_preferred: string, task: (model: object) => unknown) => task({}),
+      dramaAssetStage: async (_model: object, _step: string, variables: { assets: unknown[] }) => {
+        assets = variables.assets;
+        return { prompt: source };
+      },
+    } as unknown as SettingsRegistry;
+    await adaptDramaSegment(
+      store,
+      registry,
+      {
+        segmentId: segment.id,
+        episodeNo: 1,
+        episodeOrder: 0,
+        revision: segment.revision,
+        format: "h3",
+        h3: {
+          mode: "reference",
+          refs: [
+            { node_id: "n1", image: true, voice: false },
+            { node_id: "n2", type: "audio", image: false, voice: true },
+          ],
+        },
+      },
+      new AbortController().signal,
+    );
+    expect(assets).toEqual([
+      { node_id: "n1", name: "信使", type: "character", image: true, voice: false },
+      { node_id: "n2", name: "旁白", type: "audio", image: false, voice: true },
+    ]);
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

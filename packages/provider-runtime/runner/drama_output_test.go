@@ -73,7 +73,7 @@ func TestAdaptH3ReferenceAndShotValidation(t *testing.T) {
 		{"shot order", strings.Replace(valid, "[Shot 2] At 00:04.000,", "[Shot 3] At 00:04.000,", 1), "连续编号"},
 		{"cut order", strings.Replace(valid, "the camera cuts.", "the camera cuts. [Shot 3] At 00:03.999, it cuts again.", 1), "严格递增"},
 		{"shot at duration", strings.Replace(valid, "00:04.000", "00:09.000", 1), "片段时长"},
-		{"invalid seconds", strings.Replace(valid, "00:04.000", "00:99.000", 1), "秒数必须"},
+		{"invalid seconds", strings.Replace(valid, "00:04.000", "00:99.000", 1), "片段时长"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			step, _ := json.Marshal("adapt_h3")

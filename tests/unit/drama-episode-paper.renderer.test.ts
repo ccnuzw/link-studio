@@ -63,3 +63,43 @@ it("放弃冲突草稿时从服务端文档完整重建结构化剧本和实体"
   ]);
   expect(fresh.entities).not.toBe(document.structured_script?.entities);
 });
+
+it("放弃冲突草稿重建结构化剧本时把 characters_md 小传导入实体", () => {
+  const document = {
+    revision: 3,
+    title: "fresh",
+    outline_md: "",
+    characters_md: "## 林舟\n旧港的年轻船工",
+    episodes: [
+      {
+        episode_no: 1,
+        title: "episode",
+        synopsis: "",
+        script_md: "1-1 夜/内 · 旧港\n林舟：来了。",
+        revision: 1,
+        segment_version: 0,
+      },
+    ],
+    structured_script: {
+      schema_version: 1,
+      next_id: 5,
+      entities: [
+        {
+          id: "character-lin",
+          type: "character",
+          name: "林舟",
+          aliases: [],
+          note: "",
+          canvas_node_id: "",
+          confirmed: false,
+        },
+      ],
+      episodes: {},
+    },
+  } as DramaDocument;
+  const fresh = structuredDraftStateFromDocument(document, 1);
+  expect(fresh.entities.find((entity) => entity.name === "林舟")).toMatchObject({
+    note: "旧港的年轻船工",
+    confirmed: true,
+  });
+});

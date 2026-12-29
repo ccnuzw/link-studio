@@ -43,10 +43,12 @@ import {
 } from "../../../packages/link-studio-core/src/drama-prompts.ts";
 import {
   dramaScriptEntityCollision,
+  dramaScriptEntityReferences,
   ensureStructuredDramaScript,
   exportDramaScriptMarkdown,
   StructuredDramaScriptEntity,
   syncStructuredDramaEpisode,
+  validateDramaScenes,
 } from "../../../packages/link-studio-core/src/drama-script.ts";
 import type { ProjectState } from "../../../packages/link-studio-core/src/project.ts";
 import type { ProviderView } from "../../../packages/link-studio-core/src/settings-api.ts";
@@ -76,6 +78,56 @@ function checkEpisodeLock(target: object, patch: object) {
   if ("locked" in target && target.locked === true && ("script_md" in patch || "synopsis" in patch))
     throw new ProjectError("DRAMA_EPISODE_LOCKED", "本集已拆解，剧本和梗概已锁定");
 }
+function checkEntityRemovals(
+  script: NonNullable<DramaDocument["structured_script"]>,
+  nextEntities: readonly StructuredDramaScriptEntity[],
+) {
+  const nextIds = new Set(nextEntities.map((entity) => entity.id));
+  for (const entity of script.entities) {
+    if (nextIds.has(entity.id)) continue;
+    const refs = dramaScriptEntityReferences(script, entity.id);
+    if (!refs.length) continue;
+    const episodes = [...new Set(refs.map((ref) => ref.episode))].join("、");
+    throw new ProjectError(
+      "VALIDATION_FAILED",
+      `「${entity.name}」仍被第 ${episodes} 集剧本引用，不能删除`,
+    );
+  }
+}
+
+function validateSceneEntityReferences(
+  scenes: readonly {
+    location_id: string;
+    extra_character_ids: readonly string[];
+    elements: readonly { type: string; character_id: string }[];
+  }[],
+  entities: readonly StructuredDramaScriptEntity[],
+) {
+  const byId = new Map(entities.map((entity) => [entity.id, entity]));
+  const check = (id: string, type: "location" | "character", where: string) => {
+    if (!id) return;
+    const entity = byId.get(id);
+    if (!entity || entity.type !== type)
+      throw new ProjectError(
+        "VALIDATION_FAILED",
+        `${where}引用的${type === "location" ? "地点" : "人物"}实体不存在或类型不匹配`,
+      );
+  };
+  for (const [sceneIndex, scene] of scenes.entries()) {
+    check(scene.location_id, "location", `第 ${sceneIndex + 1} 场的地点`);
+    for (const id of scene.extra_character_ids)
+      check(id, "character", `第 ${sceneIndex + 1} 场的出场人物`);
+    for (const [elementIndex, element] of scene.elements.entries()) {
+      if (element.type === "character")
+        check(
+          element.character_id,
+          "character",
+          `第 ${sceneIndex + 1} 场第 ${elementIndex + 1} 个角色行`,
+        );
+    }
+  }
+}
+
 export function dramaDocument(state: ProjectState): DramaDocument | null {
   const value = state.extensions[key];
   if (value === undefined) return null;
@@ -460,7 +512,13 @@ export async function editDramaField(store: ProjectStore, input: unknown) {
       if (doc[input.field] !== input.previous) return stale();
       if (input.field !== "title" && doc.planning && doc.planning.phase !== "done")
         throw new ProjectError("DRAMA_STEP_NOT_READY", "请先完成小说规划");
+      const charactersChanged =
+        input.field === "characters_md" && doc.characters_md !== input.value;
       doc[input.field] = input.value;
+      if (charactersChanged) {
+        doc.script_bios_imported = false;
+        ensureStructuredDramaScript(doc);
+      }
     }
     doc.overview_revision =
       (doc.overview_revision ?? doc.revision) + ("episode_no" in input ? 0 : 1);
@@ -493,6 +551,7 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
     const structuredScript = doc.structured_script;
     if (!structuredScript) return invalid();
     let changedEntities = false;
+    let finalEntities = structuredScript.entities;
     if (input.entity_values !== undefined) {
       const nextEntities = input.entity_values;
       if (new Set(nextEntities.map((entity) => entity.id)).size !== nextEntities.length)
@@ -512,6 +571,7 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
           );
       }
       const nextStructuredScript = { ...structuredScript, entities: nextEntities };
+      finalEntities = nextEntities;
       for (const candidate of doc.episodes) {
         if (!candidate.locked) continue;
         const candidateStructured = structuredScript.episodes[String(candidate.episode_no)];
@@ -529,6 +589,7 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
             `第 ${candidate.episode_no} 集已锁定，不能修改其引用的全局剧本实体`,
           );
       }
+      checkEntityRemovals(structuredScript, nextEntities);
       structuredScript.entities = nextEntities;
       changedEntities = true;
     } else if (input.entities?.length) {
@@ -554,6 +615,7 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
           );
       }
       const nextStructuredScript = { ...structuredScript, entities: nextEntities };
+      finalEntities = nextEntities;
       for (const candidate of doc.episodes) {
         if (!candidate.locked) continue;
         const candidateStructured = structuredScript.episodes[String(candidate.episode_no)];
@@ -571,8 +633,26 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
             `第 ${candidate.episode_no} 集已锁定，不能修改其引用的全局剧本实体`,
           );
       }
+      checkEntityRemovals(structuredScript, nextEntities);
       structuredScript.entities = nextEntities;
       changedEntities = true;
+    }
+    if (input.structured) {
+      const problem = validateDramaScenes(input.structured.scenes);
+      if (problem)
+        throw new ProjectError(
+          "VALIDATION_FAILED",
+          `第 ${problem.scene + 1} 场第 ${problem.element + 1} 个元素：${problem.message}`,
+        );
+      validateSceneEntityReferences(input.structured.scenes, finalEntities);
+    }
+    if (changedEntities) {
+      for (const candidate of doc.episodes) {
+        if (input.structured && candidate.episode_no === input.episode_no) continue;
+        const candidateStructured = structuredScript.episodes[String(candidate.episode_no)];
+        if (candidateStructured)
+          validateSceneEntityReferences(candidateStructured.scenes, finalEntities);
+      }
     }
     const storedStructured =
       input.structured ?? structuredScript.episodes[String(input.episode_no)];
@@ -651,7 +731,12 @@ export async function saveDramaEntities(store: ProjectStore, input: unknown) {
           `剧本实体名称或别名与「${collision.name}」冲突`,
         );
     }
+    checkEntityRemovals(script, entities);
     const nextScript = { ...script, entities };
+    for (const episode of doc.episodes) {
+      const structured = script.episodes[String(episode.episode_no)];
+      if (structured) validateSceneEntityReferences(structured.scenes, entities);
+    }
     for (const episode of doc.episodes) {
       const structured = script.episodes[String(episode.episode_no)];
       if (!episode.locked || !structured) continue;
@@ -1318,6 +1403,10 @@ export class DramaTools {
           );
       }
       Object.assign(target, patch);
+      if (outline && "characters_md" in patch) {
+        current.script_bios_imported = false;
+        ensureStructuredDramaScript(current);
+      }
       if ("script_md" in target && typeof patch.script_md === "string") {
         target.script_status = patch.script_md.trim() ? "ready" : "empty";
         target.updated_at = new Date().toISOString();

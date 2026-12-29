@@ -121,6 +121,52 @@ export function boardLayout(shots: number): { layout: BoardLayout; cols: number;
   return { layout: "3x3", cols: 3, rows: 3 };
 }
 
+/** 故事板覆盖的镜头：[Shot 1] / [Shot 1] to [Shot N]；镜头数不明或多于宫格时为 null */
+function h3ShotScope(shots: number): string | null {
+  if (shots <= 0 || shots > 9) return null;
+  return shots === 1 ? "[Shot 1]" : `[Shot 1] to [Shot ${shots}]`;
+}
+
+/**
+ * H3 全参考写法下故事板的两行说明：subject_definitions 里的定义行和 retention_analysis 里的保留说明。
+ * 宫格按从左到右、从上到下一格一镜，镜头比格子少时点明多出的格子不用；宫格固定横版，成片画幅不同时写明重新构图；
+ * 画风按 detailed_description，宫格线、边框、编号、批注和宫格本身的笔触色调不进成片。
+ * @param shots 出图时数出的镜头数；0 = 没识别到
+ * @param ratio 成片画幅
+ * @param picture 故事板在参考图里的编号（从 1 起）
+ */
+export function h3BoardLines(
+  shots: number,
+  ratio: string,
+  picture: number,
+): { definition: string; retention: string } {
+  const label = `<Picture ${picture}>`;
+  const scope = h3ShotScope(shots);
+  const { cols, rows } = boardLayout(shots);
+  const cells = cols * rows;
+  let definition: string;
+  if (!scope) {
+    definition = `${label} is a storyboard reference for the shots of this video, defining their viewpoint, subject placement, shot size, shot order and continuity between shots; its panels read left to right, top to bottom in shot order.`;
+  } else {
+    const spare =
+      shots + 1 === cells
+        ? `; panel ${cells} is unused`
+        : shots < cells
+          ? `; panels ${shots + 1}-${cells} are unused`
+          : "";
+    definition =
+      shots === 1
+        ? `${label} is a storyboard reference for [Shot 1], defining its viewpoint, subject placement and shot size; panel 1 maps to [Shot 1]${spare}.`
+        : `${label} is a storyboard reference for ${scope}, defining their viewpoint, subject placement, shot size, shot order and continuity between shots; its panels read left to right, top to bottom, with panel N mapping to [Shot N]${spare}.`;
+  }
+  const reframe = ratio && ratio !== BOARD_RATIO ? `, reframed for ${ratio}` : "";
+  const retention =
+    `${label} (storyboard for ${scope ?? "all shots"}): partially_preserved - viewpoint, subject placement, shot size, shot order and continuity between shots follow the panels${reframe}; ` +
+    "character appearance, costumes and set details follow the subject definitions, the video is rendered in the style described in detailed_description, " +
+    "and the storyboard's grid lines, borders, panel numbers, annotation text, linework and colors do not appear in the video.";
+  return { definition, retention };
+}
+
 export function boardPrompt(
   prompt: string,
   template: string = boardTemplate,

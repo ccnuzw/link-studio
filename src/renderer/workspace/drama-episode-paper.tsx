@@ -1,11 +1,14 @@
 import {
   type DramaDocument,
+  dramaScriptElementCanDelete,
+  dramaScriptElementCanType,
   ensureStructuredDramaScript,
   requirePresent,
   type StructuredDramaEpisodeScript,
   type StructuredDramaScript,
   type StructuredDramaScriptEntity,
   type StructuredDramaScriptScene,
+  validateDramaScenes,
 } from "@link-studio/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import {
@@ -135,6 +138,7 @@ function StructuredScriptEditor({
   const locations = useMemo(() => entityChoices(script, "location"), [script]);
   const [activeScene, setActiveScene] = useState(episode.scenes[0]?.id ?? "");
   const [activeElement, setActiveElement] = useState<{ scene: number; element: number }>();
+  const [validationError, setValidationError] = useState("");
   const [dragScene, setDragScene] = useState<number>();
   useEffect(() => {
     if (!sceneId || !episode.scenes.some((scene) => scene.id === sceneId)) return;
@@ -200,6 +204,12 @@ function StructuredScriptEditor({
     setActiveScene(scene.id);
   };
 
+  const reportProblem = (problem: { scene: number; element: number; message: string } | null) => {
+    setValidationError(
+      problem ? `第 ${problem.scene + 1} 场第 ${problem.element + 1} 行：${problem.message}` : "",
+    );
+    return problem;
+  };
   const insertElement = (
     sceneIndex: number,
     insertAt: number,
@@ -215,7 +225,18 @@ function StructuredScriptEditor({
       character_id: type === "character" ? (characters[0]?.id ?? "") : "",
       extension: "" as const,
     };
-    scene.elements.splice(insertAt, 0, element);
+    const inserted = [element];
+    if (type === "character")
+      inserted.push({
+        id: `ls_element_${crypto.randomUUID()}`,
+        type: "dialogue",
+        text: "",
+        character_id: "",
+        extension: "" as const,
+      });
+    scene.elements.splice(insertAt, 0, ...inserted);
+    const problem = reportProblem(validateDramaScenes(next.scenes));
+    if (problem) return;
     onChange(next);
     setActiveElement({ scene: sceneIndex, element: insertAt });
   };
@@ -246,11 +267,39 @@ function StructuredScriptEditor({
       return;
     }
     const next = cloneEpisode(episode);
-    const target = next.scenes[activeElement.scene]?.elements[activeElement.element];
-    if (!target) return;
+    const scene = next.scenes[activeElement.scene];
+    const target = scene?.elements[activeElement.element];
+    if (!scene || !target) return;
+    if (target.type === type) return;
+    const reason = dramaScriptElementCanType(scene.elements, activeElement.element, type);
+    if (reason) {
+      reportProblem({
+        scene: activeElement.scene,
+        element: activeElement.element,
+        message: reason,
+      });
+      return;
+    }
+    const previousText = target.text;
     target.type = type;
     target.character_id =
       type === "character" ? target.character_id || characters[0]?.id || "" : "";
+    if (type === "character") {
+      target.text = "";
+      const following = scene.elements[activeElement.element + 1];
+      if (!following || (following.type !== "parenthetical" && following.type !== "dialogue")) {
+        const dialogueElement = {
+          id: `ls_element_${crypto.randomUUID()}`,
+          type: "dialogue" as const,
+          text: previousText,
+          character_id: "",
+          extension: "" as const,
+        };
+        scene.elements.splice(activeElement.element + 1, 0, dialogueElement);
+      }
+    }
+    const problem = reportProblem(validateDramaScenes(next.scenes));
+    if (problem) return;
     onChange(next);
   };
 
@@ -309,26 +358,40 @@ function StructuredScriptEditor({
               <LayoutGrid size={16} aria-hidden="true" />
               场次
             </button>
-            {elementTypes.map(([type, label]) => (
-              <button
-                key={type}
-                type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                aria-pressed={
-                  activeElement
-                    ? episode.scenes[activeElement.scene]?.elements[activeElement.element]?.type ===
-                      type
-                    : false
-                }
-                onClick={() => setActiveType(type)}
-              >
-                {(() => {
-                  const Icon = elementIcons[type];
-                  return <Icon size={16} aria-hidden="true" />;
-                })()}
-                {label}
-              </button>
-            ))}
+            {elementTypes.map(([type, label]) => {
+              const activeSceneElements = activeElement
+                ? episode.scenes[activeElement.scene]?.elements
+                : undefined;
+              const reason =
+                activeElement &&
+                activeSceneElements &&
+                type !== "flashback_start" &&
+                type !== "flashback_end"
+                  ? dramaScriptElementCanType(activeSceneElements, activeElement.element, type)
+                  : "";
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  title={reason || undefined}
+                  disabled={Boolean(reason)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  aria-pressed={
+                    activeElement
+                      ? episode.scenes[activeElement.scene]?.elements[activeElement.element]
+                          ?.type === type
+                      : false
+                  }
+                  onClick={() => setActiveType(type)}
+                >
+                  {(() => {
+                    const Icon = elementIcons[type];
+                    return <Icon size={16} aria-hidden="true" />;
+                  })()}
+                  {label}
+                </button>
+              );
+            })}
             <button
               type="button"
               className="drama-script-mode-action"
@@ -345,6 +408,11 @@ function StructuredScriptEditor({
         <div className="drama-script-paper">
           {episode.heading && <h3 className="drama-script-heading">{episode.heading}</h3>}
           {episode.preface && <p className="drama-script-preface-text">{episode.preface}</p>}
+          {validationError && (
+            <p className="drama-script-entity-error" role="alert">
+              {validationError}
+            </p>
+          )}
           {episode.warnings.length > 0 && (
             <div className="drama-script-warnings" role="status">
               {episode.warnings.map((warning) => (
@@ -486,11 +554,27 @@ function StructuredScriptEditor({
                                 if (locked) return;
                                 if (event.key === "Tab") {
                                   event.preventDefault();
+                                  const nextType = event.shiftKey ? "action" : "parenthetical";
+                                  const reason = dramaScriptElementCanType(
+                                    scene.elements,
+                                    elementIndex,
+                                    nextType,
+                                  );
+                                  if (reason) {
+                                    reportProblem({
+                                      scene: sceneIndex,
+                                      element: elementIndex,
+                                      message: reason,
+                                    });
+                                    return;
+                                  }
                                   const next = cloneEpisode(episode);
                                   const target = next.scenes[sceneIndex]?.elements[elementIndex];
                                   if (!target) return;
-                                  target.type = event.shiftKey ? "action" : "parenthetical";
+                                  target.type = nextType;
                                   target.character_id = "";
+                                  const problem = reportProblem(validateDramaScenes(next.scenes));
+                                  if (problem) return;
                                   onChange(next);
                                 } else if (event.key === "Enter") {
                                   event.preventDefault();
@@ -575,11 +659,28 @@ function StructuredScriptEditor({
                                 const current = cycleTypes.indexOf(
                                   item.type as (typeof cycleTypes)[number],
                                 );
-                                const nextType =
-                                  cycleTypes[
-                                    (current + (event.shiftKey ? cycleTypes.length - 1 : 1)) %
-                                      cycleTypes.length
-                                  ] ?? "action";
+                                let nextType: (typeof cycleTypes)[number] | undefined;
+                                for (let step = 1; step <= cycleTypes.length; step++) {
+                                  const candidate =
+                                    cycleTypes[
+                                      (current +
+                                        (event.shiftKey ? -step : step) +
+                                        cycleTypes.length * 2) %
+                                        cycleTypes.length
+                                    ];
+                                  if (
+                                    candidate &&
+                                    !dramaScriptElementCanType(
+                                      scene.elements,
+                                      elementIndex,
+                                      candidate,
+                                    )
+                                  ) {
+                                    nextType = candidate;
+                                    break;
+                                  }
+                                }
+                                if (!nextType) return;
                                 const next = cloneEpisode(episode);
                                 const target = next.scenes[sceneIndex]?.elements[elementIndex];
                                 if (!target) return;
@@ -588,6 +689,8 @@ function StructuredScriptEditor({
                                   nextType === "character"
                                     ? target.character_id || characters[0]?.id || ""
                                     : "";
+                                const problem = reportProblem(validateDramaScenes(next.scenes));
+                                if (problem) return;
                                 onChange(next);
                               } else if (event.key === "Enter" && !event.shiftKey) {
                                 event.preventDefault();
@@ -626,9 +729,26 @@ function StructuredScriptEditor({
                             type="button"
                             className="drama-script-line-delete"
                             aria-label={`删除第 ${sceneIndex + 1} 场第 ${elementIndex + 1} 行`}
+                            disabled={Boolean(
+                              dramaScriptElementCanDelete(scene.elements, elementIndex),
+                            )}
                             onClick={() => {
+                              const reason = dramaScriptElementCanDelete(
+                                scene.elements,
+                                elementIndex,
+                              );
+                              if (reason) {
+                                reportProblem({
+                                  scene: sceneIndex,
+                                  element: elementIndex,
+                                  message: reason,
+                                });
+                                return;
+                              }
                               const next = cloneEpisode(episode);
                               next.scenes[sceneIndex]?.elements.splice(elementIndex, 1);
+                              const problem = reportProblem(validateDramaScenes(next.scenes));
+                              if (problem) return;
                               onChange(next);
                             }}
                           >

@@ -3,8 +3,10 @@ import {
   type DramaDocument,
   dramaAssetMeta,
   dramaScriptEntityCollision,
+  dramaScriptEntityReferenced,
   dramaStyles,
   mergeDramaScriptEntity,
+  parseDramaBios,
   requirePresent,
   type StructuredDramaScriptEntity,
 } from "@link-studio/core";
@@ -77,6 +79,32 @@ function entityUsage(doc: DramaDocument, entity: StructuredDramaScriptEntity) {
   return `第 ${episodes.join("、")} 集${entity.type === "character" ? ` · ${lines} 句台词` : ""}`;
 }
 
+function fallbackCharacters(charactersMd: string): StructuredDramaScriptEntity[] {
+  const bios = parseDramaBios(charactersMd);
+  if (bios.length) {
+    return bios.map((bio, index) => ({
+      id: `ls_imported_character_${index + 1}`,
+      type: "character" as const,
+      name: bio.name,
+      aliases: bio.aliases,
+      note: bio.text,
+      canvas_node_id: "",
+      confirmed: false,
+    }));
+  }
+  return parseCharacters(charactersMd).map((card, index) => ({
+    id: `ls_imported_character_${index + 1}`,
+    type: "character" as const,
+    name: card.name,
+    aliases: card.alias && !placeholderAlias(card.alias) ? [card.alias] : [],
+    note: [...card.fields.map((field) => `${field.label}：${field.value}`), ...card.notes].join(
+      "\n",
+    ),
+    canvas_node_id: "",
+    confirmed: false,
+  }));
+}
+
 function EntityWall({
   type,
   doc,
@@ -91,18 +119,7 @@ function EntityWall({
     (doc.structured_script?.entities ?? []).some((entity) => entity.type === type)
       ? (doc.structured_script?.entities ?? []).filter((entity) => entity.type === type)
       : type === "character"
-        ? parseCharacters(doc.characters_md).map((card, index) => ({
-            id: `ls_imported_character_${index + 1}`,
-            type,
-            name: card.name,
-            aliases: card.alias && !placeholderAlias(card.alias) ? [card.alias] : [],
-            note: [
-              ...card.fields.map((field) => `${field.label}：${field.value}`),
-              ...card.notes,
-            ].join("\n"),
-            canvas_node_id: "",
-            confirmed: false,
-          }))
+        ? fallbackCharacters(doc.characters_md)
         : [],
   );
   const [busy, setBusy] = useState(false);
@@ -116,18 +133,7 @@ function EntityWall({
       allEntities.some((entity) => entity.type === type)
         ? allEntities.filter((entity) => entity.type === type)
         : type === "character"
-          ? parseCharacters(doc.characters_md).map((card, index) => ({
-              id: `ls_imported_character_${index + 1}`,
-              type,
-              name: card.name,
-              aliases: card.alias && !placeholderAlias(card.alias) ? [card.alias] : [],
-              note: [
-                ...card.fields.map((field) => `${field.label}：${field.value}`),
-                ...card.notes,
-              ].join("\n"),
-              canvas_node_id: "",
-              confirmed: false,
-            }))
+          ? fallbackCharacters(doc.characters_md)
           : [],
     );
   }, [allEntities, doc.characters_md, type]);
@@ -256,15 +262,9 @@ function EntityWall({
     }
   };
   const remove = (id: string) => {
-    const referenced = Object.values(doc.structured_script?.episodes ?? {}).some((episode) =>
-      episode.scenes.some(
-        (scene) =>
-          (type === "location" && scene.location_id === id) ||
-          (type === "character" &&
-            (scene.extra_character_ids.includes(id) ||
-              scene.elements.some((element) => element.character_id === id))),
-      ),
-    );
+    const referenced = doc.structured_script
+      ? dramaScriptEntityReferenced(doc.structured_script, id)
+      : false;
     if (referenced) {
       setError(`${label}仍被剧本场次引用，需先从场次中移除后再删除`);
       return;

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { Value } from "@sinclair/typebox/value";
+import { dramaAssetMeta } from "../../../packages/link-studio-core/src/canvas.ts";
 import { AdaptDramaSegment, dramaStyles } from "../../../packages/link-studio-core/src/drama.ts";
 import type { SettingsRegistry } from "../settings/registry.ts";
+import { projectCanvas } from "./canvas.ts";
 import { dramaDocument } from "./drama.ts";
 import { ProjectError } from "./errors.ts";
 import type { ProjectStore } from "./store.ts";
@@ -39,6 +41,13 @@ export async function adaptDramaSegment(
     const mode =
       input.format === "h3" ? (input.h3?.mode ?? (assets.size ? "reference" : "text")) : undefined;
     const hints = new Map(input.h3?.refs.map((ref) => [ref.node_id, ref]));
+    const assetTypes = new Map<string, string>();
+    for (const node of projectCanvas(store.snapshot.canvas).nodes) {
+      if (node.type !== "creative") continue;
+      const meta = dramaAssetMeta(node.data);
+      if (meta) assetTypes.set(node.id, meta.type);
+      else if (node.data.kind === "audio") assetTypes.set(node.id, "audio");
+    }
     const variables = {
       ...(mode && { mode }),
       source_prompt: source,
@@ -50,14 +59,16 @@ export async function adaptDramaSegment(
         "",
       assets: Array.from(assets, ([node_id, name]) => {
         const hint = hints.get(node_id);
+        const type = hint?.type ?? assetTypes.get(node_id);
         return mode
           ? {
               node_id,
               name,
+              ...(type && { type }),
               image: hint?.image ?? mode === "reference",
               voice: hint?.voice ?? false,
             }
-          : { node_id, name };
+          : { node_id, name, ...(type && { type }) };
       }),
     };
     const output = await registry.withDramaTextModel(doc.board_settings?.textModel ?? "", (model) =>
