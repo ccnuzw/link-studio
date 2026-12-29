@@ -480,6 +480,150 @@ test("保存结构化剧本前校验场内顺序，不合法整集不写入", as
   }
 });
 
+test("结构化剧本的实体引用按最终实体集合校验，悬空或错类型时整集不写入", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-script-entity-reference-validation-"));
+  const store = await ProjectStore.create(root, "实体引用校验");
+  try {
+    await createDrama(store, {
+      title: "来信",
+      script: "第 1 集\n\n1-1 夜/外 · 旧港\n林舟：来了。",
+    });
+    const before = requireTestValue(dramaDocument(store.snapshot));
+    const episode = requireTestValue(before.episodes[0]);
+    const script = requireTestValue(before.structured_script);
+    const structured = requireTestValue(script.episodes[String(episode.episode_no)]);
+    const scene = requireTestValue(structured.scenes[0]);
+    const location = requireTestValue(script.entities.find((entity) => entity.type === "location"));
+    const character = requireTestValue(
+      script.entities.find((entity) => entity.type === "character"),
+    );
+    const cases = [
+      {
+        name: "dangling location_id",
+        mutate: (next: typeof structured) => {
+          requireTestValue(next.scenes[0]).location_id = "missing-location";
+        },
+      },
+      {
+        name: "wrong-type location_id",
+        mutate: (next: typeof structured) => {
+          requireTestValue(next.scenes[0]).location_id = character.id;
+        },
+      },
+      {
+        name: "dangling extra_character_ids",
+        mutate: (next: typeof structured) => {
+          requireTestValue(next.scenes[0]).extra_character_ids = ["missing-character"];
+        },
+      },
+      {
+        name: "wrong-type extra_character_ids",
+        mutate: (next: typeof structured) => {
+          requireTestValue(next.scenes[0]).extra_character_ids = [location.id];
+        },
+      },
+      {
+        name: "dangling character element",
+        mutate: (next: typeof structured) => {
+          const element = requireTestValue(
+            requireTestValue(next.scenes[0]).elements.find((item) => item.type === "character"),
+          );
+          element.character_id = "missing-speaker";
+        },
+      },
+      {
+        name: "wrong-type character element",
+        mutate: (next: typeof structured) => {
+          const element = requireTestValue(
+            requireTestValue(next.scenes[0]).elements.find((item) => item.type === "character"),
+          );
+          element.character_id = location.id;
+        },
+      },
+    ];
+    for (const testCase of cases) {
+      const next = structuredClone(structured);
+      testCase.mutate(next);
+      await expect(
+        saveDramaScript(store, {
+          episode_no: episode.episode_no,
+          episodeOrder: before.episode_order ?? 0,
+          revision: episode.revision ?? 1,
+          structured: next,
+        }),
+        testCase.name,
+      ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+      const after = requireTestValue(dramaDocument(store.snapshot));
+      expect(after.revision, testCase.name).toBe(before.revision);
+      expect(after.episodes[0]?.revision, testCase.name).toBe(episode.revision);
+      expect(after.episodes[0]?.script_md, testCase.name).toBe(episode.script_md);
+    }
+
+    const next = structuredClone(structured);
+    requireTestValue(next.scenes[0]).location_id = location.id;
+    const entities = script.entities.map((entity) =>
+      entity.id === location.id ? { ...entity, type: "character" as const } : entity,
+    );
+    await expect(
+      saveDramaScript(store, {
+        episode_no: episode.episode_no,
+        episodeOrder: before.episode_order ?? 0,
+        revision: episode.revision ?? 1,
+        structured: next,
+        entity_values: entities,
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    const after = requireTestValue(dramaDocument(store.snapshot));
+    expect(after.revision).toBe(before.revision);
+    expect(after.episodes[0]?.revision).toBe(episode.revision);
+    expect(after.episodes[0]?.script_md).toBe(episode.script_md);
+    expect(after.structured_script?.entities).toEqual(script.entities);
+    expect(scene.location_id).toBe(location.id);
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("实体保存不能把已引用地点或人物改成另一实体类型", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-entity-type-reference-validation-"));
+  const store = await ProjectStore.create(root, "实体类型引用校验");
+  try {
+    await createDrama(store, {
+      title: "来信",
+      script: "第 1 集\n\n1-1 夜/外 · 旧港\n林舟：来了。",
+    });
+    const before = requireTestValue(dramaDocument(store.snapshot));
+    const script = requireTestValue(before.structured_script);
+    const location = requireTestValue(script.entities.find((entity) => entity.type === "location"));
+    const character = requireTestValue(
+      script.entities.find((entity) => entity.type === "character"),
+    );
+    const episode = requireTestValue(before.episodes[0]);
+
+    for (const [name, id, type] of [
+      ["location reference", location.id, "character"],
+      ["character reference", character.id, "location"],
+    ] as const) {
+      const entities = script.entities.map((entity) =>
+        entity.id === id ? { ...entity, type } : entity,
+      );
+      await expect(
+        saveDramaEntities(store, { revision: before.revision, entities }),
+        name,
+      ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+      const after = requireTestValue(dramaDocument(store.snapshot));
+      expect(after.revision, name).toBe(before.revision);
+      expect(after.episodes[0]?.revision, name).toBe(episode.revision);
+      expect(after.episodes[0]?.script_md, name).toBe(episode.script_md);
+      expect(after.structured_script?.entities, name).toEqual(script.entities);
+    }
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("删除仍被剧本场次引用的实体被拒绝，未引用实体可正常删除", async () => {
   const root = await mkdtemp(join(tmpdir(), "drama-entity-refs-"));
   const store = await ProjectStore.create(root, "实体引用");

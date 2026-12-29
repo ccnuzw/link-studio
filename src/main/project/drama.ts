@@ -94,6 +94,40 @@ function checkEntityRemovals(
     );
   }
 }
+
+function validateSceneEntityReferences(
+  scenes: readonly {
+    location_id: string;
+    extra_character_ids: readonly string[];
+    elements: readonly { type: string; character_id: string }[];
+  }[],
+  entities: readonly StructuredDramaScriptEntity[],
+) {
+  const byId = new Map(entities.map((entity) => [entity.id, entity]));
+  const check = (id: string, type: "location" | "character", where: string) => {
+    if (!id) return;
+    const entity = byId.get(id);
+    if (!entity || entity.type !== type)
+      throw new ProjectError(
+        "VALIDATION_FAILED",
+        `${where}引用的${type === "location" ? "地点" : "人物"}实体不存在或类型不匹配`,
+      );
+  };
+  for (const [sceneIndex, scene] of scenes.entries()) {
+    check(scene.location_id, "location", `第 ${sceneIndex + 1} 场的地点`);
+    for (const id of scene.extra_character_ids)
+      check(id, "character", `第 ${sceneIndex + 1} 场的出场人物`);
+    for (const [elementIndex, element] of scene.elements.entries()) {
+      if (element.type === "character")
+        check(
+          element.character_id,
+          "character",
+          `第 ${sceneIndex + 1} 场第 ${elementIndex + 1} 个角色行`,
+        );
+    }
+  }
+}
+
 export function dramaDocument(state: ProjectState): DramaDocument | null {
   const value = state.extensions[key];
   if (value === undefined) return null;
@@ -516,15 +550,8 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
     ensureStructuredDramaScript(doc);
     const structuredScript = doc.structured_script;
     if (!structuredScript) return invalid();
-    if (input.structured) {
-      const problem = validateDramaScenes(input.structured.scenes);
-      if (problem)
-        throw new ProjectError(
-          "VALIDATION_FAILED",
-          `第 ${problem.scene + 1} 场第 ${problem.element + 1} 个元素：${problem.message}`,
-        );
-    }
     let changedEntities = false;
+    let finalEntities = structuredScript.entities;
     if (input.entity_values !== undefined) {
       const nextEntities = input.entity_values;
       if (new Set(nextEntities.map((entity) => entity.id)).size !== nextEntities.length)
@@ -544,6 +571,7 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
           );
       }
       const nextStructuredScript = { ...structuredScript, entities: nextEntities };
+      finalEntities = nextEntities;
       for (const candidate of doc.episodes) {
         if (!candidate.locked) continue;
         const candidateStructured = structuredScript.episodes[String(candidate.episode_no)];
@@ -587,6 +615,7 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
           );
       }
       const nextStructuredScript = { ...structuredScript, entities: nextEntities };
+      finalEntities = nextEntities;
       for (const candidate of doc.episodes) {
         if (!candidate.locked) continue;
         const candidateStructured = structuredScript.episodes[String(candidate.episode_no)];
@@ -607,6 +636,23 @@ export async function saveDramaScript(store: ProjectStore, input: unknown) {
       checkEntityRemovals(structuredScript, nextEntities);
       structuredScript.entities = nextEntities;
       changedEntities = true;
+    }
+    if (input.structured) {
+      const problem = validateDramaScenes(input.structured.scenes);
+      if (problem)
+        throw new ProjectError(
+          "VALIDATION_FAILED",
+          `第 ${problem.scene + 1} 场第 ${problem.element + 1} 个元素：${problem.message}`,
+        );
+      validateSceneEntityReferences(input.structured.scenes, finalEntities);
+    }
+    if (changedEntities) {
+      for (const candidate of doc.episodes) {
+        if (input.structured && candidate.episode_no === input.episode_no) continue;
+        const candidateStructured = structuredScript.episodes[String(candidate.episode_no)];
+        if (candidateStructured)
+          validateSceneEntityReferences(candidateStructured.scenes, finalEntities);
+      }
     }
     const storedStructured =
       input.structured ?? structuredScript.episodes[String(input.episode_no)];
@@ -687,6 +733,10 @@ export async function saveDramaEntities(store: ProjectStore, input: unknown) {
     }
     checkEntityRemovals(script, entities);
     const nextScript = { ...script, entities };
+    for (const episode of doc.episodes) {
+      const structured = script.episodes[String(episode.episode_no)];
+      if (structured) validateSceneEntityReferences(structured.scenes, entities);
+    }
     for (const episode of doc.episodes) {
       const structured = script.episodes[String(episode.episode_no)];
       if (!episode.locked || !structured) continue;

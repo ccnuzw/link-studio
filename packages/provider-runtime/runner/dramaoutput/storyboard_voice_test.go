@@ -2,12 +2,19 @@ package dramaoutput
 
 import "testing"
 
-func TestValidateH3ShotTimesSkipsDraftsWithoutShotHeaders(t *testing.T) {
-	if err := validateH3ShotTimes("integrated_multimodal_description: no shot header", 8); err != nil {
-		t.Fatalf("expected H3 output without shot headers to pass: %v", err)
-	}
-	if err := validateH3ShotTimes("integrated_multimodal_description: [Shot 1] At 00:02.000, a wide shot.", 8); err != nil {
-		t.Fatalf("expected [Shot 1] with a time to pass: %v", err)
+func TestValidateH3ShotTimesRequiresUntimedFirstShot(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+	}{
+		{name: "missing shot headers", text: "integrated_multimodal_description: no shot header"},
+		{name: "timed shot one", text: "integrated_multimodal_description: [Shot 1] At 00:02.000, a wide shot."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateH3ShotTimes(tc.text, 8); err == nil {
+				t.Fatal("expected invalid H3 shot timeline to be rejected")
+			}
+		})
 	}
 }
 

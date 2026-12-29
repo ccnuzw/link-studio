@@ -93,9 +93,9 @@ func validateH3Reference(out string, imageNodes, voiceNodes map[string]bool) err
 	for _, line := range strings.Split(defs, "\n") {
 		subject := h3SubjectDef.MatchString(line)
 		for _, a := range PromptAssets(line) {
-		if subject && voiceNodes[a.NodeID] {
-			return invalidOutput("外观参考 " + a.NodeID + " 不能使用音频素材；主体参考须来自图片素材或文字素材")
-		}
+			if subject && voiceNodes[a.NodeID] {
+				return invalidOutput("外观参考 " + a.NodeID + " 不能使用音频素材；主体参考须来自图片素材或文字素材")
+			}
 			if !subject && len(voiceNodes) > 0 && !voiceNodes[a.NodeID] {
 				return invalidOutput("声音参考 " + a.NodeID + " 必须来自音频素材或带音色的角色")
 			}
@@ -137,12 +137,19 @@ func validateH3Text(out string) error {
 
 func validateH3ShotTimes(out string, seconds int) error {
 	last := 0.0
-	for i, m := range h3ShotHead.FindAllStringSubmatch(out, -1) {
+	shots := h3ShotHead.FindAllStringSubmatch(out, -1)
+	if len(shots) == 0 {
+		return invalidOutput("至少要有一个 [Shot 1] 镜头头")
+	}
+	for i, m := range shots {
 		n, _ := strconv.Atoi(m[1])
 		if n != i+1 {
 			return invalidOutput(fmt.Sprintf("镜头要从 [Shot 1] 起连续编号，第 %d 个镜头写成了 [Shot %s]", i+1, m[1]))
 		}
 		if n == 1 {
+			if m[2] != "" {
+				return invalidOutput("[Shot 1] 不写切点时间")
+			}
 			continue
 		}
 		if m[2] == "" {
