@@ -160,6 +160,7 @@ import {
 import { animateArrangement } from "./arrange-animation";
 import { ArrangeMenu } from "./arrange-menu";
 import { CanvasAssistant } from "./canvas-assistant";
+import { closeCanvasBeforeWindowClose, useCanvasCloseHandshake } from "./canvas-close-handshake";
 import {
   applyCommittedNodeChanges,
   isTransientDragMove,
@@ -238,6 +239,11 @@ import { NodeVersionDialog, VersionBadge } from "./node-version-dialog";
 import { versionBadge, versionJobs, versionNodes, versionOutputs } from "./node-versions";
 import { NodeVideoPlayer } from "./node-video-player";
 import { locatePetResults } from "./pet/locate-results";
+import {
+  createProjectCanvasLoadEpoch,
+  type ProjectCanvasLoadEpoch,
+  type ProjectCanvasLoadToken,
+} from "./project-canvas-load";
 import { promptPresets, removePromptRef } from "./prompt-tokens";
 import { runningEdgeTargets as resolveRunningEdgeTargets } from "./running-edge-targets";
 import {
@@ -1330,6 +1336,7 @@ export function App() {
   };
   const [showGuide, setShowGuide] = useState(false);
   const [projectSession, setProjectSession] = useState<ProjectSession | null>(null);
+  const [projectSessionLoad, setProjectSessionLoad] = useState<ProjectCanvasLoadToken | null>(null);
   const temporaryHand = useTemporaryHand(
     canvasArea,
     !!projectSession && !showSettings && dramaHandle !== projectSession.projectHandle,
@@ -1867,19 +1874,18 @@ export function App() {
   );
   const { dirty, saving, error: saveError, save: saveCanvas } = persistence;
   const closeCanvas = useRef<() => Promise<boolean>>(async () => true);
-  closeCanvas.current = async () => {
-    if (!projectSession) return true;
-    if (importing || uploadingNodes || writing || dragging || exportingAssets) {
-      setProjectError("请完成当前操作后关闭窗口");
-      return false;
-    }
-    if (flushDrama.current && !(await flushDrama.current())) return false;
-    setWriting(true);
-    const saved = await saveCanvas(projectSession);
-    if (!saved) setWriting(false);
-    return Boolean(saved);
-  };
-  useEffect(() => window.desktop.canvasWindow.onSaveBeforeClose(() => closeCanvas.current()), []);
+  closeCanvas.current = () =>
+    closeCanvasBeforeWindowClose({
+      session: projectSession,
+      loadToken: projectSessionLoad,
+      loads: projectCanvasLoads,
+      busy: importing || uploadingNodes || writing || dragging || exportingAssets,
+      flushDrama: flushDrama.current,
+      saveCanvas,
+      setWriting,
+      setProjectError,
+    });
+  useCanvasCloseHandshake(closeCanvas);
   useEffect(() => {
     window.desktop.canvasWindow.setPending(
       Boolean(
@@ -2467,7 +2473,11 @@ export function App() {
     };
   }, [activeHandle, refreshAssets, updateRevision]);
 
+  const projectCanvasLoadEpoch = useRef<ProjectCanvasLoadEpoch | null>(null);
+  projectCanvasLoadEpoch.current ??= createProjectCanvasLoadEpoch();
+  const projectCanvasLoads = projectCanvasLoadEpoch.current;
   const enterProject = async (session: ProjectSession, asDrama = false) => {
+    const loadEpoch = projectCanvasLoads.begin(session.projectHandle);
     setWithDramaAssistant(false);
     setDramaHandle(
       (asDrama && session.hasDrama) ||
@@ -2491,17 +2501,19 @@ export function App() {
     setAssetPlacement(undefined);
     setAssetTarget(undefined);
     setGenerationNodeId(undefined);
-    persistence.load(null);
+    persistence.beginLoad(projectHandle);
     setRecoveryError("");
     setDragging(false);
     setDraggedGroupId(undefined);
     const result = await window.desktop.projects.getCanvas({ projectHandle });
+    if (!projectCanvasLoads.isCurrent(loadEpoch)) return;
     if (result.ok) {
       const restored = result.value.canvas;
       restoreCanvas(restored);
       history.reset(restored);
-      persistence.load(result.value);
+      persistence.load(projectHandle, result.value);
     } else {
+      persistence.load(projectHandle, null);
       setNodes([]);
       setEdges([]);
       setProjectError("当前版本无法载入画布");
@@ -2511,10 +2523,12 @@ export function App() {
         ? { ...session, revision: Math.max(session.revision, result.value.revision) }
         : session,
     );
+    setProjectSessionLoad(loadEpoch);
     await refreshAssets(projectHandle);
+    if (!projectCanvasLoads.isCurrent(loadEpoch)) return;
     if (session.projectKind === "drama") {
       const result = await window.desktop.projects.listRecent({});
-      if (result.ok) {
+      if (result.ok && projectCanvasLoads.isCurrent(loadEpoch)) {
         setRecentProjects(result.value.projects);
       }
     }
@@ -3546,7 +3560,7 @@ export function App() {
       if (!persisted.ok) return setOutpaintError("无法刷新扩图节点，请重试。");
       restoreCanvas(persisted.value.canvas);
       setNodes((items) => items.map((item) => ({ ...item, selected: item.id === attempt.nodeId })));
-      persistence.load(persisted.value);
+      persistence.load(projectHandle, persisted.value);
       updateRevision(projectHandle, persisted.value.revision);
       attempt.generation ??= {
         ...draft,
@@ -5282,8 +5296,9 @@ export function App() {
       if (next) await enterProject(next);
       else {
         assetScope.current = undefined;
-        persistence.load(null);
+        persistence.load(null, null);
         setProjectSession(null);
+        setProjectSessionLoad(null);
       }
       await refreshRecent();
       return true;
