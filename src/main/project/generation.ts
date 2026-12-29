@@ -69,6 +69,7 @@ import type { ProjectStore } from "./store.ts";
 
 type StoredJob = GenerationJob &
   JobPrice & {
+    previousTextVersion?: CreativeData;
     previousBoardOutput?: string;
     version: 1;
     input: GenerationInput;
@@ -222,6 +223,14 @@ function mediaBindingHash(data: CreativeData) {
         ...(data.pendingMediaVersion && { pendingMediaVersion: data.pendingMediaVersion }),
       })
     : undefined;
+}
+
+function stageTextGeneration(data: CreativeData): CreativeData {
+  const next = { ...data, text: "", textStatus: "idle" as const };
+  delete next.textError;
+  delete next.textFailureTask;
+  delete next.activeOutputId;
+  return next;
 }
 
 function stageMediaVersion(
@@ -790,6 +799,7 @@ export class GenerationService {
         const now = new Date().toISOString();
         let stagedVersion =
           node && !previous && !input.purpose ? stageMediaVersion(node.data, id, now) : undefined;
+        let previousTextVersion: CreativeData | undefined;
         if (
           node &&
           !previous &&
@@ -798,16 +808,15 @@ export class GenerationService {
           !node.data.storyboard &&
           !node.data.director
         ) {
-          stagedVersion = { ...node.data, text: "", textStatus: "idle" };
-          delete stagedVersion.textError;
-          delete stagedVersion.textFailureTask;
-          delete stagedVersion.activeOutputId;
+          previousTextVersion = node.data;
+          stagedVersion = stageTextGeneration(node.data);
         }
         if (node && stagedVersion)
           stagedVersions.push({ type: "putNode", node: { ...node, data: stagedVersion } });
         const job: StoredJob = {
           version: 1,
           ...(previousBoardOutput && { previousBoardOutput }),
+          ...(previousTextVersion && { previousTextVersion }),
           id,
           input: { ...configured, prompt: registry.redact(configured.prompt) },
           providerId: configured.providerId,
@@ -920,7 +929,10 @@ export class GenerationService {
       else throw new ProjectError("JOB_CANNOT_CANCEL", "此阶段或供应商不支持取消");
       job.updatedAt = new Date().toISOString();
       put(state, job);
-      if (job.status === "cancelled") this.restoreCancelledVersion(state, job);
+      if (job.status === "cancelled") {
+        this.restoreTextVersion(state, job);
+        this.restoreCancelledVersion(state, job);
+      }
       return { result: view(job), changed: true };
     });
     this.start(store);
@@ -935,6 +947,21 @@ export class GenerationService {
         throw new ProjectError("JOB_CANNOT_RECHECK", "缺少可查询的供应商任务");
       if (this.hasActiveJob(state, job.input))
         throw new ProjectError("JOB_CANNOT_RECHECK", "此节点已有同类生成任务");
+      if (job.previousTextVersion) {
+        const node = projectCanvas(state.canvas).nodes.find((entry) => entry.id === job.nodeId);
+        if (
+          node?.type === "creative" &&
+          Value.Equal(node.data, job.previousTextVersion) &&
+          !node.data.storyboard &&
+          !node.data.director
+        )
+          state.canvas = applyCanvas(state, [
+            {
+              type: "putNode",
+              node: { ...node, data: stageTextGeneration(job.previousTextVersion) },
+            },
+          ]);
+      }
       return { status: "running", error: undefined, pollAfter: 0, deadline: undefined };
     });
     this.start(store);
@@ -1034,10 +1061,32 @@ export class GenerationService {
           state.canvas = applyCanvas(state, [{ type: "putNode", node: { ...node, data } }]);
         }
       }
+      if (
+        (next.status === "cancelled" || next.status === "outcome_unknown") &&
+        next.status !== current.status
+      )
+        this.restoreTextVersion(state, next);
       if (next.status === "cancelled" && current.status !== "cancelled")
         this.restoreCancelledVersion(state, next);
       return { result: next, changed: true };
     }, signal);
+  }
+
+  private restoreTextVersion(state: ProjectState, job: StoredJob) {
+    if (!job.previousTextVersion || job.input.purpose || this.hasActiveJob(state, job.input))
+      return;
+    const node = projectCanvas(state.canvas).nodes.find((entry) => entry.id === job.nodeId);
+    if (
+      node?.type !== "creative" ||
+      node.data.kind !== "script" ||
+      node.data.storyboard ||
+      node.data.director ||
+      generationNodeHash(node) !== job.nodeHash
+    )
+      return;
+    state.canvas = applyCanvas(state, [
+      { type: "putNode", node: { ...node, data: job.previousTextVersion } },
+    ]);
   }
 
   private restoreCancelledVersion(state: ProjectState, job: StoredJob) {

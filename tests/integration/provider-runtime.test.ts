@@ -1519,6 +1519,39 @@ describe.skipIf(process.platform !== "darwin")("M0-02 Provider Runtime", () => {
     ]);
   });
 
+  it("同步请求保留长显式超时并在 86400 秒封顶", async () => {
+    const source = fixture("return {method:'POST',path:'/test',timeout:180};");
+    const plugin = await inspectPlugin(runner, source);
+    await expect(
+      buildHostRequest(
+        { method: "POST", path: "/test", timeout: 180 },
+        plugin,
+        binding(source),
+        context(),
+      ),
+    ).resolves.toMatchObject({ timeoutMs: 180_000 });
+    await expect(
+      buildHostRequest(
+        { method: "POST", path: "/test", timeout: 90_000 },
+        plugin,
+        binding(source),
+        context(),
+      ),
+    ).resolves.toMatchObject({ timeoutMs: 86_400_000 });
+    const timeouts: number[] = [];
+    const capture = new ProviderHost(runner, async (request) => {
+      timeouts.push(request.timeoutMs);
+      return { status: 200, headers: {}, body: {}, text: "" };
+    });
+    await capture.invoke(binding(source), "submit", context());
+    await capture.invoke(
+      binding(fixture("return {method:'POST',path:'/test'};")),
+      "submit",
+      context(),
+    );
+    expect(timeouts).toEqual([180_000, 30_000]);
+  });
+
   it("危险请求描述、metadata、越界媒体和非法输出都被拒绝", async () => {
     const source = fixture("return {method:'POST',path:'/test'};");
     const plugin = await inspectPlugin(runner, source);

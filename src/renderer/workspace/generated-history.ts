@@ -3,6 +3,57 @@ import { jobIsTerminal, restoreMediaVersion } from "@link-studio/core";
 import { Value } from "@sinclair/typebox/value";
 
 const equal = (left: unknown, right: unknown): boolean => Value.Equal(left, right);
+function stagedTextGeneration(data: CreativeData): CreativeData {
+  const next = { ...data, text: "", textStatus: "idle" as const };
+  delete next.textError;
+  delete next.textFailureTask;
+  delete next.activeOutputId;
+  return next;
+}
+
+function textGenerationTransition(
+  before: CreativeData,
+  after: CreativeData,
+  jobs: GenerationJob[],
+) {
+  if (
+    before.kind !== "script" ||
+    after.kind !== "script" ||
+    before.storyboard ||
+    after.storyboard ||
+    before.director ||
+    after.director ||
+    before.uploaded ||
+    after.uploaded
+  )
+    return false;
+  const textJobs = jobs.filter((job) => job.kind === "text" && !job.purpose);
+  if (!textJobs.length) return false;
+
+  if (textJobs.some((job) => !jobIsTerminal(job.status))) {
+    if (equal(stagedTextGeneration(before), after)) return true;
+  }
+
+  if (
+    textJobs.some((job) => job.status === "cancelled" || job.status === "outcome_unknown") &&
+    equal(before, stagedTextGeneration(after))
+  )
+    return true;
+
+  return textJobs.some((job) => {
+    if (job.status !== "failed") return false;
+    const expected = {
+      ...before,
+      text: "",
+      textStatus: "error" as const,
+      textError: job.errorMessage || job.error || "生成失败",
+    };
+    delete expected.activeOutputId;
+    delete expected.textFailureTask;
+    if (after.textFailureTask?.id === job.id) expected.textFailureTask = after.textFailureTask;
+    return equal(expected, after);
+  });
+}
 
 export function restoreTaskMedia(
   snapshot: CreativeData,
@@ -100,13 +151,11 @@ export function generatedHistoryUpdate(
     const old = before.nodes[index];
     if (equal(old, node)) continue;
     if (old?.type !== "creative" || node.type !== "creative") return null;
+    const nodeJobs = jobs.filter((job) => job.nodeId === node.id);
     if (
       equal({ ...old, data: node.data }, node) &&
-      versionTransition(
-        old.data,
-        node.data,
-        jobs.filter((job) => job.nodeId === node.id),
-      )
+      (versionTransition(old.data, node.data, nodeJobs) ||
+        textGenerationTransition(old.data, node.data, nodeJobs))
     )
       continue;
     const history = old.data.outputs ?? [];
@@ -141,6 +190,13 @@ export function generatedHistoryUpdate(
       { ...old.data, activeOutputId: node.data.activeOutputId },
       node.data,
     );
+    if (
+      additions.some((output) => output.id === node.data.activeOutputId && output.kind === "text")
+    ) {
+      expected.textStatus = "done";
+      delete expected.textError;
+      delete expected.textFailureTask;
+    }
     if (!node.data.activeOutputId) delete expected.activeOutputId;
     if (!Value.Equal({ ...old, data: expected }, node)) return null;
     changed.set(node.id, {
