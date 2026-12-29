@@ -548,11 +548,19 @@ export class PersonalLibrary {
     const current = requirePresent(find(), "find()");
     return this.libraryAsset(current);
   }
-  async attach(store: ProjectStore, itemId: string, operationId: string, signal?: AbortSignal) {
+  async attach(
+    store: ProjectStore,
+    itemId: string,
+    operationId: string,
+    signal?: AbortSignal,
+    authorizedSha256?: string,
+  ) {
     const requestHash = contentHash({ kind: "personal-library", itemId });
     const prior = store.replayAssetImport(operationId, requestHash);
     if (prior) return prior;
-    const item = await this.get(itemId);
+    const item = await this.storedItem(itemId, authorizedSha256 !== undefined);
+    if (authorizedSha256 !== undefined && item.sha256 !== authorizedSha256)
+      throw new ProjectError("ASSET_NOT_FOUND", "个人库素材授权已失效");
     const state = store.snapshot;
     const existing = Object.values(state.assets).find(
       (asset) =>

@@ -84,10 +84,11 @@ export async function chooseAssistantModel(
       : popup
           .getByRole("radio")
           .filter({ has: trigger.page().getByText(option.name, { exact: true }) });
+  const selectedName = await radio.locator(".agent-model-option-name > span").textContent();
+  if (selectedName === null) throw new Error("目标模型缺少名称");
   await radio.click();
-  await expect(radio).toBeChecked();
-  await radio.press("Escape");
   await expect(popup).toBeHidden();
+  await expect(trigger.locator(".composer-model-name")).toHaveText(selectedName);
 }
 
 export async function expectAssistantPicker(trigger: Locator) {
@@ -119,7 +120,34 @@ export async function expectReadableModelHover(trigger: Locator) {
   const page = trigger.page();
   for (const colorScheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme });
-    await trigger.hover();
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toBeEnabled();
+    await expect
+      .poll(async () => {
+        return trigger.evaluate(
+          (element) =>
+            new Promise<boolean>((resolve) => {
+              requestAnimationFrame(() => {
+                const first = element.getBoundingClientRect();
+                requestAnimationFrame(() => {
+                  const second = element.getBoundingClientRect();
+                  resolve(
+                    first.width > 0 &&
+                      first.height > 0 &&
+                      Math.abs(first.x - second.x) < 0.5 &&
+                      Math.abs(first.y - second.y) < 0.5 &&
+                      Math.abs(first.width - second.width) < 0.5 &&
+                      Math.abs(first.height - second.height) < 0.5,
+                  );
+                });
+              });
+            }),
+        );
+      })
+      .toBe(true);
+    const box = await trigger.boundingBox();
+    if (!box) throw new Error("Agent model trigger lost its layout box before hover");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await expect(page.getByRole("tooltip").filter({ hasText: "Agent 模型" })).toBeVisible();
     const name = trigger.locator(".composer-model-name");
     await expect(name).toBeVisible();

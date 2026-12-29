@@ -156,6 +156,13 @@ interface PreviewGrant {
   expiresAt: number;
 }
 
+interface LibrarySelectionGrant {
+  owner: number;
+  projectHandle: string;
+  itemId: string;
+  sha256: string;
+}
+
 interface FileGrant {
   clipboard?: { size: number; received: number; kind: "image" | "video" | "audio" };
   owner: number;
@@ -252,6 +259,7 @@ export class ProjectIpc {
     Set<{ abort: AbortController; work: Promise<unknown> }>
   >();
   private readonly previews = new Map<string, PreviewGrant>();
+  private readonly librarySelections = new Map<string, LibrarySelectionGrant>();
   private readonly filingPages = new Map<number, FilingPage>();
   private closeFilingPage(owner: number) {
     const grant = this.filingPages.get(owner);
@@ -705,6 +713,8 @@ export class ProjectIpc {
       }
       for (const [token, grant] of this.previews)
         if (grant.owner === id) this.previews.delete(token);
+      for (const [token, grant] of this.librarySelections)
+        if (grant.owner === id) this.librarySelections.delete(token);
       const release = Promise.all([
         this.stopImports(id),
         ...[...this.projectOwners]
@@ -2319,6 +2329,10 @@ export class ProjectIpc {
             if (grant.owner === id && grant.projectHandle === projectHandle)
               this.previews.delete(token);
           }
+          for (const [token, grant] of this.librarySelections) {
+            if (grant.owner === id && grant.projectHandle === projectHandle)
+              this.librarySelections.delete(token);
+          }
         }
         return { closed: true } as ProjectValues[Method];
       }
@@ -3063,10 +3077,46 @@ export class ProjectIpc {
         this.libraryChanged();
         return { updated: true } as ProjectValues[Method];
       }
+      case "authorizeLibrarySelection": {
+        const { projectHandle, itemId } = request as ProjectRequest<"authorizeLibrarySelection">;
+        this.coordinator.getStore(id, projectHandle);
+        const item = await this.library.get(itemId);
+        for (const [token, grant] of this.librarySelections) {
+          if (
+            grant.owner === id &&
+            grant.projectHandle === projectHandle &&
+            grant.itemId === itemId
+          )
+            this.librarySelections.delete(token);
+        }
+        if (this.librarySelections.size >= 128)
+          throw new ProjectError("ASSET_SIZE_LIMIT", "个人库选择授权数量已达上限");
+        const selectionToken = randomUUID();
+        this.librarySelections.set(selectionToken, {
+          owner: id,
+          projectHandle,
+          itemId,
+          sha256: item.sha256,
+        });
+        return { selectionToken } as ProjectValues[Method];
+      }
       case "attachLibrary": {
-        const { projectHandle, itemId, operationId } = request as ProjectRequest<"attachLibrary">;
+        const { projectHandle, itemId, operationId, selectionToken } =
+          request as ProjectRequest<"attachLibrary">;
+        const grant = selectionToken ? this.librarySelections.get(selectionToken) : undefined;
+        if (
+          selectionToken &&
+          (!grant ||
+            grant.owner !== id ||
+            grant.projectHandle !== projectHandle ||
+            grant.itemId !== itemId)
+        ) {
+          if (grant) this.librarySelections.delete(selectionToken);
+          throw new ProjectError("ASSET_NOT_FOUND", "个人库素材选择授权已失效");
+        }
+        if (selectionToken) this.librarySelections.delete(selectionToken);
         return (await this.coordinator.withStore(id, projectHandle, (store) =>
-          this.library.attach(store, itemId, operationId, mediaSignal),
+          this.library.attach(store, itemId, operationId, mediaSignal, grant?.sha256),
         )) as ProjectValues[Method];
       }
       case "captureCanvasClipboard": {

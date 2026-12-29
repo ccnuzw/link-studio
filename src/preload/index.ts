@@ -171,6 +171,7 @@ const desktop: DesktopAPI = {
     hideHistory: (input) => invokeProject("hideHistory", input),
     registerLibrary: (input) => invokeProject("registerLibrary", input),
     attachOfficialVoice: (input) => invokeProject("attachOfficialVoice", input),
+    authorizeLibrarySelection: (input) => invokeProject("authorizeLibrarySelection", input),
     attachLibrary: (input) => invokeProject("attachLibrary", input),
     createLibraryFolder: (input) => invokeProject("createLibraryFolder", input),
     listLibraryFolders: (input) => invokeProject("listLibraryFolders", input),

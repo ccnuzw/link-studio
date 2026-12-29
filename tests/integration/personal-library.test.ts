@@ -88,6 +88,38 @@ test("关闭项目时上传到个人库：独立条目、共享 Blob、内容校
   }
 });
 
+test("已授权的个人库素材在文件夹删除后仍可完成引入，未授权引入继续拒绝", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "link-library-selection-snapshot-"));
+  const library = new PersonalLibrary(
+    join(directory, "library"),
+    new AssetFiles(join(directory, "locators")),
+    new AssetService("/unused/ffprobe"),
+  );
+  const target = await ProjectStore.create(directory, "目标");
+  const handle = await open(join(process.cwd(), "resources/icons/icon-16.png"), "r");
+  try {
+    const folder = await library.createFolder("同步");
+    const item = await library.importFile(handle, "已选.png", folder.id);
+    const authorizedSha256 = item.sha256;
+    expect(await library.deleteFolder(folder.id)).toBe(1);
+    await expect(library.get(item.assetId)).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+    await expect(library.attach(target, item.assetId, randomUUID())).rejects.toMatchObject({
+      code: "ASSET_NOT_FOUND",
+    });
+    await expect(
+      library.attach(target, item.assetId, randomUUID(), undefined, authorizedSha256),
+    ).resolves.toMatchObject({ asset: { metadata: { libraryItemId: item.assetId } } });
+    await expect(
+      library.attach(target, item.assetId, randomUUID(), undefined, "wrong-hash"),
+    ).rejects.toMatchObject({ code: "ASSET_NOT_FOUND" });
+  } finally {
+    await handle.close();
+    library.close();
+    await target.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("并发收藏同一来源时分别保存各请求名称", async () => {
   const directory = await mkdtemp(join(tmpdir(), "link-library-concurrent-"));
   const library = new PersonalLibrary(

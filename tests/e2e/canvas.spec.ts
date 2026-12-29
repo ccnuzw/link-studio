@@ -4807,6 +4807,7 @@ test("个人资产库：另一项目删除当前文件夹后回到根目录，�
     picker = await enter();
     await picker.getByRole("button", { name: "打开文件夹 同步" }).click();
     await picker.getByRole("button", { name: "icon-32.png", exact: true }).click();
+    await expect(picker.getByText("已选择 1 个素材")).toBeVisible();
     await picker.getByLabel("搜索文件名").fill("icon");
     await page.evaluate(async () => {
       const { projects } = window.desktop;
