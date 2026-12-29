@@ -4,6 +4,7 @@ import {
   dramaBoardMeta,
   type GenerationJob,
   generationDurationRange,
+  h3BoardLines,
   jobIsTerminal,
   modelGenerationModes,
   type modelGenerationOptions,
@@ -107,27 +108,25 @@ function composeH3Reference(
 ) {
   const locale = getLocale();
   const indices = { image: new Map<string, string>(), audio: new Map<string, string>() };
+  const imageNumbers = new Map<string, number>();
   for (const asset of chosen) {
     if (asset.mediaType !== "image" && asset.mediaType !== "audio") continue;
     const index = indices[asset.mediaType];
-    index.set(
-      asset.assetId,
-      `<${asset.mediaType === "image" ? "Picture" : "Audio"} ${index.size + 1}>`,
-    );
+    const number = index.size + 1;
+    index.set(asset.assetId, `<${asset.mediaType === "image" ? "Picture" : "Audio"} ${number}>`);
+    if (asset.mediaType === "image") imageNumbers.set(asset.assetId, number);
   }
-  const picture = board.thumbnail && indices.image.get(board.thumbnail);
-  const useBoard = picture && (board.state === "image" || board.state === "stale");
-  const storyboard = useBoard
-    ? `${picture} is a storyboard reference. ${boardLine(board.shotCount ?? 0, ratio, "en").replace(/^Image 1 is the storyboard grid for this segment\. /, "")}`
-    : "";
+  const boardPicture = board.thumbnail ? imageNumbers.get(board.thumbnail) : undefined;
+  const useBoard =
+    boardPicture !== undefined && (board.state === "image" || board.state === "stale");
+  const boardLines = useBoard ? h3BoardLines(board.shotCount ?? 0, ratio, boardPicture) : undefined;
+  const storyboard = boardLines?.definition ?? "";
   const speakerMatches = /<Subject (\d+)>\s*\((S\d+)\)/g;
   const speakers = new Map<string, string>();
   for (const [, subject, speaker] of reference.lines.join("\n").matchAll(speakerMatches)) {
     if (subject && speaker && !speakers.has(subject)) speakers.set(subject, speaker);
   }
-  const storyboardRetention = useBoard
-    ? `${picture}: partially_preserved - follow the composition, blocking, shot sizes and continuity, not its colors, linework, borders or annotations.`
-    : "";
+  const storyboardRetention = boardLines?.retention ?? "";
   const voiceDefs: string[] = [];
   const voiceRetention: string[] = [];
   for (const [id, subject] of reference.subjectById) {

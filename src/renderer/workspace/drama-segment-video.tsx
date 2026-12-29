@@ -250,6 +250,7 @@ function SegmentWorkspace({
                 : "text",
             refs: plan.refs.map((ref) => ({
               node_id: ref.id,
+              ...(ref.kind && { type: ref.kind as "character" | "scene" | "prop" | "audio" }),
               image: ref.stateKey === "image",
               voice: ref.stateKey === "audio" || !!ref.voiceId,
             })),

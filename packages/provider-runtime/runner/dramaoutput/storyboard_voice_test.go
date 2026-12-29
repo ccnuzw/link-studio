@@ -2,9 +2,12 @@ package dramaoutput
 
 import "testing"
 
-func TestValidateH3ShotTimesRejectsMissingShotHeaders(t *testing.T) {
-	if err := validateH3ShotTimes("integrated_multimodal_description: no shot header", 8); err == nil {
-		t.Fatal("expected H3 output with zero Shot headers to be rejected")
+func TestValidateH3ShotTimesSkipsDraftsWithoutShotHeaders(t *testing.T) {
+	if err := validateH3ShotTimes("integrated_multimodal_description: no shot header", 8); err != nil {
+		t.Fatalf("expected H3 output without shot headers to pass: %v", err)
+	}
+	if err := validateH3ShotTimes("integrated_multimodal_description: [Shot 1] At 00:02.000, a wide shot.", 8); err != nil {
+		t.Fatalf("expected [Shot 1] with a time to pass: %v", err)
 	}
 }
 

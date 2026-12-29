@@ -176,9 +176,13 @@ export async function runDramaAssetJob(
         max_seconds: input.max_seconds,
         max_audios: input.max_audios,
       };
+      // 分镜时长由剧本内容决定：单集时长会给模型当目标，把整集压进几十秒、丢掉大部分台词。
+      const storyboardVariables = Object.fromEntries(
+        Object.entries(variables).filter(([key]) => key !== "episode_seconds"),
+      );
       const draft = await stage(
         "storyboard",
-        { ...variables, ...input, script_md: episode.script_md },
+        { ...storyboardVariables, ...input, script_md: episode.script_md },
         scope,
       );
       await recordDramaProgress(store, id, 50, signal);

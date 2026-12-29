@@ -747,7 +747,11 @@ export class ProjectStore {
 
   private async migrateStructuredDramaScripts(): Promise<void> {
     const value = this.state.extensions["link-studio:drama"];
-    if (!Value.Check(DramaDocument, value) || value.structured_script) return;
+    if (
+      !Value.Check(DramaDocument, value) ||
+      (value.structured_script && value.script_bios_imported)
+    )
+      return;
     const state = this.snapshot;
     const drama = state.extensions["link-studio:drama"];
     if (!Value.Check(DramaDocument, drama) || !ensureStructuredDramaScript(drama)) return;

@@ -104,7 +104,19 @@ export const AdaptDramaSegment = Type.Object(
           mode: Type.Union([Type.Literal("reference"), Type.Literal("text")]),
           refs: Type.Array(
             Type.Object(
-              { node_id: Type.String(), image: Type.Boolean(), voice: Type.Boolean() },
+              {
+                node_id: Type.String(),
+                type: Type.Optional(
+                  Type.Union([
+                    Type.Literal("character"),
+                    Type.Literal("scene"),
+                    Type.Literal("prop"),
+                    Type.Literal("audio"),
+                  ]),
+                ),
+                image: Type.Boolean(),
+                voice: Type.Boolean(),
+              },
               strict,
             ),
             { maxItems: 1000 },
@@ -535,6 +547,7 @@ export const DramaDocument = Type.Object(
       ),
     ),
     structured_script: Type.Optional(StructuredDramaScript),
+    script_bios_imported: Type.Optional(Type.Boolean()),
     episodes: Type.Array(
       Type.Object(
         {

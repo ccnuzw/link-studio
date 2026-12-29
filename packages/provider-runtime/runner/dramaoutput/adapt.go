@@ -136,20 +136,13 @@ func validateH3Text(out string) error {
 }
 
 func validateH3ShotTimes(out string, seconds int) error {
-	shots := h3ShotHead.FindAllStringSubmatch(out, -1)
-	if len(shots) == 0 {
-		return invalidOutput("至少要有一个 [Shot 1] 镜头头")
-	}
-	last := 0
-	for i, m := range shots {
-		n := i + 1
-		if m[1] != strconv.Itoa(n) {
-			return invalidOutput(fmt.Sprintf("镜头要从 [Shot 1] 起连续编号，第 %d 个镜头写成了 [Shot %s]", n, m[1]))
+	last := 0.0
+	for i, m := range h3ShotHead.FindAllStringSubmatch(out, -1) {
+		n, _ := strconv.Atoi(m[1])
+		if n != i+1 {
+			return invalidOutput(fmt.Sprintf("镜头要从 [Shot 1] 起连续编号，第 %d 个镜头写成了 [Shot %s]", i+1, m[1]))
 		}
 		if n == 1 {
-			if m[2] != "" {
-				return invalidOutput("[Shot 1] 不写切点时间")
-			}
 			continue
 		}
 		if m[2] == "" {
@@ -157,16 +150,17 @@ func validateH3ShotTimes(out string, seconds int) error {
 		}
 		minutes, _ := strconv.Atoi(m[2])
 		secs, _ := strconv.Atoi(m[3])
-		if secs >= 60 {
-			return invalidOutput(fmt.Sprintf("[Shot %d] 的秒数必须在 00 至 59 之间", n))
+		at := float64(minutes*60 + secs)
+		if m[4] != "" {
+			frac, _ := strconv.ParseFloat("0."+m[4], 64)
+			at += frac
 		}
-		millis, _ := strconv.Atoi((m[4] + "000")[:3])
-		at := (minutes*60+secs)*1000 + millis
+		cut := strconv.FormatFloat(at, 'f', -1, 64)
 		if at <= last {
-			return invalidOutput(fmt.Sprintf("[Shot %d] 的切点时间要严格递增", n))
+			return invalidOutput(fmt.Sprintf("[Shot %d] 的切点 %s 秒不晚于上一个切点，切点时间要严格递增", n, cut))
 		}
-		if at >= seconds*1000 {
-			return invalidOutput(fmt.Sprintf("[Shot %d] 的切点不小于片段时长 %d 秒，最后一镜要在片段结束前开始", n, seconds))
+		if at >= float64(seconds) {
+			return invalidOutput(fmt.Sprintf("[Shot %d] 的切点 %s 秒不小于片段时长 %d 秒，最后一镜要在片段结束前开始", n, cut, seconds))
 		}
 		last = at
 	}

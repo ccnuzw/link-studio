@@ -2,6 +2,7 @@ import {
   type CreativeData,
   dramaVideoModelIssue,
   type GenerationJob,
+  h3BoardLines,
   modelGenerationOptions,
   type ProjectAsset,
   type ProjectCanvasView,
@@ -286,4 +287,64 @@ test("无主图和音色的角色退回文字，而已有的两张场景图不�
     [],
   );
   expect(overflow.errors).toContain("参考图最多 1 个，请移除多余的");
+});
+
+test("h3BoardLines 按镜头数、画幅和图片编号生成定义与保留说明", () => {
+  const one = h3BoardLines(1, "16:9", 1);
+  expect(one.definition).toBe(
+    "<Picture 1> is a storyboard reference for [Shot 1], defining its viewpoint, subject placement and shot size; panel 1 maps to [Shot 1]; panels 2-4 are unused.",
+  );
+  expect(one.retention).toContain("<Picture 1> (storyboard for [Shot 1]): partially_preserved");
+  expect(one.retention).not.toContain("reframed");
+
+  const four = h3BoardLines(4, "9:16", 2);
+  expect(four.definition).toContain(
+    "<Picture 2> is a storyboard reference for [Shot 1] to [Shot 4], defining their viewpoint",
+  );
+  expect(four.definition).toContain("panel N mapping to [Shot N].");
+  expect(four.retention).toContain("reframed for 9:16");
+
+  const five = h3BoardLines(5, "16:9", 1);
+  expect(five.definition).toContain("[Shot 1] to [Shot 5]");
+  expect(five.definition).toContain("; panel 6 is unused.");
+  expect(five.retention).toContain("storyboard for [Shot 1] to [Shot 5]");
+
+  const nine = h3BoardLines(9, "16:9", 1);
+  expect(nine.definition).toContain("[Shot 1] to [Shot 9]");
+  expect(nine.definition).not.toContain("unused");
+
+  for (const shots of [0, 10]) {
+    const unknown = h3BoardLines(shots, "16:9", 1);
+    expect(unknown.definition).toBe(
+      "<Picture 1> is a storyboard reference for the shots of this video, defining their viewpoint, subject placement, shot size, shot order and continuity between shots; its panels read left to right, top to bottom in shot order.",
+    );
+    expect(unknown.retention).toContain("(storyboard for all shots): partially_preserved");
+  }
+});
+
+test("H3 全参考带故事板时写入 h3BoardLines 的定义与保留说明", () => {
+  const board = node("board", {
+    drama: {
+      episodes: [1],
+      board: { segmentId: "seg", sourceHash: "new", shotCount: 5, layout: "3x2" },
+    },
+    assetId: "board-image",
+  });
+  const boardGraph = { ...graph, nodes: [...graph.nodes, board] };
+  const available = [...assets, { ...requireTestValue(assets[0]), assetId: "board-image" }];
+  const result = dramaVideoInput(h3Prompt, 5, "9:16", options, boardGraph, available, [], {
+    segmentId: "seg",
+    sourceHash: "new",
+    off: false,
+  });
+  expect(result.errors).toEqual([]);
+  expect(result.input.prompt).toContain(
+    "<Picture 1> is a storyboard reference for [Shot 1] to [Shot 5], defining their viewpoint, subject placement, shot size, shot order and continuity between shots; its panels read left to right, top to bottom, with panel N mapping to [Shot N]; panel 6 is unused.",
+  );
+  expect(result.input.prompt).toContain(
+    "<Picture 1> (storyboard for [Shot 1] to [Shot 5]): partially_preserved - viewpoint, subject placement, shot size, shot order and continuity between shots follow the panels, reframed for 9:16;",
+  );
+  expect(result.boardLine).toBe(
+    `${h3BoardLines(5, "9:16", 1).definition} ${h3BoardLines(5, "9:16", 1).retention}`,
+  );
 });

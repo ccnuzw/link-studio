@@ -382,3 +382,154 @@ test("人物与地点实体支持项目级保存并保护锁定剧集引用", as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("编辑 characters_md 时把人物小传导入实体，旧快照重开也会补导入", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-bios-import-"));
+  let store = await ProjectStore.create(root, "人物小传");
+  try {
+    await createDrama(store, {
+      title: "来信",
+      script: "第 1 集\n\n1-1 夜/外 · 旧港\n林舟：来了。",
+    });
+    const before = requireTestValue(dramaDocument(store.snapshot));
+    const updated = await editDramaField(store, {
+      field: "characters_md",
+      previous: before.characters_md,
+      value: "## 林舟\n旧港的年轻船工。\n## 苏晚\n码头的账房。",
+    });
+    const lin = updated.structured_script?.entities.find(
+      (entity) => entity.type === "character" && entity.name === "林舟",
+    );
+    const su = updated.structured_script?.entities.find(
+      (entity) => entity.type === "character" && entity.name === "苏晚",
+    );
+    expect(lin).toMatchObject({ note: "旧港的年轻船工。", confirmed: true });
+    expect(su).toMatchObject({ note: "码头的账房。", confirmed: true });
+    expect(updated.script_bios_imported).toBe(true);
+
+    // 模拟旧项目快照：已有结构化剧本与 characters_md，但没有导入标记和人物小传。
+    await store.updateGeneration((state) => {
+      const doc = requireTestValue(dramaDocument(state));
+      delete doc.script_bios_imported;
+      for (const entity of doc.structured_script?.entities ?? []) {
+        if (entity.type === "character") {
+          entity.note = "";
+          entity.confirmed = false;
+        }
+      }
+      return { changed: true, result: null };
+    });
+    const directory = store.directory;
+    await store.close();
+    store = await ProjectStore.open(directory);
+    const reopened = requireTestValue(dramaDocument(store.snapshot));
+    expect(reopened.script_bios_imported).toBe(true);
+    expect(
+      reopened.structured_script?.entities.find(
+        (entity) => entity.type === "character" && entity.name === "林舟",
+      ),
+    ).toMatchObject({ note: "旧港的年轻船工。", confirmed: true });
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("保存结构化剧本前校验场内顺序，不合法整集不写入", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-script-validate-"));
+  const store = await ProjectStore.create(root, "校验剧本");
+  try {
+    await createDrama(store, {
+      title: "来信",
+      script: "第 1 集\n\n1-1 夜/外 · 旧港\n林舟：来了。",
+    });
+    const before = requireTestValue(dramaDocument(store.snapshot));
+    const episode = requireTestValue(before.episodes[0]);
+    const structured = structuredClone(
+      requireTestValue(
+        requireTestValue(before.structured_script).episodes[String(episode.episode_no)],
+      ),
+    );
+    const scene = requireTestValue(structured.scenes[0]);
+    scene.elements = [
+      {
+        id: "ls_element_bad",
+        type: "dialogue",
+        text: "没有说话人。",
+        character_id: "",
+        extension: "",
+      },
+    ];
+    await expect(
+      saveDramaScript(store, {
+        episode_no: episode.episode_no,
+        episodeOrder: before.episode_order ?? 0,
+        revision: episode.revision ?? 1,
+        structured,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+      message: expect.stringContaining("第 1 场第 1 个元素：台词前面没有角色行"),
+    });
+    const after = requireTestValue(dramaDocument(store.snapshot));
+    expect(after.episodes[0]?.script_md).toBe(episode.script_md);
+    expect(after.revision).toBe(before.revision);
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("删除仍被剧本场次引用的实体被拒绝，未引用实体可正常删除", async () => {
+  const root = await mkdtemp(join(tmpdir(), "drama-entity-refs-"));
+  const store = await ProjectStore.create(root, "实体引用");
+  try {
+    await createDrama(store, {
+      title: "来信",
+      script: "第 1 集\n\n1-1 夜/外 · 旧港\n林舟：来了。",
+    });
+    const before = requireTestValue(dramaDocument(store.snapshot));
+    const script = requireTestValue(before.structured_script);
+    const lin = requireTestValue(script.entities.find((entity) => entity.name === "林舟"));
+    await expect(
+      saveDramaEntities(store, {
+        revision: before.revision,
+        entities: script.entities.filter((entity) => entity.id !== lin.id),
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_FAILED",
+      message: expect.stringContaining("仍被第 1 集剧本引用"),
+    });
+
+    const added = await saveDramaEntities(store, {
+      revision: before.revision,
+      entities: [
+        ...script.entities,
+        {
+          id: "ls_entity_unused",
+          type: "character",
+          name: "路人",
+          aliases: [],
+          note: "尚未出场。",
+          canvas_node_id: "",
+          confirmed: true,
+        },
+      ],
+    });
+    expect(
+      added.structured_script?.entities.some((entity) => entity.id === "ls_entity_unused"),
+    ).toBe(true);
+    const removed = await saveDramaEntities(store, {
+      revision: added.revision,
+      entities: added.structured_script?.entities.filter(
+        (entity) => entity.id !== "ls_entity_unused",
+      ),
+    });
+    expect(
+      removed.structured_script?.entities.some((entity) => entity.id === "ls_entity_unused"),
+    ).toBe(false);
+  } finally {
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

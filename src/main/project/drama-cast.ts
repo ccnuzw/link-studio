@@ -3,18 +3,60 @@ import type {
   DramaDocument,
   DramaJobRecord,
 } from "../../../packages/link-studio-core/src/drama.ts";
+import {
+  type DramaBio,
+  parseDramaBios,
+} from "../../../packages/link-studio-core/src/drama-script.ts";
 import type { ProjectState } from "../../../packages/link-studio-core/src/project.ts";
 import { projectCanvas } from "./canvas.ts";
 
+function entityMarkdown(name: string, aliases: readonly string[], note: string): string {
+  const aliasText = aliases.length ? `（别名：${aliases.join("、")}）` : "";
+  return `## ${name}${aliasText}\n${note}`.trim();
+}
+
+const normalized = (value: string) => value.trim().toLocaleLowerCase();
+
+function bioMatchesEntity(bio: DramaBio, names: readonly string[]): boolean {
+  const own = new Set(names.map(normalized));
+  return [bio.name, ...bio.aliases].some((candidate) => own.has(normalized(candidate)));
+}
+
 export function dramaEntitiesMarkdown(doc: DramaDocument, type: "character" | "location"): string {
   const entities = doc.structured_script?.entities.filter((entity) => entity.type === type) ?? [];
-  if (!entities.length) return type === "character" ? doc.characters_md : "";
-  return entities
-    .map((entity) => {
-      const aliases = entity.aliases.length ? `（别名：${entity.aliases.join("、")}）` : "";
-      return `## ${entity.name}${aliases}\n${entity.note}`.trim();
-    })
-    .join("\n\n");
+  if (type === "location") {
+    // 只列写了描述的地点：没有描述的地点只有名字，不提供信息。
+    return entities
+      .filter((entity) => entity.note.trim())
+      .map((entity) => entityMarkdown(entity.name, entity.aliases, entity.note))
+      .join("\n\n");
+  }
+  const lines: string[] = [];
+  const matchedBios = new Set<number>();
+  const bios = parseDramaBios(doc.characters_md ?? "");
+  for (const entity of entities) {
+    if (!entity.confirmed) continue;
+    const names = [entity.name, ...entity.aliases];
+    const bioIndex = bios.findIndex(
+      (bio, index) => !matchedBios.has(index) && bioMatchesEntity(bio, names),
+    );
+    const bio = bioIndex >= 0 ? bios[bioIndex] : undefined;
+    if (bioIndex >= 0) matchedBios.add(bioIndex);
+    lines.push(
+      entityMarkdown(
+        entity.name,
+        entity.aliases,
+        entity.note.trim() ? entity.note : (bio?.text ?? ""),
+      ),
+    );
+  }
+  // 人物表里还没有的传记条目补进上下文，避免实体存在后整份 characters_md 被忽略。
+  for (const [index, bio] of bios.entries()) {
+    if (matchedBios.has(index) || !bio.name.trim()) continue;
+    lines.push(entityMarkdown(bio.name, bio.aliases, bio.text));
+  }
+  if (!lines.length) return doc.characters_md;
+  return lines.join("\n\n");
 }
 
 type Entry = NonNullable<DramaJobRecord["known_cast"]>[number];
