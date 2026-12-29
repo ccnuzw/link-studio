@@ -58,7 +58,7 @@ function responseMessages(payload: ChatPayload | undefined) {
 
 /** 更早的图片被省略后，模型看到的说明：告诉它怎么重新看（附件图片的素材 id 在那条消息的「附件图片」一行里） */
 export const IMAGE_OMITTED =
-  "[图片已省略；需要时调用 canvas_inspect_image，传 assetIds（附件图片）或 nodeIds（画布上的图片）重新查看]";
+  "[图片已省略；需要时调用 canvas_inspect_image，附件图传 assetIds 数组，画布图片传 nodeIds 数组重新查看]";
 
 /**
  * 发给模型前，只保留最近 keep 条带图片的消息里的图片，更早的每张换成一段文字说明。

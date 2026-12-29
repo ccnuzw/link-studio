@@ -118,10 +118,25 @@ const declarations = [
     "为最多 8 个已读节点申请生成，items 每项只填 nodeId。先用 canvas_apply_ops 的 model（model_list 的 key）和 prompt 配置节点，连线的文字和素材自动用作参考。已有产物需新建节点，一个节点生成一个结果。reason 是给用户看的说明。用户批准后才启动；只有用户明确要求只提交时才设 wait=false。",
     CanvasAgentGenerate,
   ),
-  tool("canvas_inspect_image", "查看图片", "检查节点的图片。", {
+  tool("canvas_inspect_image", "查看图片", "检查当前画布节点或本轮附件中的图片。", {
     type: "object",
-    properties: { nodeId: { type: "string" } },
-    required: ["nodeId"],
+    properties: {
+      assetIds: {
+        type: "array",
+        items: { type: "string", minLength: 1, maxLength: 128 },
+        maxItems: 9,
+        uniqueItems: true,
+      },
+      nodeIds: {
+        type: "array",
+        items: { type: "string", minLength: 1, maxLength: 128 },
+        maxItems: 30,
+        uniqueItems: true,
+      },
+      nodeId: { type: "string" },
+    },
+    oneOf: [{ required: ["assetIds"] }, { required: ["nodeIds"] }, { required: ["nodeId"] }],
+    additionalProperties: false,
   }),
   tool(
     "canvas_capture_frame",
@@ -147,10 +162,22 @@ const declarations = [
     {
       type: "object",
       properties: {
+        assetIds: {
+          type: "array",
+          items: { type: "string", minLength: 1, maxLength: 128 },
+          maxItems: 9,
+          uniqueItems: true,
+        },
+        nodeIds: {
+          type: "array",
+          items: { type: "string", minLength: 1, maxLength: 128 },
+          maxItems: 30,
+          uniqueItems: true,
+        },
         nodeId: { type: "string" },
         count: { type: "integer", minimum: 1, maximum: 6 },
       },
-      required: ["nodeId"],
+      oneOf: [{ required: ["assetIds"] }, { required: ["nodeIds"] }, { required: ["nodeId"] }],
       additionalProperties: false,
     },
   ),
@@ -195,8 +222,12 @@ export function addCanvasGateway(
   const skills = createSkillTools((context, command, extra) =>
     call(context, command, undefined, extra),
   );
-  const failure = (error: unknown) =>
-    error instanceof LocalAgentError ? error.code : "AGENT_RUNTIME_FAILED";
+  const failure = (error: unknown) => {
+    if (error instanceof LocalAgentError) return error.code;
+    if (error && typeof error === "object" && "code" in error && typeof error.code === "string")
+      return error.code;
+    return "AGENT_RUNTIME_FAILED";
+  };
   return {
     ...base,
     endRun: async (context, signal) => {
@@ -366,28 +397,107 @@ export function addCanvasGateway(
           return { content: JSON.stringify(result), is_error: false, terminate: false };
         }
         if (name === "canvas_inspect_video") {
-          const result = (await call(context, "inspect", args, {
-            modelKey: context.model_key,
-            media: "video",
-          })) as
-            | { analysis: string }
-            | { duration: number; frames: { at: number; mime_type: string; data: string }[] };
-          if ("analysis" in result)
-            return { content: result.analysis, is_error: false, terminate: false };
+          const inspectArgs = args as {
+            nodeId?: string;
+            nodeIds?: string[];
+            assetIds?: string[];
+            count?: number;
+          };
+          const nodeIds = inspectArgs.nodeIds ?? (inspectArgs.nodeId ? [inspectArgs.nodeId] : []);
+          if (nodeIds.length) await call(context, "read", { nodeIds });
+          const ids = inspectArgs.assetIds?.length ? inspectArgs.assetIds : nodeIds;
+          if (!ids.length) throw new LocalAgentError("AGENT_ARGUMENT_INVALID");
+          const results = [];
+          for (const id of ids) {
+            results.push(
+              (await call(
+                context,
+                "inspect",
+                {
+                  ...(inspectArgs.assetIds?.length ? { assetIds: [id] } : { nodeId: id }),
+                  ...(inspectArgs.count !== undefined && { count: inspectArgs.count }),
+                },
+                { modelKey: context.model_key, media: "video" },
+              )) as
+                | { analysis: string }
+                | { duration: number; frames: { at: number; mime_type: string; data: string }[] },
+            );
+          }
+          if (results.some((result) => "analysis" in result))
+            return {
+              content: results
+                .map((result, index) =>
+                  "analysis" in result ? `视频 ${index + 1}\n${result.analysis}` : "视频分析失败",
+                )
+                .join("\n\n"),
+              is_error: false,
+              terminate: false,
+            };
+          const frameResults = results.filter(
+            (
+              result,
+            ): result is {
+              duration: number;
+              frames: { at: number; mime_type: string; data: string }[];
+            } => "frames" in result,
+          );
+          const frames = frameResults.flatMap((result) => result.frames);
+          const duration = frameResults.reduce((total, result) => total + result.duration, 0);
           return {
-            content: `音频未分析。以下帧只能用于判断画面。视频时长 ${result.duration.toFixed(1)} 秒。\n${result.frames.map(({ at }, index) => `第 ${index + 1} 帧：${at.toFixed(1)} 秒`).join("\n")}`,
-            images: result.frames.map(({ mime_type, data }) => ({ mime_type, data })),
+            content:
+              "音频未分析。以下帧只能用于判断画面。视频时长 " +
+              duration.toFixed(1) +
+              " 秒。\n" +
+              frames.map(({ at }, index) => `第 ${index + 1} 帧：${at.toFixed(1)} 秒`).join("\n"),
+            images: frames.map(({ mime_type, data }) => ({ mime_type, data })),
             is_error: false,
             terminate: false,
           };
         }
-        const result = (await call(context, "inspect", args, {
-          modelKey: context.model_key,
-          media: "image",
-        })) as { assetId: string; mime: string; data: string };
+        const inspectArgs = args as { nodeId?: string; nodeIds?: string[]; assetIds?: string[] };
+        if (inspectArgs.assetIds?.length) {
+          const attachments = (await call(context, "attachments", undefined, {
+            assetIds: inspectArgs.assetIds,
+          })) as { image?: { mime_type: string; data?: string; url?: string } }[];
+          if (
+            !Array.isArray(attachments) ||
+            attachments.length !== inspectArgs.assetIds.length ||
+            attachments.some((attachment) => !attachment.image)
+          )
+            throw new LocalAgentError("AGENT_MEDIA_UNAVAILABLE");
+          return {
+            content: JSON.stringify({ assetIds: inspectArgs.assetIds }),
+            images: attachments.map((attachment) => {
+              const image = attachment.image;
+              if (!image) throw new LocalAgentError("AGENT_MEDIA_UNAVAILABLE");
+              const data = image.data ?? image.url;
+              if (!data) throw new LocalAgentError("AGENT_MEDIA_UNAVAILABLE");
+              return { mime_type: image.mime_type, data };
+            }),
+            is_error: false,
+            terminate: false,
+          };
+        }
+        const nodeIds = inspectArgs.nodeIds ?? (inspectArgs.nodeId ? [inspectArgs.nodeId] : []);
+        if (nodeIds.length === 0) throw new LocalAgentError("AGENT_ARGUMENT_INVALID");
+        await call(context, "read", { nodeIds });
+        const results = [];
+        for (const nodeId of nodeIds) {
+          results.push(
+            (await call(
+              context,
+              "inspect",
+              { nodeId },
+              {
+                modelKey: context.model_key,
+                media: "image",
+              },
+            )) as { assetId: string; mime: string; data: string },
+          );
+        }
         return {
-          content: JSON.stringify({ assetId: result.assetId }),
-          images: [{ mime_type: result.mime, data: result.data }],
+          content: JSON.stringify({ assetIds: results.map(({ assetId }) => assetId) }),
+          images: results.map(({ mime, data }) => ({ mime_type: mime, data })),
           is_error: false,
           terminate: false,
         };
