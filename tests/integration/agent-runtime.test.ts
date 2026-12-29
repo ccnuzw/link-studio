@@ -550,6 +550,104 @@ it.each([false, true])("视频查看按能力返回整段分析或有序帧，�
   expect(messages).toMatch(/data:image\/png;base64,AAEC.*data:image\/png;base64,AwQF/);
 });
 
+it("inspect 工具把附件素材和画布节点 ID 传到本机，并在新运行中先建立当前读取", async () => {
+  const targets = new SpikeTargets(":memory:");
+  try {
+    const { engineId } = targets.scope(canvas);
+    targets.bindSession("inspect-session", canvas);
+    const context = {
+      user_id: "1",
+      mode: "all",
+      canvas_id: engineId,
+      session_id: "inspect-session",
+      run_id: "old-run",
+    };
+    const calls: { command: string; runId: string; input?: unknown; assetIds?: unknown }[] = [];
+    const gateway = addCanvasGateway(
+      createLocalGateway({ targets }),
+      targets,
+      async (command, args) => {
+        const request = args as { runId: string; input?: unknown; assetIds?: unknown };
+        calls.push({
+          command,
+          runId: request.runId,
+          input: request.input,
+          assetIds: request.assetIds,
+        });
+        if (command === "canvas:inspect-attachments")
+          return [{ image: { mime_type: "image/png", data: "QUJD" } }];
+        if (command === "canvas:read") return { nodes: [{ id: "node-a" }] };
+        if (
+          command === "canvas:inspect" &&
+          (request.input as { nodeId?: string })?.nodeId === "bad"
+        )
+          throw Object.assign(new Error("read gate"), { code: "AGENT_READ_REQUIRED" });
+        if (command === "canvas:inspect" && (args as { media?: string }).media === "video")
+          return { analysis: "视频内容" };
+        if (command === "canvas:inspect")
+          return { assetId: "asset-a", mime: "image/png", data: "QUJD" };
+        return { vision: true, video: true };
+      },
+      () => ["asset-a"],
+    );
+    const options = { toolCallId: "inspect-call" };
+    const attached = await gateway.tool(
+      context,
+      "canvas_inspect_image",
+      { assetIds: ["asset-a"] },
+      options,
+    );
+    expect(attached).toMatchObject({
+      is_error: false,
+      images: [{ mime_type: "image/png", data: "QUJD" }],
+    });
+    expect(calls[0]).toMatchObject({
+      command: "canvas:inspect-attachments",
+      runId: "old-run",
+      assetIds: ["asset-a"],
+    });
+
+    const freshContext = { ...context, run_id: "new-run" };
+    const inspected = await gateway.tool(
+      freshContext,
+      "canvas_inspect_image",
+      { nodeIds: ["node-a", "node-b"] },
+      options,
+    );
+    expect(inspected).toMatchObject({
+      is_error: false,
+      images: [{ data: "QUJD" }, { data: "QUJD" }],
+    });
+    expect(calls.slice(1).map(({ command, runId }) => [command, runId])).toEqual([
+      ["canvas:read", "new-run"],
+      ["canvas:inspect", "new-run"],
+      ["canvas:inspect", "new-run"],
+    ]);
+    const video = await gateway.tool(
+      freshContext,
+      "canvas_inspect_video",
+      { nodeIds: ["node-a", "node-b"] },
+      options,
+    );
+    expect(video.is_error).toBe(false);
+    expect(calls.slice(-3).map(({ command }) => command)).toEqual([
+      "canvas:read",
+      "canvas:inspect",
+      "canvas:inspect",
+    ]);
+
+    const denied = await gateway.tool(
+      freshContext,
+      "canvas_inspect_image",
+      { nodeId: "bad" },
+      options,
+    );
+    expect(denied).toMatchObject({ is_error: true, content: "AGENT_READ_REQUIRED" });
+  } finally {
+    targets.close();
+  }
+});
+
 it("桌面命名请求返回时保留用户刚修改的会话标题", async () => {
   let titleStarted: () => void = () => {};
   const titleRequest = new Promise<void>((resolve) => {

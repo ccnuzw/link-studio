@@ -53,8 +53,8 @@
       "reason": "Prefer locally validated inline image data over the asset locator when constructing model input."
     },
     "src/context.ts": {
-      "sha256": "cfddf413328170266f4422f21a6b59926945868d3d8f1f456cc3671d7923743f",
-      "reason": "Apply the same image window and URL restoration to Responses input."
+      "sha256": "f9741767aebed8d4be7f295c8f7c352c39a20cb1690a7f07c2739ab7587e79e1",
+      "reason": "Apply image window and URL restoration to Responses input, with explicit desktop inspect-image array arguments."
     },
     "src/codemode.ts": {
       "sha256": "4067ac1001b40e94237f7fb40c2fc5a5f9ed24e684486b786e7bfd91e0b1e823",

@@ -100,6 +100,28 @@ export class LocalAgentRuntime {
               ),
               targets,
               options.settings,
+              (runId) => {
+                const ids = new Set<string>();
+                for (const event of store.listRunEvents(runId)) {
+                  if (
+                    event.type !== "message.user" ||
+                    !event.payload ||
+                    typeof event.payload !== "object"
+                  )
+                    continue;
+                  const attachments = (event.payload as { attachments?: unknown }).attachments;
+                  if (!Array.isArray(attachments)) continue;
+                  for (const attachment of attachments)
+                    if (
+                      attachment &&
+                      typeof attachment === "object" &&
+                      "asset_id" in attachment &&
+                      typeof attachment.asset_id === "string"
+                    )
+                      ids.add(attachment.asset_id);
+                }
+                return [...ids];
+              },
             ),
             targets,
             options.settings,

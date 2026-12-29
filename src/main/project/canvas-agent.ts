@@ -474,6 +474,15 @@ export class CanvasAgentService {
       const ids = Array.isArray(args.assetIds) ? args.assetIds.map(String) : [];
       return this.attachments(store, ids);
     }
+    if (command === "inspect-attachments") {
+      const ids = Array.isArray(args.assetIds) ? args.assetIds.map(String) : [];
+      const authorized = Array.isArray(args.authorizedAssetIds)
+        ? new Set(args.authorizedAssetIds.filter((id): id is string => typeof id === "string"))
+        : new Set<string>();
+      if (ids.length === 0 || ids.some((id) => !authorized.has(id)))
+        throw new ProjectError("AGENT_MEDIA_UNAVAILABLE", "附件不属于当前运行");
+      return this.attachments(store, ids);
+    }
     if (command === "skills") {
       return this.skills?.catalog(String(args.query ?? "")) ?? [];
     }
@@ -936,9 +945,16 @@ export class CanvasAgentService {
       }
       case "inspect": {
         const media = args.media;
-        const { nodeId, timeMs = 0, count = 6 } = object(input);
+        const { nodeId, assetIds, timeMs = 0, count = 6 } = object(input);
+        const selectedAssetId =
+          Array.isArray(assetIds) && assetIds.length === 1 ? String(assetIds[0]) : undefined;
+        const authorizedAssetIds = Array.isArray(args.authorizedAssetIds)
+          ? args.authorizedAssetIds.filter((id): id is string => typeof id === "string")
+          : [];
+        if (selectedAssetId && !authorizedAssetIds.includes(selectedAssetId))
+          throw new ProjectError("AGENT_MEDIA_UNAVAILABLE", "附件不属于当前运行");
         if (
-          typeof nodeId !== "string" ||
+          (typeof nodeId !== "string" && !selectedAssetId) ||
           typeof timeMs !== "number" ||
           !Number.isSafeInteger(timeMs) ||
           timeMs < 0 ||
@@ -946,13 +962,17 @@ export class CanvasAgentService {
           (media !== "image" && media !== "video")
         )
           throw new ProjectError("AGENT_MEDIA_UNAVAILABLE", "检查媒体读取参数");
-        const { canvas, canvasRevision } = await store.readCanvas();
-        this.requireRead(run, canvasRevision, [nodeId]);
-        const node = canvas.nodes.find(({ id }) => id === nodeId);
-        const asset =
-          node?.type === "creative" && node.data.assetId
-            ? store.snapshot.assets[node.data.assetId]
-            : undefined;
+        let asset = selectedAssetId ? store.snapshot.assets[selectedAssetId] : undefined;
+        if (!selectedAssetId && typeof nodeId === "string") {
+          const { canvas, canvasRevision } = await store.readCanvas();
+          this.assertOpen(store);
+          this.requireRead(run, canvasRevision, [nodeId]);
+          const node = canvas.nodes.find(({ id }) => id === nodeId);
+          asset =
+            node?.type === "creative" && node.data.assetId
+              ? store.snapshot.assets[node.data.assetId]
+              : undefined;
+        }
         const signal = this.sessions.get(store)?.signal;
         if (!this.media || !signal || asset?.availability !== "ready" || asset.mediaType !== media)
           throw new ProjectError("AGENT_MEDIA_UNAVAILABLE", "当前节点没有可用的匹配素材");
